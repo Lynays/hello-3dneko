@@ -1,0 +1,161 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  MAX_PERSIST_BYTES,
+  STORAGE_AUDIO_KEY,
+  STORAGE_MODE_KEY,
+  STORAGE_NAME_KEY,
+  createSplashAudioEngine,
+} from '../audio/splashAudioEngine';
+
+function makeMockAudioContext(state: AudioContextState = 'running') {
+  const mkNode = () => ({
+    type: 'sine',
+    frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), value: 0 },
+    Q: { value: 0 },
+    gain: {
+      value: 0,
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    },
+    buffer: null as unknown,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+    setPeriodicWave: vi.fn(),
+  });
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const ctx = {
+    state,
+    currentTime: 0,
+    sampleRate: 44100,
+    destination: {},
+    resume,
+    createOscillator: vi.fn(() => mkNode()),
+    createGain: vi.fn(() => mkNode()),
+    createBiquadFilter: vi.fn(() => mkNode()),
+    createConvolver: vi.fn(() => mkNode()),
+    createPeriodicWave: vi.fn(() => ({})),
+    createBuffer: vi.fn((_ch: number, len: number) => ({
+      getChannelData: () => new Float32Array(len),
+    })),
+    createBufferSource: vi.fn(() => mkNode()),
+  };
+  return { ctx, resume };
+}
+
+describe('splashAudioEngine', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('supports built-in modes, persistence, and suspended AudioContext cold start', () => {
+    const { ctx, resume } = makeMockAudioContext('suspended');
+    vi.stubGlobal(
+      'AudioContext',
+      vi.fn(() => ctx),
+    );
+    const engine = createSplashAudioEngine();
+    engine.loadSavedSoundPrefs();
+    expect(engine.getSnapshot().soundMode).toBe('nekobell');
+
+    // Cold-start suspended context resumes gracefully without throwing
+    expect(() => engine.playSplashSound()).not.toThrow();
+    expect(resume).toHaveBeenCalledTimes(1);
+
+    // Running context synthesizes nekobell, kitten, chirp and respects off
+    ctx.state = 'running';
+    engine.setSoundMode('kitten');
+    expect(localStorage.getItem(STORAGE_MODE_KEY)).toBe('kitten');
+    engine.playSplashSound('kitten');
+    expect(ctx.createOscillator).toHaveBeenCalled();
+
+    const callsBeforeChirp = ctx.createOscillator.mock.calls.length;
+    engine.setSoundMode('chirp');
+    engine.playSplashSound('chirp');
+    expect(ctx.createOscillator.mock.calls.length).toBeGreaterThan(callsBeforeChirp);
+
+    const callsBeforeOff = ctx.createOscillator.mock.calls.length;
+    engine.setSoundMode('off');
+    engine.playSplashSound();
+    expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
+  });
+
+  it('persists <= 2MB audio in localStorage and falls back to object URL above 2MB', async () => {
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    const pauseMock = vi.fn();
+    vi.stubGlobal(
+      'Audio',
+      vi.fn((src: string) => ({
+        src,
+        currentTime: 0,
+        volume: 1,
+        play: playMock,
+        pause: pauseMock,
+      })),
+    );
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-audio');
+    const revokeObjectUrlSpy = vi.fn();
+    vi.stubGlobal('URL', {
+      createObjectURL: createObjectUrlSpy,
+      revokeObjectURL: revokeObjectUrlSpy,
+    });
+
+    const engine = createSplashAudioEngine();
+    engine.loadSavedSoundPrefs();
+
+    const smallFile = new File([new Uint8Array([1, 2, 3, 4])], 'bell.wav', { type: 'audio/wav' });
+    const smallRes = await engine.importAudioFile(smallFile);
+    expect(smallRes.persisted).toBe(true);
+    expect(localStorage.getItem(STORAGE_NAME_KEY)).toBe('bell.wav');
+    expect(localStorage.getItem(STORAGE_AUDIO_KEY)?.startsWith('data:audio/')).toBe(true);
+    expect(engine.getSnapshot().soundMode).toBe('custom');
+
+    const bigBytes = new Uint8Array(MAX_PERSIST_BYTES + 64);
+    const bigFile = new File([bigBytes], 'huge_voice.ogg', { type: 'audio/ogg' });
+    const bigRes = await engine.importAudioFile(bigFile);
+    expect(bigRes.persisted).toBe(false);
+    expect(createObjectUrlSpy).toHaveBeenCalledWith(bigFile);
+    expect(engine.getSnapshot().customName).toBe('huge_voice.ogg');
+
+    engine.clearCustomAudio();
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-audio');
+    expect(engine.getSnapshot().hasCustomAudio).toBe(false);
+    expect(engine.getSnapshot().soundMode).toBe('nekobell');
+  });
+
+  it('honors maintainer switches (SHOW_SOUND_PICKER, BUNDLED_AUDIO_URL, DEFAULT_SOUND_MODE)', () => {
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    const audioCtor = vi.fn((src: string) => ({
+      src,
+      currentTime: 0,
+      volume: 1,
+      play: playMock,
+      pause: vi.fn(),
+    }));
+    vi.stubGlobal('Audio', audioCtor);
+    localStorage.setItem(STORAGE_MODE_KEY, 'off');
+
+    const engine = createSplashAudioEngine({
+      SHOW_SOUND_PICKER: false,
+      BUNDLED_AUDIO_URL: '/audio/splash_meow.ogg',
+      DEFAULT_SOUND_MODE: 'chirp',
+    });
+    engine.loadSavedSoundPrefs();
+
+    const snap = engine.getSnapshot();
+    expect(snap.showSoundPicker).toBe(false);
+    // Ignores localStorage when SHOW_SOUND_PICKER is false
+    expect(snap.soundMode).toBe('chirp');
+    expect(audioCtor).toHaveBeenCalledWith('/audio/splash_meow.ogg');
+
+    engine.playSplashSound();
+    expect(playMock).toHaveBeenCalledTimes(1);
+  });
+});
