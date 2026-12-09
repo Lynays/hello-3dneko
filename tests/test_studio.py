@@ -2258,6 +2258,67 @@ class StudioServerTests(unittest.TestCase):
                 with patch.object(studio_http, "UI_DIST_DIR", Path(td) / "missing_dist"):
                     self.assertEqual(studio_http.resolve_ui_root_dir(), studio_http.UI_ROOT_DIR.resolve())
 
+    def test_default_frontend_dist_spa_fonts_traversal_and_no_cdn(self) -> None:
+        dist_index = REPO_ROOT / "frontend_dist" / "index.html"
+        self.assertTrue(dist_index.is_file(), "Committed frontend_dist/index.html must exist")
+
+        allowed_prefixes = (
+            "http://127.0.0.1",
+            "http://localhost",
+            "http://www.w3.org/2000/svg",
+            "http://www.w3.org/1999/xlink",
+            "http://www.w3.org/1998/math/mathml",
+            "http://www.w3.org/xml/1998/namespace",
+            "https://react.dev/errors/",
+            "https://www.blender.org/download/",
+        )
+        url_re = re.compile(r"https?://[^\s\"'`<>\\)]+", re.I)
+        proto_rel_re = re.compile(r"(?:src|href)\s*=\s*['\"]//", re.I)
+
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": ""}):
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                html = resp.read().decode("utf-8")
+            self.assertIn('<div id="root"></div>', html)
+            self.assertIsNone(proto_rel_re.search(html))
+            self.assertEqual(
+                [m.group(0) for m in url_re.finditer(html) if not m.group(0).lower().startswith(allowed_prefixes)],
+                [],
+            )
+
+            js_assets = re.findall(r'src="(\./assets/[^"]+\.js)"', html)
+            css_assets = re.findall(r'href="(\./assets/[^"]+\.css)"', html)
+            self.assertTrue(js_assets, "frontend_dist/index.html must reference built ./assets/*.js")
+            self.assertTrue(css_assets, "frontend_dist/index.html must reference built ./assets/*.css")
+
+            for rel in js_assets + css_assets:
+                asset_path = "/" + rel.lstrip("./")
+                with urllib.request.urlopen(f"{self.base_url}{asset_path}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200, msg=asset_path)
+                    body = resp.read().decode("utf-8")
+                self.assertIsNone(proto_rel_re.search(body), msg=asset_path)
+                disallowed = [
+                    m.group(0)
+                    for m in url_re.finditer(body)
+                    if not m.group(0).lower().startswith(allowed_prefixes)
+                ]
+                self.assertEqual(disallowed, [], msg=f"Remote CDN URL in {asset_path}: {disallowed}")
+
+            for font_url in ("/fonts/orbitron-600.woff2", "/static/fonts/orbitron-600.woff2"):
+                with urllib.request.urlopen(f"{self.base_url}{font_url}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200, msg=font_url)
+                    self.assertEqual(resp.headers.get("Content-Type"), "font/woff2", msg=font_url)
+                    data = resp.read()
+                    self.assertTrue(data.startswith(b"wOF2"), msg=font_url)
+
+            for bad_url in (
+                "/assets/..%2F..%2Fpipeline/studio_server.py",
+                "/fonts/..%2Findex.html",
+                "/static/..%2F..%2FREADME.md",
+            ):
+                code, _ = _req_raw(f"{self.base_url}{bad_url}", method="GET")
+                self.assertEqual(code, 404, msg=bad_url)
+
     def test_studio_cli_ready_protocol_port_fallback_and_stdin_watchdog(self) -> None:
         # Occupy a port using our Studio server to verify --fallback-ephemeral-port avoids Windows SO_REUSEADDR collision
         blocker, blocker_mgr = create_studio_server(host="127.0.0.1", port=0, workspace_dir=Path(self._tmp.name) / "blk")

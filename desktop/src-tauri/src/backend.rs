@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::settings::DEFAULT_PREFERRED_PORT;
+
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -120,13 +122,28 @@ struct RunningBackend {
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
 }
 
-#[derive(Default)]
 struct BackendInner {
     running: Option<RunningBackend>,
     last_error: Option<String>,
     last_stderr_tail: Vec<String>,
     workspace_dir: Option<PathBuf>,
     resource_dir: Option<PathBuf>,
+    custom_blender_exe: Option<String>,
+    preferred_port: u16,
+}
+
+impl Default for BackendInner {
+    fn default() -> Self {
+        Self {
+            running: None,
+            last_error: None,
+            last_stderr_tail: Vec::new(),
+            workspace_dir: None,
+            resource_dir: None,
+            custom_blender_exe: None,
+            preferred_port: DEFAULT_PREFERRED_PORT,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -194,6 +211,7 @@ pub fn resolve_runtime_paths(resource_dir: Option<&Path>) -> Result<RuntimePaths
             }
         }
     }
+    #[cfg(debug_assertions)]
     if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
         if let Some(root) = find_repo_root_from(Path::new(manifest_dir)) {
             candidate_roots.push(root);
@@ -288,20 +306,92 @@ fn format_startup_error(msg: &str, stderr_tail: &[String]) -> String {
     format!("{msg}\n\n[stderr tail]\n{tail}")
 }
 
+fn build_studio_command(
+    paths: &RuntimePaths,
+    workspace_dir: &Path,
+    auth_secret: &str,
+    preferred_port: u16,
+    custom_blender_exe: Option<&str>,
+) -> Command {
+    let effective_port = if preferred_port > 0 {
+        preferred_port
+    } else {
+        DEFAULT_PREFERRED_PORT
+    };
+    let mut cmd = Command::new(&paths.python_exe);
+    cmd.arg(&paths.run_pipeline_py)
+        .arg("studio")
+        .arg("--host")
+        .arg("127.0.0.1")
+        .arg("--port")
+        .arg(effective_port.to_string())
+        .arg("--fallback-ephemeral-port")
+        .arg("--parent-watchdog-stdin")
+        .arg("--workspace")
+        .arg(workspace_dir)
+        .env("HELLO_3DNEKO_STUDIO_TOKEN", &auth_secret)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONUTF8", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    if let Some(blender) = custom_blender_exe.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.env("HELLO_3DNEKO_BLENDER_EXE", blender);
+    }
+
+    if let Some(parent_dir) = paths.run_pipeline_py.parent() {
+        cmd.current_dir(parent_dir);
+    }
+
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+
+    cmd
+}
+
 impl BackendManager {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn configure_paths(&self, resource_dir: Option<PathBuf>, workspace_dir: PathBuf) {
+    pub fn configure(
+        &self,
+        resource_dir: Option<PathBuf>,
+        workspace_dir: PathBuf,
+        custom_blender_exe: Option<String>,
+        preferred_port: u16,
+    ) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.resource_dir = resource_dir;
             inner.workspace_dir = Some(workspace_dir);
+            inner.custom_blender_exe = custom_blender_exe
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            inner.preferred_port = if preferred_port > 0 {
+                preferred_port
+            } else {
+                DEFAULT_PREFERRED_PORT
+            };
         }
     }
 
+    pub fn configure_paths(&self, resource_dir: Option<PathBuf>, workspace_dir: PathBuf) {
+        self.configure(resource_dir, workspace_dir, None, DEFAULT_PREFERRED_PORT);
+    }
+
     pub fn start(&self) -> Result<BackendInfo, String> {
-        let (resource_dir, workspace_dir) = {
+        let (resource_dir, workspace_dir, custom_blender_exe, preferred_port) = {
             let mut inner = self.inner.lock().map_err(|_| "Backend lock poisoned".to_string())?;
             if let Some(ref mut running) = inner.running {
                 if running.child.try_wait().ok().flatten().is_none() {
@@ -313,7 +403,12 @@ impl BackendManager {
                 .workspace_dir
                 .clone()
                 .ok_or_else(|| "Workspace directory not configured".to_string())?;
-            (inner.resource_dir.clone(), ws)
+            (
+                inner.resource_dir.clone(),
+                ws,
+                inner.custom_blender_exe.clone(),
+                inner.preferred_port,
+            )
         };
 
         std::fs::create_dir_all(&workspace_dir)
@@ -322,38 +417,13 @@ impl BackendManager {
         let paths = resolve_runtime_paths(resource_dir.as_deref())?;
         let auth_secret = generate_session_secret()?;
 
-        let mut cmd = Command::new(&paths.python_exe);
-        cmd.arg(&paths.run_pipeline_py)
-            .arg("studio")
-            .arg("--host")
-            .arg("127.0.0.1")
-            .arg("--port")
-            .arg("8765")
-            .arg("--fallback-ephemeral-port")
-            .arg("--parent-watchdog-stdin")
-            .arg("--workspace")
-            .arg(&workspace_dir)
-            .env("HELLO_3DNEKO_STUDIO_TOKEN", &auth_secret)
-            .env("PYTHONUNBUFFERED", "1")
-            .env("PYTHONUTF8", "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-
-        if let Some(parent_dir) = paths.run_pipeline_py.parent() {
-            cmd.current_dir(parent_dir);
-        }
-
-        #[cfg(windows)]
-        {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        let mut cmd = build_studio_command(
+            &paths,
+            &workspace_dir,
+            &auth_secret,
+            preferred_port,
+            custom_blender_exe.as_deref(),
+        );
 
         let mut child = cmd.spawn().map_err(|e| {
             let msg = format!(
@@ -689,5 +759,61 @@ mod tests {
         let status = child.wait().expect("child should finish cleanly");
         let _ = std::fs::remove_file(&tmp);
         assert!(status.success(), "child exited with error: {status}");
+    }
+
+    #[test]
+    fn build_studio_command_applies_preferred_port_and_custom_blender_env() {
+        let paths = RuntimePaths {
+            python_exe: PathBuf::from("python.exe"),
+            run_pipeline_py: PathBuf::from("backend/run_pipeline.py"),
+            mode: "bundled",
+        };
+        let ws = PathBuf::from("ws_dir");
+
+        let default_cmd = build_studio_command(&paths, &ws, "tok64", 0, Some("   "));
+        let default_args: Vec<String> = default_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let port_idx = default_args.iter().position(|a| a == "--port").unwrap();
+        assert_eq!(default_args[port_idx + 1], "8765");
+        assert!(default_args.contains(&"--fallback-ephemeral-port".to_string()));
+        assert!(!default_cmd
+            .get_envs()
+            .any(|(k, _)| k == "HELLO_3DNEKO_BLENDER_EXE"));
+
+        let custom_cmd = build_studio_command(&paths, &ws, "tok64", 9123, Some("blender_custom.exe"));
+        let custom_args: Vec<String> = custom_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let c_port_idx = custom_args.iter().position(|a| a == "--port").unwrap();
+        assert_eq!(custom_args[c_port_idx + 1], "9123");
+        let env_val = custom_cmd
+            .get_envs()
+            .find(|(k, _)| *k == "HELLO_3DNEKO_BLENDER_EXE")
+            .and_then(|(_, v)| v)
+            .map(|v| v.to_string_lossy().into_owned());
+        assert_eq!(env_val.as_deref(), Some("blender_custom.exe"));
+    }
+
+    #[test]
+    fn backend_manager_configure_stores_effective_settings() {
+        let mgr = BackendManager::new();
+        mgr.configure(
+            Some(PathBuf::from("res")),
+            PathBuf::from("ws"),
+            Some("  my_blender  ".to_string()),
+            0,
+        );
+        let guard = mgr.inner.lock().unwrap();
+        assert_eq!(guard.preferred_port, DEFAULT_PREFERRED_PORT);
+        assert_eq!(guard.custom_blender_exe.as_deref(), Some("my_blender"));
+        drop(guard);
+
+        mgr.configure(None, PathBuf::from("ws"), None, 9444);
+        let guard = mgr.inner.lock().unwrap();
+        assert_eq!(guard.preferred_port, 9444);
+        assert_eq!(guard.custom_blender_exe, None);
     }
 }

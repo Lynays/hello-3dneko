@@ -45,7 +45,12 @@ pub fn run() {
             let resource_dir = app.path().resource_dir().ok();
 
             let backend = app.state::<BackendManager>();
-            backend.configure_paths(resource_dir, workspace_dir);
+            backend.configure(
+                resource_dir,
+                workspace_dir,
+                loaded_settings.effective_blender_exe(),
+                loaded_settings.effective_port(),
+            );
             // Never panic on startup failure: surface diagnostic error via get_backend_info IPC
             let _ = backend.start();
 

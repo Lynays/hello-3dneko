@@ -31,3 +31,84 @@ jobs:
         run: python -m pip install -e '.[gre]'
       - name: Run offline unit tests and hygiene/licensing gates
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  frontend-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio-web/package-lock.json
+      - name: Install, typecheck, test, and build studio-web
+        working-directory: studio-web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
+      - name: Verify frontend_dist exists and passes zero-CDN offline gate
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+          dist = Path("frontend_dist")
+          index_file = dist / "index.html"
+          assert index_file.is_file(), "frontend_dist/index.html missing"
+          assert (dist / "fonts" / "orbitron-600.woff2").is_file(), "frontend_dist/fonts/orbitron-600.woff2 missing"
+          assert (dist / "fonts" / "OFL.txt").is_file(), "frontend_dist/fonts/OFL.txt missing"
+          index_html = index_file.read_text(encoding="utf-8")
+          js_refs = re.findall(r'src="(\./assets/[^"]+\.js)"', index_html)
+          css_refs = re.findall(r'href="(\./assets/[^"]+\.css)"', index_html)
+          assert js_refs, "frontend_dist/index.html missing ./assets/*.js script reference"
+          assert css_refs, "frontend_dist/index.html missing ./assets/*.css stylesheet reference"
+          for ref in js_refs + css_refs:
+              target = dist / ref.removeprefix("./")
+              assert target.is_file(), f"Referenced bundle asset missing on disk: {target}"
+          allowed_prefixes = (
+              "http://127.0.0.1",
+              "http://localhost",
+              "http://www.w3.org/2000/svg",
+              "http://www.w3.org/1999/xlink",
+              "http://www.w3.org/1998/math/mathml",
+              "http://www.w3.org/xml/1998/namespace",
+              "https://react.dev/errors/",
+              "https://www.blender.org/download/",
+          )
+          url_re = re.compile(r"https?://[^\s\"'`<>\\)]+", re.I)
+          proto_rel_re = re.compile(r"(?:src|href)\s*=\s*['\"]//", re.I)
+          for p in [index_file, *sorted((dist / "assets").glob("*"))]:
+              if p.is_file() and p.suffix in {".html", ".js", ".css"}:
+                  txt = p.read_text(encoding="utf-8")
+                  assert not proto_rel_re.search(txt), f"Protocol-relative URL in {p}"
+                  bad = [
+                      m.group(0)
+                      for m in url_re.finditer(txt)
+                      if not m.group(0).lower().startswith(allowed_prefixes)
+                  ]
+                  assert not bad, f"Disallowed remote URLs in {p}: {bad}"
+          print("frontend_dist offline gate PASS")
+          EOF
+
+  rust-check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Create empty resource stubs for Tauri build script
+        run: New-Item -ItemType Directory -Force desktop/src-tauri/resources/runtime/python, desktop/src-tauri/resources/backend | Out-Null
+      - name: Cargo check desktop Tauri Rust shell
+        working-directory: desktop/src-tauri
+        run: cargo check
+      - name: Cargo test desktop Tauri Rust shell
+        working-directory: desktop/src-tauri
+        run: cargo test
