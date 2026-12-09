@@ -75,7 +75,9 @@ export interface SkillNodeInfo {
 
 export interface SkillReadDocument {
   path: string;
+  rel_path?: string;
   short_name: string;
+  exists: boolean;
   content: string;
   truncated?: boolean;
 }
@@ -83,6 +85,7 @@ export interface SkillReadDocument {
 export interface SkillReadResponse {
   skill: SkillNodeInfo;
   documents: SkillReadDocument[];
+  repair_prompt_preview?: string;
 }
 
 export interface Ticket {
@@ -136,6 +139,8 @@ export interface RenderBundle {
 }
 
 export interface TurnaroundView {
+  role?: string;
+  name?: string;
   view?: string;
   label?: string;
   path?: string;
@@ -143,10 +148,24 @@ export interface TurnaroundView {
   [key: string]: unknown;
 }
 
+export interface TurnaroundPreflightCheck {
+  label: string;
+  val: string;
+  ok: boolean;
+}
+
 export interface TurnaroundBundle {
   run_id?: string;
   brief?: string;
   pose_preset?: string;
+  source_url?: string;
+  overview_url?: string;
+  ready_for_3d?: boolean;
+  preflight?: {
+    white_bg_ratio?: number;
+    checks?: TurnaroundPreflightCheck[];
+    [key: string]: unknown;
+  };
   views?: TurnaroundView[];
   contact_sheet_url?: string;
   white_bg_pct?: number;
@@ -297,6 +316,7 @@ export interface GraphCustomNode {
   id: string;
   code: string;
   title: string;
+  category?: string;
   accent: string;
   endpoint?: string;
   note?: string;
@@ -305,11 +325,14 @@ export interface GraphCustomNode {
 }
 
 export interface GraphEdge {
-  id?: string;
+  id: string;
   from: string;
-  fromPort?: string;
+  fromPort: string;
   to: string;
-  toPort?: string;
+  toPort: string;
+  label?: string;
+  loop?: boolean;
+  custom?: boolean;
 }
 
 export interface GraphLayout {
@@ -349,22 +372,40 @@ export interface StudioServerState {
 
 export interface GlossaryItem {
   id?: string;
-  term_zh: string;
+  term_zh?: string;
   term_en: string;
   category?: string;
-  domain?: string;
+  domain: string;
+  visual_cue?: string;
+  mechanism?: string;
+  qa_hint?: string;
+  prompt_token?: string;
   definition_zh?: string;
   definition_en?: string;
   prompt_snippet?: string;
   [key: string]: unknown;
 }
 
+export interface GlossaryCategoryInfo {
+  id: string;
+  index: number;
+  title_zh: string;
+  title_en: string;
+}
+
+export interface GlossaryPresetInfo {
+  id: string;
+  title_zh: string;
+  title_en: string;
+  prompt_template: string;
+}
+
 export interface GlossarySearchResponse {
   total_catalog: number;
   matched: number;
-  categories: string[];
+  categories: Array<GlossaryCategoryInfo | string>;
   domains: string[];
-  presets: Array<{ id?: string; label_zh?: string; label_en?: string; snippet?: string; [key: string]: unknown }>;
+  presets: Array<GlossaryPresetInfo & { label_zh?: string; label_en?: string; snippet?: string; [key: string]: unknown }>;
   items: GlossaryItem[];
 }
 

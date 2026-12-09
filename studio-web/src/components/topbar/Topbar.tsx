@@ -20,6 +20,7 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
 
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const setRightTab = useUiStore((s) => s.setRightTab);
+  const openGlossary = useUiStore((s) => s.openGlossary);
   const showToast = useUiStore((s) => s.showToast);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -30,6 +31,11 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
   const activeEffort = (ag && serverState?.active_efforts?.[ag.id]) || '';
   const stageList = Object.values(serverState?.stages || {});
   const isLifePreset = serverState?.workflow_preset === 'lifecycle_5';
+  const runningCount = (serverState?.active_jobs || []).filter((j) => j.status === 'running').length;
+  const mcpHold = Boolean(serverState?.mcp_dispatch_hold);
+  const monitorLabel = `${lang === 'en' ? 'Monitor' : '任务监控'}${
+    mcpHold ? (lang === 'en' ? ' · HOLD' : ' · 已暂停') : runningCount > 0 ? ` (${runningCount})` : ''
+  }`;
 
   const handleToggleLang = async () => {
     const next = lang === 'zh' ? 'en' : 'zh';
@@ -54,7 +60,7 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
     if (onOpenGlossary) {
       onOpenGlossary();
     } else {
-      setRightTab('glossary');
+      openGlossary();
     }
   };
 
@@ -156,11 +162,11 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
           <button
             id="btn-open-monitor"
             type="button"
-            className="btn"
+            className={`btn ${runningCount > 0 || mcpHold ? 'btn-active' : ''}`.trim()}
             title="AI API 与 MCP 实时任务监控"
             onClick={handleOpenMonitor}
           >
-            任务监控
+            {monitorLabel}
           </button>
           <button
             id="btn-open-setup"

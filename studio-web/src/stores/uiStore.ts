@@ -7,7 +7,15 @@ export interface ToastState {
   key: number;
 }
 
-export type ActiveInputTarget = 'pin_note' | 'ta_brief' | 'dispatch_note' | string | null;
+export type ActiveInputTarget = 'pin_note' | 'ta_brief' | 'dispatch_note' | 'mod_prompt' | string | null;
+export type ViewportPose = 'rest' | 'arms_up' | 'twist' | 'back';
+export type ViewportShader = 'toon' | 'wire' | 'heat';
+
+export interface PendingPinCoord {
+  x: number;
+  y: number;
+  pose: string;
+}
 
 interface UiStoreState {
   theme: ThemeMode;
@@ -25,6 +33,18 @@ interface UiStoreState {
   modelingPromptDraft: string;
   blenderInputPath: string;
   dispatchMode: 'dry_run' | 'live';
+  dispatchNote: string;
+  pinNoteDraft: string;
+  pendingPin: PendingPinCoord | null;
+  pose: ViewportPose;
+  shader: ViewportShader;
+  targetYaw: number;
+  targetPitch: number;
+  zoom3d: number;
+  liveYaw: number;
+  livePitch: number;
+  glossaryQuery: string;
+  glossaryOpenNonce: number;
   toastMessage: ToastState | null;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => ThemeMode;
@@ -42,6 +62,15 @@ interface UiStoreState {
   setModelingPromptDraft: (prompt: string) => void;
   setBlenderInputPath: (path: string) => void;
   setDispatchMode: (mode: 'dry_run' | 'live') => void;
+  setDispatchNote: (note: string) => void;
+  setPinNoteDraft: (note: string) => void;
+  setPendingPin: (pin: PendingPinCoord | null) => void;
+  setPose: (pose: ViewportPose) => void;
+  setShader: (shader: ViewportShader) => void;
+  setTargetOrbit: (yaw: number, pitch: number) => void;
+  setZoom3d: (zoom: number) => void;
+  setLiveOrbit: (yaw: number, pitch: number) => void;
+  openGlossary: (query?: string) => void;
   showToast: (msg: string, isErr?: boolean) => void;
   clearToast: () => void;
 }
@@ -77,6 +106,18 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   modelingPromptDraft: '',
   blenderInputPath: '',
   dispatchMode: 'dry_run',
+  dispatchNote: '',
+  pinNoteDraft: '',
+  pendingPin: null,
+  pose: 'rest',
+  shader: 'toon',
+  targetYaw: 205,
+  targetPitch: 10,
+  zoom3d: 1.0,
+  liveYaw: 205,
+  livePitch: 10,
+  glossaryQuery: '',
+  glossaryOpenNonce: 0,
   toastMessage: null,
 
   setTheme: (theme) => {
@@ -109,6 +150,20 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   setModelingPromptDraft: (modelingPromptDraft) => set({ modelingPromptDraft }),
   setBlenderInputPath: (blenderInputPath) => set({ blenderInputPath }),
   setDispatchMode: (dispatchMode) => set({ dispatchMode }),
+  setDispatchNote: (dispatchNote) => set({ dispatchNote }),
+  setPinNoteDraft: (pinNoteDraft) => set({ pinNoteDraft }),
+  setPendingPin: (pendingPin) => set({ pendingPin }),
+  setPose: (pose) => set({ pose }),
+  setShader: (shader) => set({ shader }),
+  setTargetOrbit: (targetYaw, targetPitch) => set({ targetYaw, targetPitch }),
+  setZoom3d: (zoom3d) => set({ zoom3d }),
+  setLiveOrbit: (liveYaw, livePitch) => set({ liveYaw, livePitch }),
+  openGlossary: (query) =>
+    set((s) => ({
+      rightTab: 'glossary',
+      glossaryQuery: typeof query === 'string' ? query : s.glossaryQuery,
+      glossaryOpenNonce: s.glossaryOpenNonce + 1,
+    })),
 
   showToast: (msg, isErr = false) => {
     if (_toastTimer) {

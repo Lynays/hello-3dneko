@@ -56,6 +56,7 @@ interface ServerStoreState {
   serverState: StudioServerState | null;
   sseStatus: SseConnectionStatus;
   backendInfo: BackendInfo;
+  transportReady: boolean;
   bootError: string | null;
   lastRenderedStage: string | null;
   setServerState: (state: StudioServerState | null) => void;
@@ -64,6 +65,7 @@ interface ServerStoreState {
   applyJobUpdate: (job: StudioJob | null) => void;
   setSseStatus: (status: SseConnectionStatus) => void;
   setBackendInfo: (info: BackendInfo) => void;
+  setTransportReady: (ready: boolean) => void;
   setBootError: (err: string | null) => void;
 }
 
@@ -77,6 +79,7 @@ export const useServerStore = create<ServerStoreState>((set) => ({
     mcpUrl: typeof window !== 'undefined' && window.location ? `${window.location.origin}/mcp` : '/mcp',
     sessionAuth: '',
   },
+  transportReady: false,
   bootError: null,
   lastRenderedStage: null,
 
@@ -143,7 +146,8 @@ export const useServerStore = create<ServerStoreState>((set) => ({
   },
 
   setSseStatus: (sseStatus) => set({ sseStatus }),
-  setBackendInfo: (backendInfo) => set({ backendInfo }),
+  setBackendInfo: (backendInfo) => set({ backendInfo, transportReady: true }),
+  setTransportReady: (transportReady) => set({ transportReady }),
   setBootError: (bootError) => set({ bootError }),
 }));
 

@@ -674,31 +674,32 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(patched["resolution"], "Working via REST")
 
         # Verify served UI & modular scripts contain ticket status badges & escHtml escaping across tickets, logs, snapshots, and pins
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=15) as ui_resp:
-            html = ui_resp.read().decode("utf-8")
-            self.assertEqual(ui_resp.status, 200)
-            self.assertIn("/static/js/main.js", html)
-            self.assertIn('id="panel-nodegraph"', html)
-            self.assertIn('id="rpanel-dispatch"', html)
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=15) as ui_resp:
+                html = ui_resp.read().decode("utf-8")
+                self.assertEqual(ui_resp.status, 200)
+                self.assertIn("/static/js/main.js", html)
+                self.assertIn('id="panel-nodegraph"', html)
+                self.assertIn('id="rpanel-dispatch"', html)
 
-        def _fetch_text(rel_url: str) -> str:
-            with urllib.request.urlopen(f"{self.base_url}{rel_url}", timeout=10) as resp:
-                self.assertEqual(resp.status, 200)
-                return resp.read().decode("utf-8")
+            def _fetch_text(rel_url: str) -> str:
+                with urllib.request.urlopen(f"{self.base_url}{rel_url}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    return resp.read().decode("utf-8")
 
-        i18n_js = _fetch_text("/static/js/core/i18n.js")
-        store_js = _fetch_text("/static/js/core/store.js")
-        viewport_js = _fetch_text("/static/js/modules/viewport.js")
-        right_rail_js = _fetch_text("/static/js/modules/right_rail.js")
-        left_rail_js = _fetch_text("/static/js/modules/left_rail.js")
-        self.assertIn("ticketStatuses", i18n_js)
-        self.assertIn("ticketResolutionPrefix", i18n_js)
-        self.assertIn("escHtml", store_js)
-        self.assertIn('data-pinid="${escHtml(tk.id)}"', viewport_js)
-        self.assertIn("escHtml(row.msg)", right_rail_js)
-        self.assertIn("escHtml(row.tag)", right_rail_js)
-        self.assertIn("escHtml(sn.name)", left_rail_js)
-        self.assertIn("escHtml(sn.meta)", left_rail_js)
+            i18n_js = _fetch_text("/static/js/core/i18n.js")
+            store_js = _fetch_text("/static/js/core/store.js")
+            viewport_js = _fetch_text("/static/js/modules/viewport.js")
+            right_rail_js = _fetch_text("/static/js/modules/right_rail.js")
+            left_rail_js = _fetch_text("/static/js/modules/left_rail.js")
+            self.assertIn("ticketStatuses", i18n_js)
+            self.assertIn("ticketResolutionPrefix", i18n_js)
+            self.assertIn("escHtml", store_js)
+            self.assertIn('data-pinid="${escHtml(tk.id)}"', viewport_js)
+            self.assertIn("escHtml(row.msg)", right_rail_js)
+            self.assertIn("escHtml(row.tag)", right_rail_js)
+            self.assertIn("escHtml(sn.name)", left_rail_js)
+            self.assertIn("escHtml(sn.meta)", left_rail_js)
 
         # 7. Reload StudioStateManager from persisted studio_state.json -> all extended fields intact
         reloaded = StudioStateManager(workspace_dir=Path(self._tmp.name))
@@ -1538,13 +1539,14 @@ class StudioServerTests(unittest.TestCase):
         self.assertTrue(any("Specular Antialiasing" in t or "Mipmaps" in t or "TAA" in t for t in terms))
 
         # Static asset serving works for modular glossary.js and blocks path traversal
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/glossary.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"StudioApp", resp.read())
-        bad_code, _ = _req_raw(f"{self.base_url}/static/..%2Fstudio_server.py", method="GET")
-        self.assertEqual(bad_code, 404)
-        bad_nested_code, _ = _req_raw(f"{self.base_url}/static/js/..%2F..%2Fpipeline/studio_server.py", method="GET")
-        self.assertEqual(bad_nested_code, 404)
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/glossary.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"StudioApp", resp.read())
+            bad_code, _ = _req_raw(f"{self.base_url}/static/..%2Fstudio_server.py", method="GET")
+            self.assertEqual(bad_code, 404)
+            bad_nested_code, _ = _req_raw(f"{self.base_url}/static/js/..%2F..%2Fpipeline/studio_server.py", method="GET")
+            self.assertEqual(bad_nested_code, 404)
 
         # MCP studio_search_glossary returns structured catalog results
         mcp_res = self._mcp_call(
@@ -1604,42 +1606,43 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(saved_layout["nodes"]["n_brief"], {"x": 50, "y": 60})
         self.assertEqual(len(saved_layout["custom_edges"]), 1)
-        with urllib.request.urlopen(f"{self.base_url}/static/css/node_graph.css", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b".ng-node", resp.read())
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/node_graph.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"DEFAULT_EDGES", resp.read())
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/static/css/node_graph.css", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b".ng-node", resp.read())
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/node_graph.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"DEFAULT_EDGES", resp.read())
 
-        # Redesigned splash assets, offline WOFF2 font delivery & sound import UI hooks
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
-            root_html = resp.read().decode("utf-8")
-            self.assertEqual(resp.status, 200)
-            for marker in (
-                'id="splash-horizon"',
-                'id="splash-word-hello"',
-                'id="splash-word-neko"',
-                'id="splash-sound-popover"',
-                'id="splash-snd-file"',
-                'id="ob-btn-splash-sound"',
-            ):
-                self.assertIn(marker, root_html)
-        with urllib.request.urlopen(
-            f"{self.base_url}/static/fonts/orbitron-600.woff2", timeout=10
-        ) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertEqual(resp.headers.get("Content-Type"), "font/woff2")
-            self.assertTrue(resp.read().startswith(b"wOF2"))
-        bad_font_code, _ = _req_raw(f"{self.base_url}/static/fonts/..%2F..%2Fpipeline/studio_server.py", method="GET")
-        self.assertEqual(bad_font_code, 404)
-        with urllib.request.urlopen(f"{self.base_url}/static/css/splash.css", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"orbitron-600.woff2", resp.read())
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/splash.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            splash_js = resp.read()
-            self.assertIn(b"initSplash", splash_js)
-            self.assertIn(b"nekobell", splash_js)
+            # Redesigned splash assets, offline WOFF2 font delivery & sound import UI hooks
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                root_html = resp.read().decode("utf-8")
+                self.assertEqual(resp.status, 200)
+                for marker in (
+                    'id="splash-horizon"',
+                    'id="splash-word-hello"',
+                    'id="splash-word-neko"',
+                    'id="splash-sound-popover"',
+                    'id="splash-snd-file"',
+                    'id="ob-btn-splash-sound"',
+                ):
+                    self.assertIn(marker, root_html)
+            with urllib.request.urlopen(
+                f"{self.base_url}/static/fonts/orbitron-600.woff2", timeout=10
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "font/woff2")
+                self.assertTrue(resp.read().startswith(b"wOF2"))
+            bad_font_code, _ = _req_raw(f"{self.base_url}/static/fonts/..%2F..%2Fpipeline/studio_server.py", method="GET")
+            self.assertEqual(bad_font_code, 404)
+            with urllib.request.urlopen(f"{self.base_url}/static/css/splash.css", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"orbitron-600.woff2", resp.read())
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/splash.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                splash_js = resp.read()
+                self.assertIn(b"initSplash", splash_js)
+                self.assertIn(b"nekobell", splash_js)
 
     def test_edit_then_use_old_and_new_tickets(self) -> None:
         _, old = self._stage_req("/api/tickets", "POST", stage_id="s1", note="before")
@@ -1930,26 +1933,27 @@ class StudioServerTests(unittest.TestCase):
                 release.set()
 
     def test_ui_stage_translations_and_no_remote_urls(self) -> None:
-        for url_path in (
-            "/",
-            "/static/css/left_rail.css",
-            "/static/css/topbar.css",
-            "/static/js/core/api.js",
-            "/static/js/core/i18n.js",
-            "/static/js/core/store.js",
-            "/static/js/modules/left_rail.js",
-            "/static/js/modules/topbar.js",
-        ):
-            with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
-                content = response.read().decode("utf-8")
-            self.assertNotRegex(
-                content,
-                r"(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['\"]//",
-                msg=url_path,
-            )
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            for url_path in (
+                "/",
+                "/static/css/left_rail.css",
+                "/static/css/topbar.css",
+                "/static/js/core/api.js",
+                "/static/js/core/i18n.js",
+                "/static/js/core/store.js",
+                "/static/js/modules/left_rail.js",
+                "/static/js/modules/topbar.js",
+            ):
+                with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
+                    content = response.read().decode("utf-8")
+                self.assertNotRegex(
+                    content,
+                    r"(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['\"]//",
+                    msg=url_path,
+                )
 
-        with urllib.request.urlopen(f"{self.base_url}/static/js/core/i18n.js", timeout=10) as response:
-            i18n_js = response.read().decode("utf-8")
+            with urllib.request.urlopen(f"{self.base_url}/static/js/core/i18n.js", timeout=10) as response:
+                i18n_js = response.read().decode("utf-8")
         keys = []
         for lang in ("zh", "en"):
             block = re.search(rf"(?ms)^  {lang}: \{{(.*?)^  \}},", i18n_js)
@@ -2058,8 +2062,9 @@ class StudioServerTests(unittest.TestCase):
                 self.assertTrue(health["ok"])
                 with urllib.request.urlopen(f"{url}/", timeout=10) as resp:
                     self.assertEqual(resp.status, 200)
-                with urllib.request.urlopen(f"{url}/static/css/base.css", timeout=10) as resp:
-                    self.assertEqual(resp.status, 200)
+                with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+                    with urllib.request.urlopen(f"{url}/static/css/base.css", timeout=10) as resp:
+                        self.assertEqual(resp.status, 200)
                 mcp_code, mcp_ping = _req(f"{url}/mcp", method="POST", body={"jsonrpc": "2.0", "id": 1, "method": "ping"})
                 self.assertEqual(mcp_code, 200)
                 self.assertEqual(mcp_ping["result"], {})

@@ -1,12 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { splashAudioEngine } from './audio/splashAudioEngine';
+import { CenterStage } from './components/center-stage/CenterStage';
 import { LeftRail } from './components/left-rail/LeftRail';
 import { OnboardingGate } from './components/onboarding/OnboardingGate';
+import { RightRail } from './components/right-rail/RightRail';
 import { ToastBanner } from './components/shared/ToastBanner';
 import { SplashSoundPopover } from './components/splash/SplashSoundPopover';
 import { SplashStage } from './components/splash/SplashStage';
 import { Topbar } from './components/topbar/Topbar';
-import { useI18n } from './i18n/useI18n';
+import { useStudioHotkeys } from './hooks/useStudioHotkeys';
 import { desktopBridge } from './platform/desktopBridge';
 import { selectActiveStage, useServerStore } from './stores/serverStore';
 import { useSplashStore, type UnderlayPhase } from './stores/splashStore';
@@ -23,7 +25,7 @@ function underlayClassName(phase: UnderlayPhase): string {
 }
 
 export function App() {
-  const { t } = useI18n();
+  useStudioHotkeys();
   const serverState = useServerStore((s) => s.serverState);
   const setServerState = useServerStore((s) => s.setServerState);
   const applyLogEntry = useServerStore((s) => s.applyLogEntry);
@@ -35,10 +37,23 @@ export function App() {
 
   const underlayPhase = useSplashStore((s) => s.underlayPhase);
   const playSplash = useSplashStore((s) => s.play);
-  const centerMode = useUiStore((s) => s.centerMode);
   const setCenterMode = useUiStore((s) => s.setCenterMode);
-  const rightTab = useUiStore((s) => s.rightTab);
-  const setRightTab = useUiStore((s) => s.setRightTab);
+  const lastStageRef = useRef<string | null>(null);
+
+  // Clear pending/focused pins if the active stage vanished (mirrors frontend/store.js:185)
+  useEffect(() => {
+    if (!serverState) return;
+    if (
+      lastStageRef.current &&
+      !Object.prototype.hasOwnProperty.call(serverState.stages || {}, lastStageRef.current)
+    ) {
+      const ui = useUiStore.getState();
+      ui.setPendingPin(null);
+      ui.setFocusedTicketId(null);
+      ui.setPinNoteDraft('');
+    }
+    lastStageRef.current = serverState.active_stage || null;
+  }, [serverState]);
 
   useEffect(() => {
     splashAudioEngine.loadSavedSoundPrefs();
@@ -76,11 +91,11 @@ export function App() {
       try {
         const info = await desktopBridge.initBackend();
         if (!active) return;
-        setBackendInfo(info);
         configureTransport({
           baseUrl: info.baseUrl,
           sessionAuth: info.sessionAuth,
         });
+        setBackendInfo(info);
 
         try {
           const initialState = await StudioAPI.getState();
@@ -149,94 +164,8 @@ export function App() {
         <Topbar />
         <main className="workspace">
           <LeftRail />
-
-          <section className="col-center">
-            <div className="stage-bar">
-              <div className="row" style={{ flexWrap: 'wrap' }} role="tablist">
-                <button
-                  type="button"
-                  data-mode="nodegraph"
-                  className={`btn mode-btn ${centerMode === 'nodegraph' ? 'btn-active' : ''}`.trim()}
-                  onClick={() => setCenterMode('nodegraph')}
-                >
-                  <span className="frame-tag" style={{ padding: '0 4px' }}>
-                    FLOW
-                  </span>
-                  <span id="t-mode-graph">{t('modeGraph')}</span>
-                </button>
-                <button
-                  type="button"
-                  data-mode="turnaround2d"
-                  className={`btn mode-btn ${centerMode === 'turnaround2d' ? 'btn-active' : ''}`.trim()}
-                  onClick={() => setCenterMode('turnaround2d')}
-                >
-                  <span id="t-mode-2d">{t('mode2d')}</span>
-                </button>
-                <button
-                  type="button"
-                  data-mode="blender_live"
-                  className={`btn mode-btn ${centerMode === 'blender_live' ? 'btn-active' : ''}`.trim()}
-                  onClick={() => setCenterMode('blender_live')}
-                >
-                  <span id="t-mode-live">{t('modeLive')}</span>
-                </button>
-                <button
-                  type="button"
-                  data-mode="viewport3d"
-                  className={`btn mode-btn ${centerMode === 'viewport3d' ? 'btn-active' : ''}`.trim()}
-                  onClick={() => setCenterMode('viewport3d')}
-                >
-                  <span id="t-mode-3d">{t('mode3d')}</span>
-                </button>
-              </div>
-            </div>
-
-            <div id="panel-nodegraph" className={`ng-shell ${centerMode === 'nodegraph' ? '' : 'hidden'}`.trim()} />
-            <div id="panel-turnaround2d" className={`stack ${centerMode === 'turnaround2d' ? '' : 'hidden'}`.trim()} />
-            <div id="panel-blender-live" className={`stack ${centerMode === 'blender_live' ? '' : 'hidden'}`.trim()} />
-            <div id="panel-viewport3d" className={`stack ${centerMode === 'viewport3d' ? '' : 'hidden'}`.trim()} />
-          </section>
-
-          <aside className="col-right">
-            <div className="tabs" role="tablist">
-              <button
-                type="button"
-                data-rtab="dispatch"
-                className={`tab ${rightTab === 'dispatch' ? 'active' : ''}`.trim()}
-                onClick={() => setRightTab('dispatch')}
-              >
-                {t('tabDispatch')}
-              </button>
-              <button
-                type="button"
-                data-rtab="gate"
-                className={`tab ${rightTab === 'gate' ? 'active' : ''}`.trim()}
-                onClick={() => setRightTab('gate')}
-              >
-                {t('tabGate')}
-              </button>
-              <button
-                type="button"
-                data-rtab="stream"
-                className={`tab ${rightTab === 'stream' ? 'active' : ''}`.trim()}
-                onClick={() => setRightTab('stream')}
-              >
-                {t('tabStream')}
-              </button>
-              <button
-                type="button"
-                data-rtab="glossary"
-                className={`tab ${rightTab === 'glossary' ? 'active' : ''}`.trim()}
-                onClick={() => setRightTab('glossary')}
-              >
-                {t('tabGlossary')}
-              </button>
-            </div>
-            <section id="rpanel-dispatch" className={`panel-sec ${rightTab === 'dispatch' ? '' : 'hidden'}`.trim()} />
-            <section id="rpanel-gate" className={`panel-sec ${rightTab === 'gate' ? '' : 'hidden'}`.trim()} />
-            <section id="rpanel-stream" className={`panel-sec ${rightTab === 'stream' ? '' : 'hidden'}`.trim()} />
-            <section id="rpanel-glossary" className={`panel-sec ${rightTab === 'glossary' ? '' : 'hidden'}`.trim()} />
-          </aside>
+          <CenterStage />
+          <RightRail />
         </main>
       </div>
 
