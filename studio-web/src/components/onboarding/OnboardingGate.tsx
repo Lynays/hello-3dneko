@@ -143,13 +143,13 @@ export function OnboardingGate() {
   };
 
   const handleBrowseBlender = async () => {
-    const picked = await desktopBridge.pickFile({
-      title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
-      filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
-    });
-    if (!picked) return;
-    setBrowsingBlender(true);
     try {
+      const picked = await desktopBridge.pickFile({
+        title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
+        filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
+      });
+      if (!picked) return;
+      setBrowsingBlender(true);
       const res = await StudioAPI.setBlenderPath(picked);
       if (res.state) setServerState(res.state);
       showToast(`Blender v${res.blender.version} (${res.blender.cycles_device})`);

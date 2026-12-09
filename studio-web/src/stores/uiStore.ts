@@ -78,6 +78,32 @@ interface UiStoreState {
 let _toastTimer: ReturnType<typeof setTimeout> | null = null;
 let _toastCounter = 0;
 
+export const THEME_STORAGE_KEY = 'hello_3dneko_theme';
+
+function loadSavedTheme(): ThemeMode {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return 'dark';
+}
+
+function saveThemeToStorage(theme: ThemeMode): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 function applyThemeToDocument(theme: ThemeMode): void {
   if (typeof document !== 'undefined' && document.documentElement) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -90,8 +116,11 @@ function applyLangToDocument(lang: Lang): void {
   }
 }
 
+const initialTheme = loadSavedTheme();
+applyThemeToDocument(initialTheme);
+
 export const useUiStore = create<UiStoreState>((set, get) => ({
-  theme: 'dark',
+  theme: initialTheme,
   lang: 'zh',
   centerMode: 'nodegraph',
   rightTab: 'dispatch',
@@ -109,7 +138,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   dispatchNote: '',
   pinNoteDraft: '',
   pendingPin: null,
-  pose: 'rest',
+  pose: 'back',
   shader: 'toon',
   targetYaw: 205,
   targetPitch: 10,
@@ -122,12 +151,14 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
 
   setTheme: (theme) => {
     applyThemeToDocument(theme);
+    saveThemeToStorage(theme);
     set({ theme });
   },
 
   toggleTheme: () => {
     const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
     applyThemeToDocument(next);
+    saveThemeToStorage(next);
     set({ theme: next });
     return next;
   },

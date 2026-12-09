@@ -2416,16 +2416,24 @@ def _start_parent_stdin_watchdog(
 ) -> threading.Thread | None:
     if sys.stdin is None:
         return None
+    try:
+        stdin_fd: int | None = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):
+        stdin_fd = None
 
     def _watch() -> None:
         try:
-            stream = getattr(sys.stdin, "buffer", None)
-            if stream is not None:
-                while stream.read(1):
+            if stdin_fd is not None:
+                while os.read(stdin_fd, 1):
                     pass
             else:
-                while sys.stdin.read(1):
-                    pass
+                stream = getattr(sys.stdin, "buffer", None)
+                if stream is not None:
+                    while stream.read(1):
+                        pass
+                else:
+                    while sys.stdin.read(1):
+                        pass
         except Exception:
             pass
         manager.shutdown_all_jobs()

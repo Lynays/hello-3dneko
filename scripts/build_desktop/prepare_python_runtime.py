@@ -37,6 +37,8 @@ BACKEND_WHITELIST_FILES = (
     "LICENSE",
     "NOTICE",
     "knowledge/README.md",
+    "docs/GRAPHICS_AND_3D_GLOSSARY.md",
+    "knowledge/glossary_3dneko_meta.json",
 )
 
 FORBIDDEN_DIR_NAMES = {

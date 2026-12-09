@@ -35,7 +35,8 @@ hello-3dneko = "run_pipeline:main"
 py-modules = ["run_pipeline"]
 
 [tool.setuptools.packages.find]
-include = ["pipeline*", "gre*", "frontend*"]
+include = ["pipeline*", "gre*", "frontend*", "frontend_dist*"]
 
 [tool.setuptools.package-data]
 frontend = ["*.html", "views/*.html", "css/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/*.ogg", "audio/*.mp3", "audio/*.wav", "js/*.js", "js/core/*.js", "js/modules/*.js"]
+frontend_dist = ["index.html", "assets/*.js", "assets/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/.gitkeep", "audio/*.ogg", "audio/*.mp3", "audio/*.wav"]

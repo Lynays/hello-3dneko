@@ -54,11 +54,11 @@ export function SplashSoundPopover() {
     return null;
   }
 
-  const announceStatus = (msg: string) => {
+  const announceStatus = (msg: string, isErr = false) => {
     setStatusMsg(msg);
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     statusTimerRef.current = setTimeout(() => setStatusMsg(''), 3200);
-    showToast(msg);
+    showToast(msg, isErr);
   };
 
   const handleSelectMode = (mode: SplashSoundMode) => {
@@ -73,12 +73,16 @@ export function SplashSoundPopover() {
   const handleUploadClick = async () => {
     splashAudioEngine.unlockAudio();
     if (desktopBridge.isDesktop()) {
-      const picked = await desktopBridge.pickAudioFile();
-      if (picked) {
-        const persisted = splashAudioEngine.applyCustomAudioDataUrl(picked.dataUrl, picked.name);
-        announceStatus(`${t(persisted ? 'splashSndLoaded' : 'splashSndLoadedSession')}: ${picked.name}`);
-        return;
+      try {
+        const picked = await desktopBridge.pickAudioFile();
+        if (picked) {
+          const persisted = splashAudioEngine.applyCustomAudioDataUrl(picked.dataUrl, picked.name);
+          announceStatus(`${t(persisted ? 'splashSndLoaded' : 'splashSndLoadedSession')}: ${picked.name}`);
+        }
+      } catch (err) {
+        announceStatus(err instanceof Error ? err.message : String(err), true);
       }
+      return;
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';

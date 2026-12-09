@@ -2,7 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Topbar } from '../components/topbar/Topbar';
 import { useServerStore } from '../stores/serverStore';
-import { useUiStore } from '../stores/uiStore';
+import { THEME_STORAGE_KEY, useUiStore } from '../stores/uiStore';
 import { StudioAPI } from '../transport/studioApi';
 import { makeMockServerState } from './fixtures';
 
@@ -89,5 +89,24 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     // Escape closes drawer
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(drawer).toHaveClass('hidden');
+  });
+
+  it('persists theme preference in localStorage and defaults Viewport3D pose to back', async () => {
+    expect(useUiStore.getState().pose).toBe('back');
+    localStorage.clear();
+    useUiStore.getState().setTheme('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+    // Re-importing uiStore in a fresh module registry reads saved theme immediately
+    vi.resetModules();
+    const freshUiModule = await import('../stores/uiStore');
+    expect(freshUiModule.useUiStore.getState().theme).toBe('light');
+    expect(freshUiModule.useUiStore.getState().pose).toBe('back');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+    freshUiModule.useUiStore.getState().toggleTheme();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 });

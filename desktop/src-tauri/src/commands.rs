@@ -35,20 +35,31 @@ pub struct PickedAudioResult {
 }
 
 fn file_path_to_string(fp: FilePath) -> Option<String> {
-    match fp {
-        FilePath::Path(p) => Some(p.to_string_lossy().into_owned()),
-        FilePath::Url(u) => u.to_file_path().ok().map(|p| p.to_string_lossy().into_owned()),
-    }
+    let raw = match fp {
+        FilePath::Path(p) => Some(p),
+        FilePath::Url(u) => u.to_file_path().ok(),
+    }?;
+    #[cfg(windows)]
+    let cleaned = strip_windows_verbatim_prefix(&raw);
+    #[cfg(not(windows))]
+    let cleaned = raw;
+    Some(cleaned.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
-pub fn get_backend_info(backend: State<'_, BackendManager>) -> Result<BackendInfo, String> {
-    backend.get_info()
+pub async fn get_backend_info(backend: State<'_, BackendManager>) -> Result<BackendInfo, String> {
+    let mgr = backend.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || mgr.wait_until_ready())
+        .await
+        .map_err(|e| format!("Backend wait task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn retry_backend_start(backend: State<'_, BackendManager>) -> Result<BackendInfo, String> {
-    backend.retry_start()
+pub async fn retry_backend_start(backend: State<'_, BackendManager>) -> Result<BackendInfo, String> {
+    let mgr = backend.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || mgr.retry_start())
+        .await
+        .map_err(|e| format!("Backend retry task failed: {e}"))?
 }
 
 async fn recv_dialog_blocking<T: Send + 'static>(
@@ -170,18 +181,51 @@ pub async fn pick_directory(
     recv_dialog_blocking(rx, "Folder").await
 }
 
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+pub fn normalize_os_path(path: &Path) -> Result<PathBuf, String> {
+    let canonical = fs::canonicalize(path)
+        .map_err(|e| format!("Path unavailable ({}): {e}", path.display()))?;
+    #[cfg(windows)]
+    {
+        Ok(strip_windows_verbatim_prefix(&canonical))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(canonical)
+    }
+}
+
+pub fn open_or_reveal_path(app: &AppHandle, path: &Path) -> Result<(), String> {
+    let normalized = normalize_os_path(path)?;
+    if normalized.is_dir() {
+        let dir_str = normalized.to_string_lossy().into_owned();
+        app.opener()
+            .open_path(dir_str, None::<&str>)
+            .map_err(|e| format!("Failed to open directory in OS: {e}"))
+    } else {
+        app.opener()
+            .reveal_item_in_dir(&normalized)
+            .map_err(|e| format!("Failed to reveal path in OS: {e}"))
+    }
+}
+
 #[tauri::command]
 pub fn open_path_in_os(app: AppHandle, path: String) -> Result<(), String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("Empty path".to_string());
     }
-    let candidate = PathBuf::from(trimmed);
-    let canonical = fs::canonicalize(&candidate)
-        .map_err(|e| format!("Path unavailable ({trimmed}): {e}"))?;
-    app.opener()
-        .reveal_item_in_dir(&canonical)
-        .map_err(|e| format!("Failed to reveal path in OS: {e}"))
+    open_or_reveal_path(&app, Path::new(trimmed))
 }
 
 #[tauri::command]
@@ -235,5 +279,27 @@ mod tests {
         assert!(res.data_url.starts_with("data:audio/wav;base64,"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_unc_and_ordinary_paths() {
+        let drive_verbatim = [r"\\?\", "X", r":\workspace\model.glb"].concat();
+        let drive_expected = ["X", r":\workspace\model.glb"].concat();
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(&drive_verbatim)),
+            PathBuf::from(&drive_expected)
+        );
+
+        let unc_verbatim = r"\\?\UNC\fileserver\share\studio";
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(unc_verbatim)),
+            PathBuf::from(r"\\fileserver\share\studio")
+        );
+
+        let ordinary = ["X", r":\workspace\studio"].concat();
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(&ordinary)),
+            PathBuf::from(&ordinary)
+        );
     }
 }

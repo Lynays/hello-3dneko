@@ -5,7 +5,9 @@ import { App } from '../App';
 import { splashAudioEngine } from '../audio/splashAudioEngine';
 import { SplashSoundPopover } from '../components/splash/SplashSoundPopover';
 import { SplashStage } from '../components/splash/SplashStage';
+import { desktopBridge } from '../platform/desktopBridge';
 import { SPLASH_SESSION_KEY, useSplashStore } from '../stores/splashStore';
+import { useUiStore } from '../stores/uiStore';
 import { StudioAPI } from '../transport/studioApi';
 
 describe('SplashStage, SplashSoundPopover, and StrictMode App lifecycle', () => {
@@ -186,5 +188,40 @@ describe('SplashStage, SplashSoundPopover, and StrictMode App lifecycle', () => 
     // Unmount leaves zero leaked timers
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not fall through to browser file input on desktop cancel and surfaces desktop audio picker errors', async () => {
+    vi.spyOn(splashAudioEngine, 'unlockAudio').mockImplementation(() => {});
+    vi.spyOn(desktopBridge, 'isDesktop').mockReturnValue(true);
+    const pickAudioSpy = vi
+      .spyOn(desktopBridge, 'pickAudioFile')
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('Audio file exceeds 2 MB limit'));
+    const showToastSpy = vi.spyOn(useUiStore.getState(), 'showToast');
+
+    const { container } = render(<SplashSoundPopover />);
+    act(() => {
+      useSplashStore.getState().setSoundPopoverOpen(true);
+    });
+
+    const inputEl = container.querySelector('#splash-snd-file') as HTMLInputElement;
+    const inputClickSpy = vi.spyOn(inputEl, 'click').mockImplementation(() => {});
+    const uploadBtn = container.querySelector('#btn-splash-snd-upload')!;
+
+    // 1. Desktop cancel -> null -> must NOT trigger browser <input>
+    await act(async () => {
+      fireEvent.click(uploadBtn);
+    });
+    expect(pickAudioSpy).toHaveBeenCalledTimes(1);
+    expect(inputClickSpy).not.toHaveBeenCalled();
+
+    // 2. Desktop error (>2 MB) -> showToast(..., true) and must NOT trigger browser <input>
+    await act(async () => {
+      fireEvent.click(uploadBtn);
+    });
+    expect(pickAudioSpy).toHaveBeenCalledTimes(2);
+    expect(inputClickSpy).not.toHaveBeenCalled();
+    expect(showToastSpy).toHaveBeenCalledWith('Audio file exceeds 2 MB limit', true);
+    expect(container.querySelector('#splash-snd-status')?.textContent).toContain('Audio file exceeds 2 MB limit');
   });
 });

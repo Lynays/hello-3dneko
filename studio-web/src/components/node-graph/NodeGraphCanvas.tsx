@@ -116,6 +116,7 @@ export function NodeGraphCanvas() {
   const hoverDropPortRef = useRef<{ nodeId: string; portId: string; dir: 'in' | 'out' } | null>(null);
   const pointerWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const smoothTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSmoothNonceRef = useRef<number>(smoothPanNonce);
   const hasAutoFittedRef = useRef(false);
 
   const isVisible = centerMode === 'nodegraph';
@@ -178,6 +179,9 @@ export function NodeGraphCanvas() {
     setComputedEdges(list);
   }, [edges, getPortPointDom, models]);
 
+  const recomputeEdgesRef = useRef(recomputeEdgesState);
+  recomputeEdgesRef.current = recomputeEdgesState;
+
   // Direct DOM edge geometry refresh during 60fps node drag without triggering React renders
   const syncEdgesDomDuringDrag = useCallback(() => {
     const svg = svgRef.current;
@@ -236,24 +240,43 @@ export function NodeGraphCanvas() {
     }
   }, [getPortPointDom]);
 
-  const applyWorldTransformDom = useCallback((nextPanX: number, nextPanY: number, nextZoom: number, smooth = false) => {
-    const world = worldRef.current;
-    if (world) {
-      if (smooth) {
-        world.classList.add('is-smooth-pan');
-        if (smoothTimerRef.current) clearTimeout(smoothTimerRef.current);
-        smoothTimerRef.current = setTimeout(() => {
-          world.classList.remove('is-smooth-pan');
-        }, 340);
-      } else {
-        world.classList.remove('is-smooth-pan');
+  const clearSmoothPan = useCallback(
+    (recompute = false) => {
+      if (smoothTimerRef.current) {
+        clearTimeout(smoothTimerRef.current);
+        smoothTimerRef.current = null;
       }
-      world.style.transform = `translate(${nextPanX}px, ${nextPanY}px) scale(${nextZoom})`;
-    }
-    if (zoomLabelRef.current) {
-      zoomLabelRef.current.textContent = `${Math.round(nextZoom * 100)}%`;
-    }
-  }, []);
+      worldRef.current?.classList.remove('is-smooth-pan');
+      if (recompute) {
+        recomputeEdgesRef.current();
+      }
+    },
+    [],
+  );
+
+  const applyWorldTransformDom = useCallback(
+    (nextPanX: number, nextPanY: number, nextZoom: number, smooth = false) => {
+      const world = worldRef.current;
+      if (world) {
+        if (smooth) {
+          world.classList.add('is-smooth-pan');
+          if (smoothTimerRef.current) clearTimeout(smoothTimerRef.current);
+          smoothTimerRef.current = setTimeout(() => {
+            smoothTimerRef.current = null;
+            world.classList.remove('is-smooth-pan');
+            recomputeEdgesRef.current();
+          }, 340);
+        } else {
+          clearSmoothPan(false);
+        }
+        world.style.transform = `translate(${nextPanX}px, ${nextPanY}px) scale(${nextZoom})`;
+      }
+      if (zoomLabelRef.current) {
+        zoomLabelRef.current.textContent = `${Math.round(nextZoom * 100)}%`;
+      }
+    },
+    [clearSmoothPan],
+  );
 
   const fitCanvas = useCallback(() => {
     const wrap = wrapRef.current;
@@ -297,8 +320,19 @@ export function NodeGraphCanvas() {
   }, [fitRequestNonce, isVisible, fitCanvas]);
 
   useEffect(() => {
-    applyWorldTransformDom(panX, panY, zoom, smoothPanNonce > 0);
+    const shouldSmooth = smoothPanNonce > 0 && smoothPanNonce !== lastSmoothNonceRef.current;
+    lastSmoothNonceRef.current = smoothPanNonce;
+    applyWorldTransformDom(panX, panY, zoom, shouldSmooth);
   }, [panX, panY, zoom, smoothPanNonce, applyWorldTransformDom]);
+
+  useEffect(() => {
+    return () => {
+      if (smoothTimerRef.current) {
+        clearTimeout(smoothTimerRef.current);
+        smoothTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearLinking = useCallback(() => {
     if (!linkingRef.current) return;
@@ -724,6 +758,11 @@ export function NodeGraphCanvas() {
           id="ng-world"
           className="ng-world"
           style={{ transform: `translate(${panX}px, ${panY}px) scale(${zoom})` }}
+          onTransitionEnd={(e) => {
+            if (e.target === worldRef.current && e.propertyName === 'transform') {
+              clearSmoothPan(true);
+            }
+          }}
         >
           <GraphEdgeLayer
             edges={computedEdges}

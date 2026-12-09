@@ -160,4 +160,55 @@ describe('NodeGraphCanvas, 9 Skill nodes, SSE drag isolation, and wiring', () =>
     fireEvent.keyDown(window, { key: 'Delete' });
     expect(container.querySelectorAll('#ng-nodes-layer .ng-node')).toHaveLength(6);
   });
+
+  it('applies .is-smooth-pan once on fitCanvas() and never on subsequent wheel zoom or canvas pan', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<NodeGraphWithHotkeys />);
+      const wrap = container.querySelector('#ng-canvas-wrap') as HTMLElement;
+      const world = container.querySelector('#ng-world') as HTMLElement;
+      vi.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 1000,
+        height: 700,
+        right: 1000,
+        bottom: 700,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      // Let initial hydrate/auto-fit fire and settle cleanly before testing explicit interactions
+      act(() => {
+        vi.advanceTimersByTime(60);
+      });
+      act(() => {
+        vi.advanceTimersByTime(350);
+      });
+      expect(world).not.toHaveClass('is-smooth-pan');
+
+      // Trigger explicit fitCanvas() -> should add .is-smooth-pan
+      fireEvent.click(container.querySelector('#btn-ng-fit')!);
+      expect(world).toHaveClass('is-smooth-pan');
+
+      // Settling timer removes .is-smooth-pan cleanly
+      act(() => {
+        vi.advanceTimersByTime(350);
+      });
+      expect(world).not.toHaveClass('is-smooth-pan');
+
+      // Subsequent wheel zoom must NOT re-attach .is-smooth-pan
+      fireEvent.wheel(wrap, { deltaY: -120 });
+      expect(world).not.toHaveClass('is-smooth-pan');
+
+      // Subsequent canvas pan must NOT re-attach .is-smooth-pan
+      fireEvent.pointerDown(wrap, { button: 0, clientX: 100, clientY: 100, pointerId: 9 });
+      fireEvent.pointerMove(window, { clientX: 160, clientY: 140, pointerId: 9 });
+      fireEvent.pointerUp(window, { clientX: 160, clientY: 140, pointerId: 9 });
+      expect(world).not.toHaveClass('is-smooth-pan');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

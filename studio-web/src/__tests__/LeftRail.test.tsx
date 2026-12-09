@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LeftRail } from '../components/left-rail/LeftRail';
+import { desktopBridge } from '../platform/desktopBridge';
 import { useServerStore } from '../stores/serverStore';
 import { useUiStore } from '../stores/uiStore';
 import { configureTransport } from '../transport/apiBase';
@@ -283,5 +284,22 @@ describe('LeftRail and all 5 functional cards (N2, N3, N4, FLOW, SNAP)', () => {
       'http://127.0.0.1:43210/api/stages',
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it('does not fall through to browser file input when TurnaroundCard desktop picker is cancelled', async () => {
+    useUiStore.getState().setCenterMode('turnaround2d');
+    vi.spyOn(desktopBridge, 'isDesktop').mockReturnValue(true);
+    const pickSpy = vi.spyOn(desktopBridge, 'pickFile').mockResolvedValueOnce(null);
+
+    const { container } = render(<LeftRail />);
+    const fileInput = container.querySelector('#ta-file-input') as HTMLInputElement;
+    const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('#btn-ta-upload')!);
+    });
+
+    expect(pickSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy).not.toHaveBeenCalled();
   });
 });

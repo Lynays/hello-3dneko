@@ -67,6 +67,7 @@ def _terminate_process_tree(proc: subprocess.Popen[Any]) -> None:
             try:
                 subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     timeout=5,
                     check=False,
@@ -298,7 +299,14 @@ class StudioJobs:
             str(out_dir),
         ]
         self.add_log("BLENDER", f"正在探针校验无头 Blender ({_sanitize_exe_label(blender_path)})...")
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
         probe_json = out_dir / "probe.json"
         if proc.returncode != 0 or not probe_json.is_file():
             err_tail = (proc.stderr or proc.stdout or "Blender probe failed")[-400:]
@@ -391,6 +399,7 @@ class StudioJobs:
 
             proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -781,6 +790,7 @@ class StudioJobs:
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(REPO_ROOT),
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

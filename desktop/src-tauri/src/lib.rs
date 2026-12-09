@@ -4,7 +4,7 @@ pub mod settings;
 pub mod tray;
 
 use std::path::PathBuf;
-use tauri::{DragDropEvent, Manager, RunEvent, WindowEvent};
+use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::backend::BackendManager;
 use crate::commands::focus_main_window;
@@ -51,8 +51,8 @@ pub fn run() {
                 loaded_settings.effective_blender_exe(),
                 loaded_settings.effective_port(),
             );
-            // Never panic on startup failure: surface diagnostic error via get_backend_info IPC
-            let _ = backend.start();
+            // Never block .setup() or panic on startup failure: start in background and surface via get_backend_info
+            backend.start_async();
 
             if let Err(err) = tray::init_tray(app.handle()) {
                 eprintln!("[Hello 3DNeko Desktop] Tray warning: {err}");
@@ -63,15 +63,16 @@ pub fn run() {
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 let path_strings: Vec<String> = paths
                     .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
+                    .map(|p| {
+                        #[cfg(windows)]
+                        let cleaned = crate::commands::strip_windows_verbatim_prefix(p);
+                        #[cfg(not(windows))]
+                        let cleaned = p.to_path_buf();
+                        cleaned.to_string_lossy().into_owned()
+                    })
                     .collect();
-                if let Ok(json_paths) = serde_json::to_string(&path_strings) {
-                    let script = format!(
-                        "window.dispatchEvent(new CustomEvent('hello-3dneko:file-drop', {{ detail: {{ paths: {json_paths} }} }}));"
-                    );
-                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
-                        let _ = wv.eval(&script);
-                    }
+                if !path_strings.is_empty() {
+                    let _ = window.emit("hello-3dneko:file-drop", &path_strings);
                 }
             }
         })

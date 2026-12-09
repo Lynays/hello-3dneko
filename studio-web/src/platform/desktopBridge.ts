@@ -1,3 +1,4 @@
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { BackendInfo } from '../types/studio';
 
 export interface PickFileOptions {
@@ -102,33 +103,21 @@ export const desktopBridge: DesktopBridge = {
 
   async pickFile(opts?: PickFileOptions): Promise<string | null> {
     if (!getTauriInternals()) return null;
-    try {
-      const res = await tauriInvoke<string | string[] | null>('pick_file', { options: opts || {} });
-      if (Array.isArray(res)) return res[0] ?? null;
-      return typeof res === 'string' && res ? res : null;
-    } catch {
-      return null;
-    }
+    const res = await tauriInvoke<string | string[] | null>('pick_file', { options: opts || {} });
+    if (Array.isArray(res)) return res[0] ?? null;
+    return typeof res === 'string' && res ? res : null;
   },
 
   async pickAudioFile(): Promise<PickedAudioResult | null> {
     if (!getTauriInternals()) return null;
-    try {
-      const res = await tauriInvoke<PickedAudioResult | null>('pick_audio_file');
-      return res && res.dataUrl ? res : null;
-    } catch {
-      return null;
-    }
+    const res = await tauriInvoke<PickedAudioResult | null>('pick_audio_file');
+    return res && res.dataUrl ? res : null;
   },
 
   async pickDirectory(title?: string): Promise<string | null> {
     if (!getTauriInternals()) return null;
-    try {
-      const res = await tauriInvoke<string | null>('pick_directory', { title: title || '' });
-      return typeof res === 'string' && res ? res : null;
-    } catch {
-      return null;
-    }
+    const res = await tauriInvoke<string | null>('pick_directory', { title: title || '' });
+    return typeof res === 'string' && res ? res : null;
   },
 
   async openPathInOS(targetPath: string): Promise<boolean> {
@@ -181,6 +170,8 @@ export const desktopBridge: DesktopBridge = {
   onFileDrop(cb: (paths: string[]) => void): () => void {
     if (!getTauriInternals()) return () => {};
     let active = true;
+    let unlistenTauri: UnlistenFn | null = null;
+
     const listener = (ev: Event) => {
       if (!active) return;
       const custom = ev as CustomEvent<{ paths?: string[] }>;
@@ -189,9 +180,36 @@ export const desktopBridge: DesktopBridge = {
       }
     };
     window.addEventListener('hello-3dneko:file-drop', listener);
+
+    try {
+      void listen<string[]>('hello-3dneko:file-drop', (event) => {
+        if (!active) return;
+        if (Array.isArray(event.payload) && event.payload.length > 0) {
+          cb(event.payload);
+        }
+      })
+        .then((unlisten) => {
+          if (!active) {
+            void Promise.resolve(unlisten()).catch(() => {});
+          } else {
+            unlistenTauri = unlisten;
+          }
+        })
+        .catch(() => {
+          // Ignore in mocked/headless environments without Tauri event plugin
+        });
+    } catch {
+      // Ignore if __TAURI_INTERNALS__.transformCallback is absent in partial test mocks
+    }
+
     return () => {
       active = false;
       window.removeEventListener('hello-3dneko:file-drop', listener);
+      if (unlistenTauri) {
+        const fn = unlistenTauri;
+        unlistenTauri = null;
+        void Promise.resolve(fn()).catch(() => {});
+      }
     };
   },
 };

@@ -26,6 +26,8 @@ REQUIRED_RESOURCE_FILES = (
     "backend/NOTICE",
     "backend/blender_scripts/LICENSE-GPL-3.0-NOTICE.md",
     "backend/knowledge/README.md",
+    "backend/docs/GRAPHICS_AND_3D_GLOSSARY.md",
+    "backend/knowledge/glossary_3dneko_meta.json",
 )
 
 FORBIDDEN_GLOBAL_NAMES = {
@@ -203,6 +205,41 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
             )
             with urllib.request.urlopen(req_state, timeout=10) as resp:
                 assert resp.status == 200 and "stages" in json.loads(resp.read().decode("utf-8"))
+
+            # /api/glossary returns full 125-term catalog, categories, and presets
+            req_glossary = urllib.request.Request(
+                f"{base}/api/glossary", headers={"X-Studio-Token": token}
+            )
+            with urllib.request.urlopen(req_glossary, timeout=10) as resp:
+                assert resp.status == 200
+                glossary_data = json.loads(resp.read().decode("utf-8"))
+                assert glossary_data.get("total_catalog", 0) >= 125, (
+                    f"Expected total_catalog >= 125, got {glossary_data.get('total_catalog')!r}"
+                )
+                assert len(glossary_data.get("categories") or []) > 0, "Expected non-empty glossary categories"
+                assert len(glossary_data.get("presets") or []) > 0, "Expected non-empty glossary presets"
+
+            # /api/skills returns 9 skill nodes and /api/skills/skill_retopo returns non-empty markdown
+            req_skills = urllib.request.Request(
+                f"{base}/api/skills", headers={"X-Studio-Token": token}
+            )
+            with urllib.request.urlopen(req_skills, timeout=10) as resp:
+                assert resp.status == 200
+                skills_data = json.loads(resp.read().decode("utf-8"))
+                skills_list = skills_data.get("skills") or []
+                assert len(skills_list) == 9, f"Expected 9 skill nodes, got {len(skills_list)}"
+
+            req_skill_retopo = urllib.request.Request(
+                f"{base}/api/skills/skill_retopo", headers={"X-Studio-Token": token}
+            )
+            with urllib.request.urlopen(req_skill_retopo, timeout=10) as resp:
+                assert resp.status == 200
+                retopo_detail = json.loads(resp.read().decode("utf-8"))
+                docs = retopo_detail.get("documents") or []
+                assert len(docs) > 0, "Expected documents for skill_retopo"
+                assert any(d.get("exists") and str(d.get("content") or "").strip() for d in docs), (
+                    "Expected non-empty markdown content for skill_retopo"
+                )
 
             # /mcp ping works cleanly
             req_mcp = urllib.request.Request(

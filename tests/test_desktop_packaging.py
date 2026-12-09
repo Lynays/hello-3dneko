@@ -34,13 +34,16 @@ class DesktopPackagingTests(unittest.TestCase):
             root = Path(td)
             # Build synthetic repo layout with forbidden items to test exclusions
             fake_repo = root / "repo"
-            for d in ("pipeline", "gre", "templates", "skills", "blender_scripts", "gpl_workers", "knowledge", "projects", "tests", ".git"):
+            for d in ("pipeline", "gre", "templates", "skills", "blender_scripts", "gpl_workers", "knowledge", "docs", "projects", "tests", ".git"):
                 (fake_repo / d).mkdir(parents=True)
             (fake_repo / "run_pipeline.py").write_text("print('ok')\n", encoding="utf-8")
             (fake_repo / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
             (fake_repo / "NOTICE").write_text("Hello 3DNeko Notice\n", encoding="utf-8")
             (fake_repo / "knowledge" / "README.md").write_text("# Schema\n", encoding="utf-8")
+            (fake_repo / "knowledge" / "glossary_3dneko_meta.json").write_text('{"presets":[]}\n', encoding="utf-8")
             (fake_repo / "knowledge" / "local.jsonl").write_text("{}\n", encoding="utf-8")
+            (fake_repo / "docs" / "GRAPHICS_AND_3D_GLOSSARY.md").write_text("# Glossary\n", encoding="utf-8")
+            (fake_repo / "docs" / "INTERNAL.md").write_text("# Excluded\n", encoding="utf-8")
             (fake_repo / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md").write_text("GPL-3.0\n", encoding="utf-8")
             (fake_repo / "pipeline" / "sample.py").write_text("X = 1\n", encoding="utf-8")
             (fake_repo / "pipeline" / "bad.glb").write_bytes(b"glTF")
@@ -53,6 +56,9 @@ class DesktopPackagingTests(unittest.TestCase):
             self.assertTrue((backend_out / "NOTICE").is_file())
             self.assertTrue((backend_out / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md").is_file())
             self.assertTrue((backend_out / "knowledge" / "README.md").is_file())
+            self.assertTrue((backend_out / "knowledge" / "glossary_3dneko_meta.json").is_file())
+            self.assertTrue((backend_out / "docs" / "GRAPHICS_AND_3D_GLOSSARY.md").is_file())
+            self.assertFalse((backend_out / "docs" / "INTERNAL.md").exists())
             self.assertFalse((backend_out / "knowledge" / "local.jsonl").exists())
             self.assertFalse((backend_out / ".env").exists())
             self.assertFalse((backend_out / "projects").exists())
@@ -71,6 +77,18 @@ class DesktopPackagingTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 verify.audit_bundle(res)
             notice.write_text(notice_text, encoding="utf-8")
+
+            # Missing glossary markdown or metadata triggers failure
+            for rel_glossary in (
+                Path("backend/docs/GRAPHICS_AND_3D_GLOSSARY.md"),
+                Path("backend/knowledge/glossary_3dneko_meta.json"),
+            ):
+                gf = res / rel_glossary
+                gf_text = gf.read_text(encoding="utf-8")
+                gf.unlink()
+                with self.assertRaises(AssertionError):
+                    verify.audit_bundle(res)
+                gf.write_text(gf_text, encoding="utf-8")
 
             # Forbidden asset triggers failure
             bad_glb = res / "backend" / "sample.glb"

@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -117,12 +117,22 @@ struct RunningBackend {
     child: Child,
     stdin: Option<ChildStdin>,
     _job: Option<win_job::JobHandle>,
-    info: BackendInfo,
+    info: Option<BackendInfo>,
     #[allow(dead_code)]
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
 }
 
+#[derive(Clone, Debug)]
+pub enum BackendLifecycle {
+    Idle,
+    Starting,
+    Ready(BackendInfo),
+    Failed(String),
+}
+
 struct BackendInner {
+    lifecycle: BackendLifecycle,
+    generation: u64,
     running: Option<RunningBackend>,
     last_error: Option<String>,
     last_stderr_tail: Vec<String>,
@@ -135,6 +145,8 @@ struct BackendInner {
 impl Default for BackendInner {
     fn default() -> Self {
         Self {
+            lifecycle: BackendLifecycle::Idle,
+            generation: 0,
             running: None,
             last_error: None,
             last_stderr_tail: Vec::new(),
@@ -149,6 +161,7 @@ impl Default for BackendInner {
 #[derive(Clone, Default)]
 pub struct BackendManager {
     inner: Arc<Mutex<BackendInner>>,
+    state_cv: Arc<Condvar>,
 }
 
 pub fn generate_session_secret() -> Result<String, String> {
@@ -179,19 +192,31 @@ fn find_repo_root_from(start: &Path) -> Option<PathBuf> {
     None
 }
 
+fn clean_windows_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        crate::commands::strip_windows_verbatim_prefix(path)
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_path_buf()
+    }
+}
+
 pub fn resolve_runtime_paths(resource_dir: Option<&Path>) -> Result<RuntimePaths, String> {
     // 1. Release mode: bundled Embeddable Python 3.12 + backend inside resource_dir/resources/
     if let Some(res_root) = resource_dir {
+        let cleaned_root = clean_windows_path(res_root);
         let py_rel = if cfg!(windows) {
-            res_root.join("resources").join("runtime").join("python").join("python.exe")
+            cleaned_root.join("resources").join("runtime").join("python").join("python.exe")
         } else {
-            res_root.join("resources").join("runtime").join("python").join("bin").join("python3")
+            cleaned_root.join("resources").join("runtime").join("python").join("bin").join("python3")
         };
-        let backend_py = res_root.join("resources").join("backend").join("run_pipeline.py");
+        let backend_py = cleaned_root.join("resources").join("backend").join("run_pipeline.py");
         if py_rel.is_file() && backend_py.is_file() {
             return Ok(RuntimePaths {
-                python_exe: py_rel,
-                run_pipeline_py: backend_py,
+                python_exe: clean_windows_path(&py_rel),
+                run_pipeline_py: clean_windows_path(&backend_py),
                 mode: "bundled",
             });
         }
@@ -218,7 +243,7 @@ pub fn resolve_runtime_paths(resource_dir: Option<&Path>) -> Result<RuntimePaths
         }
     }
 
-    for repo_root in candidate_roots {
+    for repo_root in candidate_roots.into_iter().map(|r| clean_windows_path(&r)) {
         let run_py = repo_root.join("run_pipeline.py");
         if !run_py.is_file() {
             continue;
@@ -235,21 +260,21 @@ pub fn resolve_runtime_paths(resource_dir: Option<&Path>) -> Result<RuntimePaths
         };
         if venv_py.is_file() {
             return Ok(RuntimePaths {
-                python_exe: venv_py,
-                run_pipeline_py: run_py,
+                python_exe: clean_windows_path(&venv_py),
+                run_pipeline_py: clean_windows_path(&run_py),
                 mode: "dev-venv",
             });
         }
         if bundled_dev_py.is_file() {
             return Ok(RuntimePaths {
-                python_exe: bundled_dev_py,
-                run_pipeline_py: run_py,
+                python_exe: clean_windows_path(&bundled_dev_py),
+                run_pipeline_py: clean_windows_path(&run_py),
                 mode: "dev-bundled-python",
             });
         }
         return Ok(RuntimePaths {
             python_exe: PathBuf::from(if cfg!(windows) { "python" } else { "python3" }),
-            run_pipeline_py: run_py,
+            run_pipeline_py: clean_windows_path(&run_py),
             mode: "dev-path",
         });
     }
@@ -318,8 +343,12 @@ fn build_studio_command(
     } else {
         DEFAULT_PREFERRED_PORT
     };
-    let mut cmd = Command::new(&paths.python_exe);
-    cmd.arg(&paths.run_pipeline_py)
+    let clean_py = clean_windows_path(&paths.python_exe);
+    let clean_run_py = clean_windows_path(&paths.run_pipeline_py);
+    let clean_ws = clean_windows_path(workspace_dir);
+
+    let mut cmd = Command::new(&clean_py);
+    cmd.arg(&clean_run_py)
         .arg("studio")
         .arg("--host")
         .arg("127.0.0.1")
@@ -328,7 +357,7 @@ fn build_studio_command(
         .arg("--fallback-ephemeral-port")
         .arg("--parent-watchdog-stdin")
         .arg("--workspace")
-        .arg(workspace_dir)
+        .arg(&clean_ws)
         .env("HELLO_3DNEKO_STUDIO_TOKEN", &auth_secret)
         .env("PYTHONUNBUFFERED", "1")
         .env("PYTHONUTF8", "1")
@@ -340,8 +369,8 @@ fn build_studio_command(
         cmd.env("HELLO_3DNEKO_BLENDER_EXE", blender);
     }
 
-    if let Some(parent_dir) = paths.run_pipeline_py.parent() {
-        cmd.current_dir(parent_dir);
+    if let Some(parent_dir) = clean_run_py.parent() {
+        cmd.current_dir(clean_windows_path(parent_dir));
     }
 
     #[cfg(windows)]
@@ -371,8 +400,8 @@ impl BackendManager {
         preferred_port: u16,
     ) {
         if let Ok(mut inner) = self.inner.lock() {
-            inner.resource_dir = resource_dir;
-            inner.workspace_dir = Some(workspace_dir);
+            inner.resource_dir = resource_dir.map(|p| clean_windows_path(&p));
+            inner.workspace_dir = Some(clean_windows_path(&workspace_dir));
             inner.custom_blender_exe = custom_blender_exe
                 .as_deref()
                 .map(str::trim)
@@ -390,32 +419,133 @@ impl BackendManager {
         self.configure(resource_dir, workspace_dir, None, DEFAULT_PREFERRED_PORT);
     }
 
-    pub fn start(&self) -> Result<BackendInfo, String> {
-        let (resource_dir, workspace_dir, custom_blender_exe, preferred_port) = {
-            let mut inner = self.inner.lock().map_err(|_| "Backend lock poisoned".to_string())?;
+    pub fn start_async(&self) {
+        let (my_gen, resource_dir, workspace_dir, custom_blender_exe, preferred_port) = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            if matches!(inner.lifecycle, BackendLifecycle::Starting) {
+                return;
+            }
             if let Some(ref mut running) = inner.running {
                 if running.child.try_wait().ok().flatten().is_none() {
-                    return Ok(running.info.clone());
+                    if let Some(ref info) = running.info {
+                        inner.lifecycle = BackendLifecycle::Ready(info.clone());
+                        self.state_cv.notify_all();
+                        return;
+                    }
                 }
                 inner.running = None;
             }
-            let ws = inner
-                .workspace_dir
-                .clone()
-                .ok_or_else(|| "Workspace directory not configured".to_string())?;
-            (
-                inner.resource_dir.clone(),
-                ws,
-                inner.custom_blender_exe.clone(),
-                inner.preferred_port,
-            )
+            inner.generation = inner.generation.saturating_add(1);
+            let my_gen = inner.generation;
+            inner.lifecycle = BackendLifecycle::Starting;
+            inner.last_error = None;
+            inner.last_stderr_tail.clear();
+            let ws = inner.workspace_dir.clone();
+            let res = inner.resource_dir.clone();
+            let bl = inner.custom_blender_exe.clone();
+            let port = inner.preferred_port;
+            self.state_cv.notify_all();
+            (my_gen, res, ws, bl, port)
         };
 
-        std::fs::create_dir_all(&workspace_dir)
-            .map_err(|e| format!("Failed to create workspace dir: {e}"))?;
+        let mgr = self.clone();
+        thread::spawn(move || {
+            mgr.run_startup_worker(
+                my_gen,
+                resource_dir,
+                workspace_dir,
+                custom_blender_exe,
+                preferred_port,
+            );
+        });
+    }
 
-        let paths = resolve_runtime_paths(resource_dir.as_deref())?;
-        let auth_secret = generate_session_secret()?;
+    pub fn start(&self) -> Result<BackendInfo, String> {
+        self.start_async();
+        self.wait_until_ready()
+    }
+
+    pub fn wait_until_ready(&self) -> Result<BackendInfo, String> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "Backend lock poisoned".to_string())?;
+        loop {
+            match inner.lifecycle.clone() {
+                BackendLifecycle::Starting => {
+                    inner = self
+                        .state_cv
+                        .wait(inner)
+                        .map_err(|_| "Backend lock poisoned".to_string())?;
+                }
+                BackendLifecycle::Ready(info) => {
+                    if let Some(ref mut running) = inner.running {
+                        if running.child.try_wait().ok().flatten().is_some() {
+                            let tail = snapshot_tail(&running.stderr_tail);
+                            let msg = format_startup_error(
+                                "Studio backend process stopped unexpectedly",
+                                &tail,
+                            );
+                            inner.running = None;
+                            inner.last_error = Some(msg.clone());
+                            inner.last_stderr_tail = tail;
+                            inner.lifecycle = BackendLifecycle::Failed(msg.clone());
+                            self.state_cv.notify_all();
+                            return Err(msg);
+                        }
+                    }
+                    return Ok(info);
+                }
+                BackendLifecycle::Failed(err) => return Err(err),
+                BackendLifecycle::Idle => {
+                    return Err(inner
+                        .last_error
+                        .clone()
+                        .unwrap_or_else(|| "Studio backend has not started".to_string()));
+                }
+            }
+        }
+    }
+
+    fn run_startup_worker(
+        &self,
+        my_gen: u64,
+        resource_dir: Option<PathBuf>,
+        workspace_dir: Option<PathBuf>,
+        custom_blender_exe: Option<String>,
+        preferred_port: u16,
+    ) {
+        let Some(workspace_dir) = workspace_dir else {
+            self.finish_failed_if_current(my_gen, "Workspace directory not configured", &[]);
+            return;
+        };
+
+        if let Err(e) = std::fs::create_dir_all(&workspace_dir) {
+            self.finish_failed_if_current(
+                my_gen,
+                &format!("Failed to create workspace dir: {e}"),
+                &[],
+            );
+            return;
+        }
+
+        let paths = match resolve_runtime_paths(resource_dir.as_deref()) {
+            Ok(p) => p,
+            Err(e) => {
+                self.finish_failed_if_current(my_gen, &e, &[]);
+                return;
+            }
+        };
+
+        let auth_secret = match generate_session_secret() {
+            Ok(s) => s,
+            Err(e) => {
+                self.finish_failed_if_current(my_gen, &e, &[]);
+                return;
+            }
+        };
 
         let mut cmd = build_studio_command(
             &paths,
@@ -425,23 +555,26 @@ impl BackendManager {
             custom_blender_exe.as_deref(),
         );
 
-        let mut child = cmd.spawn().map_err(|e| {
-            let msg = format!(
-                "Failed to launch Studio Python backend ({} {}): {e}",
-                paths.python_exe.display(),
-                paths.run_pipeline_py.display()
-            );
-            self.record_failure(&msg, &[]);
-            msg
-        })?;
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = format!(
+                    "Failed to launch Studio Python backend ({} {}): {e}",
+                    paths.python_exe.display(),
+                    paths.run_pipeline_py.display()
+                );
+                self.finish_failed_if_current(my_gen, &msg, &[]);
+                return;
+            }
+        };
 
         let job = match win_job::JobHandle::attach(&child) {
             Ok(j) => Some(j),
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                self.record_failure(&err, &[]);
-                return Err(err);
+                self.finish_failed_if_current(my_gen, &err, &[]);
+                return;
             }
         };
 
@@ -465,42 +598,61 @@ impl BackendManager {
         } else {
             let _ = child.kill();
             let _ = child.wait();
-            let msg = "Failed to capture backend stdout pipe".to_string();
-            self.record_failure(&msg, &[]);
-            return Err(msg);
+            drop(job);
+            self.finish_failed_if_current(my_gen, "Failed to capture backend stdout pipe", &[]);
+            return;
         };
+
+        // Register active process before blocking on READY so shutdown() cancels cleanly with zero orphans
+        {
+            let Ok(mut inner) = self.inner.lock() else {
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(job);
+                return;
+            };
+            if inner.generation != my_gen {
+                drop(inner);
+                drop(stdin);
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(job);
+                return;
+            }
+            inner.running = Some(RunningBackend {
+                child,
+                stdin,
+                _job: job,
+                info: None,
+                stderr_tail: Arc::clone(&stderr_tail),
+            });
+        }
 
         let ready = match rx.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(payload)) => payload,
             Ok(Err(err)) => {
                 thread::sleep(Duration::from_millis(80));
                 let tail = snapshot_tail(&stderr_tail);
-                let _ = child.kill();
-                let _ = child.wait();
                 let full = format_startup_error(&err, &tail);
-                self.record_failure(&full, &tail);
-                return Err(full);
+                self.abort_in_flight_if_current(my_gen, &full, &tail);
+                return;
             }
             Err(_) => {
                 let tail = snapshot_tail(&stderr_tail);
-                let _ = child.kill();
-                let _ = child.wait();
                 let full = format_startup_error(
                     "Studio Python backend did not emit HELLO_3DNEKO_READY within 15s",
                     &tail,
                 );
-                self.record_failure(&full, &tail);
-                return Err(full);
+                self.abort_in_flight_if_current(my_gen, &full, &tail);
+                return;
             }
         };
 
         if let Err(err) = probe_health(ready.port, Duration::from_secs(5)) {
             let tail = snapshot_tail(&stderr_tail);
-            let _ = child.kill();
-            let _ = child.wait();
             let full = format_startup_error(&err, &tail);
-            self.record_failure(&full, &tail);
-            return Err(full);
+            self.abort_in_flight_if_current(my_gen, &full, &tail);
+            return;
         }
 
         let base_url = ready.url.trim_end_matches('/').to_string();
@@ -524,43 +676,99 @@ impl BackendManager {
             workspace_dir: workspace_dir.to_string_lossy().into_owned(),
         };
 
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.running = Some(RunningBackend {
-                child,
-                stdin,
-                _job: job,
-                info: info.clone(),
-                stderr_tail,
-            });
-            inner.last_error = None;
-            inner.last_stderr_tail.clear();
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        if inner.generation != my_gen {
+            return;
         }
+        if let Some(ref mut running) = inner.running {
+            if running.child.try_wait().ok().flatten().is_none() {
+                running.info = Some(info.clone());
+                inner.lifecycle = BackendLifecycle::Ready(info);
+                inner.last_error = None;
+                inner.last_stderr_tail.clear();
+                self.state_cv.notify_all();
+                return;
+            }
+        }
+        let tail = snapshot_tail(&stderr_tail);
+        let msg = format_startup_error("Studio backend process stopped unexpectedly", &tail);
+        inner.running = None;
+        inner.last_error = Some(msg.clone());
+        inner.last_stderr_tail = tail;
+        inner.lifecycle = BackendLifecycle::Failed(msg);
+        self.state_cv.notify_all();
+    }
 
-        Ok(info)
+    fn finish_failed_if_current(&self, my_gen: u64, msg: &str, tail: &[String]) {
+        if let Ok(mut inner) = self.inner.lock() {
+            if inner.generation != my_gen {
+                return;
+            }
+            inner.lifecycle = BackendLifecycle::Failed(msg.to_string());
+            inner.last_error = Some(msg.to_string());
+            inner.last_stderr_tail = tail.to_vec();
+            self.state_cv.notify_all();
+        }
+    }
+
+    fn abort_in_flight_if_current(&self, my_gen: u64, msg: &str, tail: &[String]) {
+        let taken = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            if inner.generation != my_gen {
+                return;
+            }
+            inner.lifecycle = BackendLifecycle::Failed(msg.to_string());
+            inner.last_error = Some(msg.to_string());
+            inner.last_stderr_tail = tail.to_vec();
+            let taken = inner.running.take();
+            self.state_cv.notify_all();
+            taken
+        };
+        if let Some(running) = taken {
+            terminate_running_backend(running);
+        }
     }
 
     pub fn get_info(&self) -> Result<BackendInfo, String> {
-        let mut inner = self.inner.lock().map_err(|_| "Backend lock poisoned".to_string())?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "Backend lock poisoned".to_string())?;
         if let Some(ref mut running) = inner.running {
             if running.child.try_wait().ok().flatten().is_none() {
-                return Ok(running.info.clone());
+                if let Some(ref info) = running.info {
+                    return Ok(info.clone());
+                }
+                return Err("Studio backend is still starting".to_string());
             }
             let tail = snapshot_tail(&running.stderr_tail);
             let msg = format_startup_error("Studio backend process stopped unexpectedly", &tail);
             inner.last_error = Some(msg.clone());
             inner.last_stderr_tail = tail;
+            inner.lifecycle = BackendLifecycle::Failed(msg.clone());
             inner.running = None;
+            self.state_cv.notify_all();
             return Err(msg);
         }
-        Err(inner
-            .last_error
-            .clone()
-            .unwrap_or_else(|| "Studio backend has not started".to_string()))
+        match &inner.lifecycle {
+            BackendLifecycle::Ready(info) => Ok(info.clone()),
+            BackendLifecycle::Starting => Err("Studio backend is still starting".to_string()),
+            BackendLifecycle::Failed(err) => Err(err.clone()),
+            BackendLifecycle::Idle => Err(inner
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "Studio backend has not started".to_string())),
+        }
     }
 
     pub fn retry_start(&self) -> Result<BackendInfo, String> {
         self.shutdown();
-        self.start()
+        self.start_async();
+        self.wait_until_ready()
     }
 
     pub fn get_workspace_dir(&self) -> Option<PathBuf> {
@@ -568,45 +776,81 @@ impl BackendManager {
     }
 
     pub fn get_mcp_url(&self) -> Option<String> {
-        self.inner
-            .lock()
-            .ok()
-            .and_then(|g| g.running.as_ref().map(|r| r.info.mcp_url.clone()))
+        self.inner.lock().ok().and_then(|g| {
+            g.running
+                .as_ref()
+                .and_then(|r| r.info.as_ref())
+                .map(|i| i.mcp_url.clone())
+        })
     }
 
     pub fn shutdown(&self) {
-        let taken = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|mut g| g.running.take());
-        let Some(mut running) = taken else {
-            return;
+        let taken = {
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            inner.generation = inner.generation.saturating_add(1);
+            inner.lifecycle = BackendLifecycle::Idle;
+            let taken = inner.running.take();
+            self.state_cv.notify_all();
+            taken
         };
+        if let Some(running) = taken {
+            terminate_running_backend(running);
+        }
+    }
 
-        // Drop stdin pipe first so run_pipeline.py --parent-watchdog-stdin shuts down cleanly
-        drop(running.stdin.take());
-
-        let deadline = Instant::now() + Duration::from_millis(2500);
-        while Instant::now() < deadline {
-            if let Ok(Some(_)) = running.child.try_wait() {
-                drop(running._job.take());
+    #[cfg(test)]
+    fn start_async_with<F>(&self, starter: F)
+    where
+        F: FnOnce() -> Result<BackendInfo, String> + Send + 'static,
+    {
+        let my_gen = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.generation = inner.generation.saturating_add(1);
+            inner.lifecycle = BackendLifecycle::Starting;
+            inner.last_error = None;
+            self.state_cv.notify_all();
+            inner.generation
+        };
+        let mgr = self.clone();
+        thread::spawn(move || {
+            let outcome = starter();
+            let mut inner = mgr.inner.lock().unwrap();
+            if inner.generation != my_gen {
                 return;
             }
-            thread::sleep(Duration::from_millis(50));
-        }
+            match outcome {
+                Ok(info) => {
+                    inner.lifecycle = BackendLifecycle::Ready(info);
+                    inner.last_error = None;
+                }
+                Err(err) => {
+                    inner.lifecycle = BackendLifecycle::Failed(err.clone());
+                    inner.last_error = Some(err);
+                }
+            }
+            mgr.state_cv.notify_all();
+        });
+    }
+}
 
-        let _ = running.child.kill();
-        let _ = running.child.wait();
-        drop(running._job.take());
+fn terminate_running_backend(mut running: RunningBackend) {
+    // Drop stdin pipe first so run_pipeline.py --parent-watchdog-stdin shuts down cleanly
+    drop(running.stdin.take());
+
+    let deadline = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = running.child.try_wait() {
+            drop(running._job.take());
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
     }
 
-    fn record_failure(&self, msg: &str, tail: &[String]) {
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.last_error = Some(msg.to_string());
-            inner.last_stderr_tail = tail.to_vec();
-        }
-    }
+    let _ = running.child.kill();
+    let _ = running.child.wait();
+    drop(running._job.take());
 }
 
 fn spawn_stdout_ready_drain<R: Read + Send + 'static>(
@@ -815,5 +1059,105 @@ mod tests {
         let guard = mgr.inner.lock().unwrap();
         assert_eq!(guard.preferred_port, 9444);
         assert_eq!(guard.custom_blender_exe, None);
+    }
+
+    #[test]
+    fn async_start_transitions_starting_to_ready_and_wakes_waiter() {
+        let mgr = BackendManager::new();
+        mgr.start_async_with(|| {
+            thread::sleep(Duration::from_millis(40));
+            Ok(BackendInfo {
+                is_desktop: true,
+                base_url: "http://127.0.0.1:8765".to_string(),
+                display_url: "http://127.0.0.1:8765".to_string(),
+                mcp_url: "http://127.0.0.1:8765/mcp".to_string(),
+                auth_token: "tok64".to_string(),
+                workspace_dir: "ws_test".to_string(),
+            })
+        });
+
+        assert!(matches!(
+            mgr.inner.lock().unwrap().lifecycle,
+            BackendLifecycle::Starting
+        ));
+
+        let info = mgr.wait_until_ready().expect("wait_until_ready should resolve Ready");
+        assert_eq!(info.base_url, "http://127.0.0.1:8765");
+        assert_eq!(info.mcp_url, "http://127.0.0.1:8765/mcp");
+    }
+
+    #[test]
+    fn async_start_transitions_starting_to_failed_and_shutdown_unblocks_waiter() {
+        let mgr = BackendManager::new();
+        mgr.start_async_with(|| {
+            thread::sleep(Duration::from_millis(30));
+            Err("simulated startup failure".to_string())
+        });
+
+        let err = mgr.wait_until_ready().unwrap_err();
+        assert_eq!(err, "simulated startup failure");
+
+        // Real start_async() without configured workspace transitions cleanly to Failed
+        let unconfigured = BackendManager::new();
+        unconfigured.start_async();
+        let err2 = unconfigured.wait_until_ready().unwrap_err();
+        assert!(err2.contains("Workspace directory not configured"), "unexpected: {err2}");
+
+        // shutdown() while Starting must wake waiters cleanly
+        let mgr_shut = BackendManager::new();
+        mgr_shut.start_async_with(|| {
+            thread::sleep(Duration::from_millis(250));
+            Err("too late".to_string())
+        });
+        let waiter_mgr = mgr_shut.clone();
+        let waiter = thread::spawn(move || waiter_mgr.wait_until_ready());
+        thread::sleep(Duration::from_millis(20));
+        mgr_shut.shutdown();
+        let res = waiter.join().unwrap();
+        assert!(res.is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn build_studio_command_and_resolve_runtime_paths_strip_windows_verbatim_prefix() {
+        let verbatim_py = [r"\\?\", "X", r":\app\resources\runtime\python\python.exe"].concat();
+        let verbatim_run = [r"\\?\", "X", r":\app\resources\backend\run_pipeline.py"].concat();
+        let verbatim_ws = [r"\\?\", "X", r":\app\workspace"].concat();
+
+        let paths = RuntimePaths {
+            python_exe: PathBuf::from(&verbatim_py),
+            run_pipeline_py: PathBuf::from(&verbatim_run),
+            mode: "bundled",
+        };
+        let cmd = build_studio_command(&paths, Path::new(&verbatim_ws), "tok64", 8765, None);
+
+        let prog = cmd.get_program().to_string_lossy().into_owned();
+        assert!(!prog.starts_with(r"\\?\"), "program kept verbatim prefix: {prog}");
+        assert_eq!(prog, ["X", r":\app\resources\runtime\python\python.exe"].concat());
+
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(!args[0].starts_with(r"\\?\"), "script arg kept verbatim prefix: {}", args[0]);
+        let ws_idx = args.iter().position(|a| a == "--workspace").unwrap();
+        assert!(!args[ws_idx + 1].starts_with(r"\\?\"), "workspace arg kept verbatim prefix: {}", args[ws_idx + 1]);
+
+        let cwd = cmd.get_current_dir().expect("cwd set").to_string_lossy().into_owned();
+        assert!(!cwd.starts_with(r"\\?\"), "cwd kept verbatim prefix: {cwd}");
+
+        // Also test resolve_runtime_paths with canonicalized \\?\ resource_dir
+        let tmp = std::env::temp_dir().join(format!("h3d_verb_res_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let py = tmp.join("resources").join("runtime").join("python").join("python.exe");
+        let run_py = tmp.join("resources").join("backend").join("run_pipeline.py");
+        std::fs::create_dir_all(py.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(run_py.parent().unwrap()).unwrap();
+        std::fs::write(&py, b"MZ").unwrap();
+        std::fs::write(&run_py, b"print('ok')").unwrap();
+
+        let canonical_tmp = std::fs::canonicalize(&tmp).unwrap();
+        let resolved = resolve_runtime_paths(Some(&canonical_tmp)).expect("resolve bundled");
+        assert!(!resolved.python_exe.to_string_lossy().starts_with(r"\\?\"));
+        assert!(!resolved.run_pipeline_py.to_string_lossy().starts_with(r"\\?\"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

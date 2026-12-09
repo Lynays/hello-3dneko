@@ -80,15 +80,19 @@ export function TurnaroundCard() {
 
   const handleUploadClick = async () => {
     if (desktopBridge.isDesktop()) {
-      const picked = await desktopBridge.pickFile({
-        title: isEn ? 'Select Turnaround Image' : '选择三视图图片',
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
-      });
-      if (picked) {
-        setLocalPath(picked);
-        await handleIngestPath(picked, 'desktop_picker');
-        return;
+      try {
+        const picked = await desktopBridge.pickFile({
+          title: isEn ? 'Select Turnaround Image' : '选择三视图图片',
+          filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        });
+        if (picked) {
+          setLocalPath(picked);
+          await handleIngestPath(picked, 'desktop_picker');
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), true);
       }
+      return;
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';

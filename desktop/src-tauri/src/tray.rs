@@ -2,10 +2,9 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::backend::BackendManager;
-use crate::commands::focus_main_window;
+use crate::commands::{focus_main_window, open_or_reveal_path};
 
 pub fn init_tray(app: &AppHandle) -> Result<(), String> {
     let show_item = MenuItemBuilder::with_id("tray_show", "显示窗口 / Show Window")
@@ -40,7 +39,8 @@ pub fn init_tray(app: &AppHandle) -> Result<(), String> {
             }
             "tray_open_ws" => {
                 if let Some(ws) = app_handle.state::<BackendManager>().get_workspace_dir() {
-                    let _ = app_handle.opener().reveal_item_in_dir(ws);
+                    let _ = std::fs::create_dir_all(&ws);
+                    let _ = open_or_reveal_path(app_handle, &ws);
                 }
             }
             "tray_quit" => {

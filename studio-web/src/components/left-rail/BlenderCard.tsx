@@ -44,13 +44,13 @@ export function BlenderCard() {
   };
 
   const handleBrowseBlenderExe = async () => {
-    const picked = await desktopBridge.pickFile({
-      title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
-      filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
-    });
-    if (!picked) return;
-    setProbing(true);
     try {
+      const picked = await desktopBridge.pickFile({
+        title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
+        filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
+      });
+      if (!picked) return;
+      setProbing(true);
       const res = await StudioAPI.setBlenderPath(picked);
       if (res.state) setServerState(res.state);
       showToast(`Blender v${res.blender.version} (${res.blender.cycles_device})`);
@@ -62,11 +62,15 @@ export function BlenderCard() {
   };
 
   const handleBrowseMesh = async () => {
-    const picked = await desktopBridge.pickFile({
-      title: lang === 'en' ? 'Select 3D Mesh (.glb / .gltf / .blend)' : '选择 3D 模型文件',
-      filters: [{ name: '3D Assets', extensions: ['glb', 'gltf', 'blend'] }],
-    });
-    if (picked) setBlenderInputPath(picked);
+    try {
+      const picked = await desktopBridge.pickFile({
+        title: lang === 'en' ? 'Select 3D Mesh (.glb / .gltf / .blend)' : '选择 3D 模型文件',
+        filters: [{ name: '3D Assets', extensions: ['glb', 'gltf', 'blend'] }],
+      });
+      if (picked) setBlenderInputPath(picked);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    }
   };
 
   const handleRender = async () => {
