@@ -1,0 +1,70 @@
+import { fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ModelPicker } from '../components/shared/ModelPicker';
+import { useServerStore } from '../stores/serverStore';
+import { useUiStore } from '../stores/uiStore';
+import { StudioAPI } from '../transport/studioApi';
+import { makeMockServerState } from './fixtures';
+
+describe('ModelPicker component', () => {
+  beforeEach(() => {
+    useUiStore.getState().setLang('zh');
+    useServerStore.getState().setServerState(makeMockServerState());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders prism palette and isolates effort-slider dragging from SSE updates until release', async () => {
+    const baseState = makeMockServerState();
+    const agent = baseState.agents[0];
+    const setPrefSpy = vi.spyOn(StudioAPI, 'setPreferences').mockResolvedValue(baseState);
+
+    const { container, rerender } = render(
+      <ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="" />,
+    );
+
+    const panel = container.querySelector('.prism-panel') as HTMLElement;
+    expect(panel.style.getPropertyValue('--prism-rgb')).toBe('90, 148, 248');
+
+    const slider = container.querySelector('.effort-slider') as HTMLInputElement;
+    expect(slider.value).toBe('0');
+
+    // Start dragging slider to index 3 (高思考)
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '3' } });
+    expect(slider.value).toBe('3');
+    expect(container.querySelector('.effort-val-badge')).toHaveTextContent('高思考');
+    expect(setPrefSpy).not.toHaveBeenCalled();
+
+    // Incoming SSE prop update while still dragging must NOT clobber local draggingIdx
+    rerender(<ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="low" />);
+    expect(slider.value).toBe('3');
+    expect(container.querySelector('.effort-val-badge')).toHaveTextContent('高思考');
+
+    // Releasing pointer commits preference once
+    fireEvent.pointerUp(slider);
+    expect(setPrefSpy).toHaveBeenCalledTimes(1);
+    expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', effort: 'high' });
+  });
+
+  it('selects model chip and submits custom model input', () => {
+    const baseState = makeMockServerState();
+    const agent = baseState.agents[0];
+    const setPrefSpy = vi.spyOn(StudioAPI, 'setPreferences').mockResolvedValue(baseState);
+
+    const { container } = render(
+      <ModelPicker agent={agent} activeModel="" activeEffort="" />,
+    );
+
+    const chip = container.querySelector('[data-pm="claude-4.5-sonnet"]')!;
+    fireEvent.click(chip);
+    expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', model: 'claude-4.5-sonnet' });
+
+    const customInput = container.querySelector('.prism-custom-input') as HTMLInputElement;
+    fireEvent.change(customInput, { target: { value: 'gemini-4-hydrogen-high' } });
+    fireEvent.click(container.querySelector('.prism-custom-apply')!);
+    expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', model: 'gemini-4-hydrogen-high' });
+  });
+});

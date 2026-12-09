@@ -20,6 +20,11 @@ interface UiStoreState {
   activeAngle: string;
   focusedTicketId: string | null;
   activeInputTarget: ActiveInputTarget;
+  taBriefDraft: string;
+  boundModelingImages: string[];
+  modelingPromptDraft: string;
+  blenderInputPath: string;
+  dispatchMode: 'dry_run' | 'live';
   toastMessage: ToastState | null;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => ThemeMode;
@@ -32,6 +37,11 @@ interface UiStoreState {
   setActiveAngle: (angle: string) => void;
   setFocusedTicketId: (id: string | null) => void;
   setActiveInputTarget: (target: ActiveInputTarget) => void;
+  setTaBriefDraft: (brief: string) => void;
+  setBoundModelingImages: (paths: string[]) => void;
+  setModelingPromptDraft: (prompt: string) => void;
+  setBlenderInputPath: (path: string) => void;
+  setDispatchMode: (mode: 'dry_run' | 'live') => void;
   showToast: (msg: string, isErr?: boolean) => void;
   clearToast: () => void;
 }
@@ -62,6 +72,11 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   activeAngle: 'front',
   focusedTicketId: null,
   activeInputTarget: null,
+  taBriefDraft: '',
+  boundModelingImages: [],
+  modelingPromptDraft: '',
+  blenderInputPath: '',
+  dispatchMode: 'dry_run',
   toastMessage: null,
 
   setTheme: (theme) => {
@@ -89,6 +104,11 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   setActiveAngle: (activeAngle) => set({ activeAngle }),
   setFocusedTicketId: (focusedTicketId) => set({ focusedTicketId }),
   setActiveInputTarget: (activeInputTarget) => set({ activeInputTarget }),
+  setTaBriefDraft: (taBriefDraft) => set({ taBriefDraft }),
+  setBoundModelingImages: (boundModelingImages) => set({ boundModelingImages }),
+  setModelingPromptDraft: (modelingPromptDraft) => set({ modelingPromptDraft }),
+  setBlenderInputPath: (blenderInputPath) => set({ blenderInputPath }),
+  setDispatchMode: (dispatchMode) => set({ dispatchMode }),
 
   showToast: (msg, isErr = false) => {
     if (_toastTimer) {

@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import { splashAudioEngine } from './audio/splashAudioEngine';
-import { StudioIcon } from './components/icons/StudioIcons';
+import { LeftRail } from './components/left-rail/LeftRail';
+import { OnboardingGate } from './components/onboarding/OnboardingGate';
 import { ToastBanner } from './components/shared/ToastBanner';
 import { SplashSoundPopover } from './components/splash/SplashSoundPopover';
 import { SplashStage } from './components/splash/SplashStage';
+import { Topbar } from './components/topbar/Topbar';
 import { useI18n } from './i18n/useI18n';
 import { desktopBridge } from './platform/desktopBridge';
-import { useServerStore } from './stores/serverStore';
+import { selectActiveStage, useServerStore } from './stores/serverStore';
 import { useSplashStore, type UnderlayPhase } from './stores/splashStore';
 import { useUiStore } from './stores/uiStore';
 import { configureTransport } from './transport/apiBase';
@@ -23,9 +25,6 @@ function underlayClassName(phase: UnderlayPhase): string {
 export function App() {
   const { t } = useI18n();
   const serverState = useServerStore((s) => s.serverState);
-  const sseStatus = useServerStore((s) => s.sseStatus);
-  const backendInfo = useServerStore((s) => s.backendInfo);
-  const bootError = useServerStore((s) => s.bootError);
   const setServerState = useServerStore((s) => s.setServerState);
   const applyLogEntry = useServerStore((s) => s.applyLogEntry);
   const applyMcpActivity = useServerStore((s) => s.applyMcpActivity);
@@ -35,13 +34,11 @@ export function App() {
   const setBootError = useServerStore((s) => s.setBootError);
 
   const underlayPhase = useSplashStore((s) => s.underlayPhase);
-  const soundPopoverOpen = useSplashStore((s) => s.soundPopoverOpen);
-  const toggleSoundPopover = useSplashStore((s) => s.toggleSoundPopover);
   const playSplash = useSplashStore((s) => s.play);
-
-  const lang = useUiStore((s) => s.lang);
-  const toggleTheme = useUiStore((s) => s.toggleTheme);
-  const showToast = useUiStore((s) => s.showToast);
+  const centerMode = useUiStore((s) => s.centerMode);
+  const setCenterMode = useUiStore((s) => s.setCenterMode);
+  const rightTab = useUiStore((s) => s.rightTab);
+  const setRightTab = useUiStore((s) => s.setRightTab);
 
   useEffect(() => {
     splashAudioEngine.loadSavedSoundPrefs();
@@ -49,6 +46,31 @@ export function App() {
 
     let active = true;
     let closeSse: (() => void) | null = null;
+    const unsubDrop = desktopBridge.onFileDrop((paths) => {
+      const first = paths[0];
+      if (!first) return;
+      if (/\.(glb|gltf|blend)$/i.test(first)) {
+        useUiStore.getState().setBlenderInputPath(first);
+        useUiStore.getState().showToast(`Bound 3D asset: ${first.split(/[\\/]/).pop() || first}`);
+      } else if (/\.(png|jpe?g|webp)$/i.test(first)) {
+        const activeStage = selectActiveStage(useServerStore.getState().serverState);
+        void StudioAPI.ingestTurnaround({
+          stage_id: activeStage?.id,
+          image_path: first,
+          brief: useUiStore.getState().taBriefDraft.trim(),
+          source_kind: 'drop',
+        })
+          .then(async () => {
+            useUiStore.getState().setCenterMode('turnaround2d');
+            const fresh = await StudioAPI.getState();
+            useServerStore.getState().setServerState(fresh);
+            useUiStore.getState().showToast(`Bound 2D sheet: ${first.split(/[\\/]/).pop() || first}`);
+          })
+          .catch((err) => {
+            useUiStore.getState().showToast(err instanceof Error ? err.message : String(err), true);
+          });
+      }
+    });
 
     const boot = async () => {
       try {
@@ -77,6 +99,12 @@ export function App() {
           state: (data) => {
             if (data) setServerState(data);
           },
+          render_complete: () => {
+            setCenterMode('blender_live');
+          },
+          turnaround_ready: () => {
+            setCenterMode('turnaround2d');
+          },
           log: (row) => applyLogEntry(row),
           mcp_activity: (entry) => applyMcpActivity(entry),
           job: (job) => applyJobUpdate(job),
@@ -92,112 +120,126 @@ export function App() {
 
     return () => {
       active = false;
+      unsubDrop();
       if (closeSse) closeSse();
       useSplashStore.getState().reset();
     };
-  }, [applyJobUpdate, applyLogEntry, applyMcpActivity, playSplash, setBackendInfo, setBootError, setServerState, setSseStatus]);
+  }, [
+    applyJobUpdate,
+    applyLogEntry,
+    applyMcpActivity,
+    playSplash,
+    setBackendInfo,
+    setBootError,
+    setCenterMode,
+    setServerState,
+    setSseStatus,
+  ]);
 
   const showGate = !serverState?.onboarding_completed;
   const underlayCls = underlayClassName(underlayPhase);
-  const showSoundPicker = splashAudioEngine.getSnapshot().showSoundPicker;
-
-  const handleToggleLang = async () => {
-    const next = lang === 'zh' ? 'en' : 'zh';
-    try {
-      const updated = await StudioAPI.setPreferences({ lang: next });
-      setServerState(updated);
-    } catch {
-      useUiStore.getState().setLang(next);
-    }
-  };
 
   return (
     <>
       <SplashStage />
       <SplashSoundPopover />
+      <OnboardingGate />
 
-      <div id="onboarding-view" className={`gate-screen ${showGate ? '' : 'hidden'} ${underlayCls}`.trim()}>
-        <header className="gate-topbar">
-          <div className="brand">
-            <div className="brand-mark">
-              <StudioIcon name="cube" />
-            </div>
-            <div>
-              <div className="row" style={{ gap: 6 }}>
-                <h1 className="brand-title">Hello 3DNeko Studio</h1>
-                <span className="frame-tag frame-tag-accent">v0.2.1 · BY GuanXuanCS</span>
-              </div>
-              <div id="ob-subtitle" className="brand-sub">
-                {t('obSubtitle')}
-              </div>
-            </div>
-          </div>
+      <div id="studio-view" className={`shell ${showGate ? 'hidden' : ''} ${underlayCls}`.trim()}>
+        <Topbar />
+        <main className="workspace">
+          <LeftRail />
 
-          <div className="row" style={{ gap: 6 }}>
-            <button
-              id="ob-btn-replay"
-              type="button"
-              className="btn"
-              onClick={() => playSplash(true)}
-            >
-              Hello Neko
-            </button>
-            {showSoundPicker && (
-              <button
-                id="ob-btn-splash-sound"
-                type="button"
-                className="btn"
-                aria-expanded={soundPopoverOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  splashAudioEngine.unlockAudio();
-                  toggleSoundPopover();
-                }}
-              >
-                {t('splashSoundBtn')}
-              </button>
-            )}
-            <button id="ob-btn-lang" type="button" className="btn" onClick={() => void handleToggleLang()}>
-              {t('langBtn')}
-            </button>
-            <button
-              id="ob-btn-theme"
-              type="button"
-              className="btn"
-              onClick={() => {
-                const next = toggleTheme();
-                showToast(next === 'light' ? 'Light Theme' : 'Dark Theme');
-              }}
-            >
-              {t('themeBtn')}
-            </button>
-          </div>
-        </header>
-
-        <main className="gate-main">
-          <section className="agent-prompt-box">
-            <div className="between" style={{ flexWrap: 'wrap' }}>
-              <h2 id="ob-ai-headline" className="agent-prompt-headline">
-                {t('obHeadline')}
-              </h2>
-              <span className={`badge ${sseStatus === 'online' ? 'badge-ok' : 'badge-warn'}`}>
-                {sseStatus === 'online' ? t('sseOnline') : t('sseReconn')}
-              </span>
-            </div>
-            <div className="howto-strip">
-              <span id="ob-howto-line">{t('obHowTo')}</span>
-              <span className="badge mono">{backendInfo.mcpUrl || '/mcp'}</span>
-            </div>
-            {bootError && (
-              <div className="badge badge-warn mono" role="status">
-                {bootError}
+          <section className="col-center">
+            <div className="stage-bar">
+              <div className="row" style={{ flexWrap: 'wrap' }} role="tablist">
+                <button
+                  type="button"
+                  data-mode="nodegraph"
+                  className={`btn mode-btn ${centerMode === 'nodegraph' ? 'btn-active' : ''}`.trim()}
+                  onClick={() => setCenterMode('nodegraph')}
+                >
+                  <span className="frame-tag" style={{ padding: '0 4px' }}>
+                    FLOW
+                  </span>
+                  <span id="t-mode-graph">{t('modeGraph')}</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="turnaround2d"
+                  className={`btn mode-btn ${centerMode === 'turnaround2d' ? 'btn-active' : ''}`.trim()}
+                  onClick={() => setCenterMode('turnaround2d')}
+                >
+                  <span id="t-mode-2d">{t('mode2d')}</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="blender_live"
+                  className={`btn mode-btn ${centerMode === 'blender_live' ? 'btn-active' : ''}`.trim()}
+                  onClick={() => setCenterMode('blender_live')}
+                >
+                  <span id="t-mode-live">{t('modeLive')}</span>
+                </button>
+                <button
+                  type="button"
+                  data-mode="viewport3d"
+                  className={`btn mode-btn ${centerMode === 'viewport3d' ? 'btn-active' : ''}`.trim()}
+                  onClick={() => setCenterMode('viewport3d')}
+                >
+                  <span id="t-mode-3d">{t('mode3d')}</span>
+                </button>
               </div>
-            )}
+            </div>
+
+            <div id="panel-nodegraph" className={`ng-shell ${centerMode === 'nodegraph' ? '' : 'hidden'}`.trim()} />
+            <div id="panel-turnaround2d" className={`stack ${centerMode === 'turnaround2d' ? '' : 'hidden'}`.trim()} />
+            <div id="panel-blender-live" className={`stack ${centerMode === 'blender_live' ? '' : 'hidden'}`.trim()} />
+            <div id="panel-viewport3d" className={`stack ${centerMode === 'viewport3d' ? '' : 'hidden'}`.trim()} />
           </section>
+
+          <aside className="col-right">
+            <div className="tabs" role="tablist">
+              <button
+                type="button"
+                data-rtab="dispatch"
+                className={`tab ${rightTab === 'dispatch' ? 'active' : ''}`.trim()}
+                onClick={() => setRightTab('dispatch')}
+              >
+                {t('tabDispatch')}
+              </button>
+              <button
+                type="button"
+                data-rtab="gate"
+                className={`tab ${rightTab === 'gate' ? 'active' : ''}`.trim()}
+                onClick={() => setRightTab('gate')}
+              >
+                {t('tabGate')}
+              </button>
+              <button
+                type="button"
+                data-rtab="stream"
+                className={`tab ${rightTab === 'stream' ? 'active' : ''}`.trim()}
+                onClick={() => setRightTab('stream')}
+              >
+                {t('tabStream')}
+              </button>
+              <button
+                type="button"
+                data-rtab="glossary"
+                className={`tab ${rightTab === 'glossary' ? 'active' : ''}`.trim()}
+                onClick={() => setRightTab('glossary')}
+              >
+                {t('tabGlossary')}
+              </button>
+            </div>
+            <section id="rpanel-dispatch" className={`panel-sec ${rightTab === 'dispatch' ? '' : 'hidden'}`.trim()} />
+            <section id="rpanel-gate" className={`panel-sec ${rightTab === 'gate' ? '' : 'hidden'}`.trim()} />
+            <section id="rpanel-stream" className={`panel-sec ${rightTab === 'stream' ? '' : 'hidden'}`.trim()} />
+            <section id="rpanel-glossary" className={`panel-sec ${rightTab === 'glossary' ? '' : 'hidden'}`.trim()} />
+          </aside>
         </main>
       </div>
 
-      <div id="studio-view" className={`shell ${showGate ? 'hidden' : ''} ${underlayCls}`.trim()} />
       <ToastBanner />
     </>
   );
