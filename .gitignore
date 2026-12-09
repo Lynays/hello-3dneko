@@ -59,3 +59,17 @@ Thumbs.db
 !website/assets/showcase/
 !website/assets/showcase/*.png
 !website/assets/showcase/*.jpg
+
+# React + Vite frontend & Playwright E2E artifacts
+node_modules/
+playwright-report/
+test-results/
+
+# Tauri v2 desktop shell (exempt icons from global *.png rule; ignore build & staging artifacts)
+!desktop/
+!desktop/src-tauri/
+!desktop/src-tauri/icons/
+!desktop/src-tauri/icons/*.png
+desktop/src-tauri/target/
+desktop/src-tauri/resources/
+desktop/src-tauri/gen/
