@@ -24,8 +24,11 @@ def write(p, obj):
 
 
 def digest(p):
+    h = hashlib.sha256()
     with Path(p).open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def canonical_json_sha256(obj):
