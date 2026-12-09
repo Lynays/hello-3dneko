@@ -4,6 +4,7 @@ import { CenterStage } from './components/center-stage/CenterStage';
 import { LeftRail } from './components/left-rail/LeftRail';
 import { OnboardingGate } from './components/onboarding/OnboardingGate';
 import { RightRail } from './components/right-rail/RightRail';
+import { BootDiagnosticOverlay } from './components/shared/BootDiagnosticOverlay';
 import { ToastBanner } from './components/shared/ToastBanner';
 import { SplashSoundPopover } from './components/splash/SplashSoundPopover';
 import { SplashStage } from './components/splash/SplashStage';
@@ -39,6 +40,7 @@ export function App() {
   const playSplash = useSplashStore((s) => s.play);
   const setCenterMode = useUiStore((s) => s.setCenterMode);
   const lastStageRef = useRef<string | null>(null);
+  const retryBootRef = useRef<(() => Promise<void>) | null>(null);
 
   // Clear pending/focused pins if the active stage vanished (mirrors frontend/store.js:185)
   useEffect(() => {
@@ -87,9 +89,12 @@ export function App() {
       }
     });
 
-    const boot = async () => {
+    const boot = async (isRetry = false) => {
       try {
-        const info = await desktopBridge.initBackend();
+        setBootError(null);
+        const info = isRetry
+          ? await desktopBridge.retryBackendStart()
+          : await desktopBridge.initBackend();
         if (!active) return;
         configureTransport({
           baseUrl: info.baseUrl,
@@ -104,10 +109,16 @@ export function App() {
         } catch (err) {
           if (active) {
             setBootError(err instanceof Error ? err.message : String(err));
+            useSplashStore.getState().skip();
           }
+          return;
         }
 
         if (!active) return;
+        if (closeSse) {
+          closeSse();
+          closeSse = null;
+        }
         closeSse = connectStudioSSE({
           onOpen: () => setSseStatus('online'),
           onError: () => setSseStatus('reconnecting'),
@@ -127,14 +138,17 @@ export function App() {
       } catch (err) {
         if (active) {
           setBootError(err instanceof Error ? err.message : String(err));
+          useSplashStore.getState().skip();
         }
       }
     };
 
-    void boot();
+    retryBootRef.current = () => boot(true);
+    void boot(false);
 
     return () => {
       active = false;
+      retryBootRef.current = null;
       unsubDrop();
       if (closeSse) closeSse();
       useSplashStore.getState().reset();
@@ -169,6 +183,7 @@ export function App() {
         </main>
       </div>
 
+      <BootDiagnosticOverlay onRetry={() => (retryBootRef.current ? retryBootRef.current() : Promise.resolve())} />
       <ToastBanner />
     </>
   );

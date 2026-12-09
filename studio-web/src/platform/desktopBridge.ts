@@ -14,6 +14,7 @@ export interface PickedAudioResult {
 export interface DesktopBridge {
   isDesktop: () => boolean;
   initBackend: () => Promise<BackendInfo>;
+  retryBackendStart: () => Promise<BackendInfo>;
   pickFile: (opts?: PickFileOptions) => Promise<string | null>;
   pickAudioFile: () => Promise<PickedAudioResult | null>;
   pickDirectory: (title?: string) => Promise<string | null>;
@@ -55,6 +56,22 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   return internals.invoke<T>(cmd, args);
 }
 
+function normalizeTauriBackendInfo(raw: RawTauriBackendInfo): BackendInfo {
+  const baseUrl = String(raw.baseUrl ?? raw.base_url ?? '').replace(/\/+$/, '');
+  const displayUrl = String(raw.displayUrl ?? raw.display_url ?? baseUrl);
+  const mcpUrl = String(raw.mcpUrl ?? raw.mcp_url ?? `${displayUrl}/mcp`);
+  const sessionAuth = String(raw.sessionAuth ?? raw.authToken ?? raw.auth_token ?? '');
+  const workspaceDir = raw.workspaceDir ?? raw.workspace_dir;
+  return {
+    isDesktop: true,
+    baseUrl,
+    displayUrl,
+    mcpUrl,
+    sessionAuth,
+    workspaceDir,
+  };
+}
+
 export const desktopBridge: DesktopBridge = {
   isDesktop(): boolean {
     return getTauriInternals() !== null;
@@ -63,19 +80,7 @@ export const desktopBridge: DesktopBridge = {
   async initBackend(): Promise<BackendInfo> {
     if (getTauriInternals()) {
       const raw = await tauriInvoke<RawTauriBackendInfo>('get_backend_info');
-      const baseUrl = String(raw.baseUrl ?? raw.base_url ?? '').replace(/\/+$/, '');
-      const displayUrl = String(raw.displayUrl ?? raw.display_url ?? baseUrl);
-      const mcpUrl = String(raw.mcpUrl ?? raw.mcp_url ?? `${displayUrl}/mcp`);
-      const sessionAuth = String(raw.sessionAuth ?? raw.authToken ?? raw.auth_token ?? '');
-      const workspaceDir = raw.workspaceDir ?? raw.workspace_dir;
-      return {
-        isDesktop: true,
-        baseUrl,
-        displayUrl,
-        mcpUrl,
-        sessionAuth,
-        workspaceDir,
-      };
+      return normalizeTauriBackendInfo(raw);
     }
     const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
     return {
@@ -85,6 +90,14 @@ export const desktopBridge: DesktopBridge = {
       mcpUrl: origin ? `${origin}/mcp` : '/mcp',
       sessionAuth: '',
     };
+  },
+
+  async retryBackendStart(): Promise<BackendInfo> {
+    if (getTauriInternals()) {
+      const raw = await tauriInvoke<RawTauriBackendInfo>('retry_backend_start');
+      return normalizeTauriBackendInfo(raw);
+    }
+    return this.initBackend();
   },
 
   async pickFile(opts?: PickFileOptions): Promise<string | null> {
