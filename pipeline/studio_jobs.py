@@ -916,3 +916,42 @@ class StudioJobs:
         self.add_log("CANCEL", f"已中止运行中的任务：{job_id}")
         self.broadcast("state", self.snapshot_state())
         return True
+
+    def shutdown_all_jobs(self) -> int:
+        """Idempotently terminate all active child processes and close SSE streams."""
+        with self._lock:
+            active = list(self._active_procs.items())
+            for job_id, _proc in active:
+                job = self.jobs.get(job_id)
+                if job is not None and job.get("status") in {"queued", "running"}:
+                    job["status"] = "cancelled"
+                    job["finished_at"] = now_iso()
+                    progress = job.get("progress")
+                    if isinstance(progress, dict):
+                        progress["phase"] = "cancelled"
+                    else:
+                        job["progress"] = {"phase": "cancelled"}
+            sse_clients = list(getattr(self, "_sse_clients", []))
+        for q in sse_clients:
+            try:
+                q.put_nowait(None)
+            except Exception:
+                pass
+        terminated = 0
+        for job_id, proc in active:
+            try:
+                poll_fn = getattr(proc, "poll", None)
+                was_running = not callable(poll_fn) or poll_fn() is None
+                _terminate_process_tree(proc)
+                wait_fn = getattr(proc, "wait", None)
+                if callable(wait_fn):
+                    try:
+                        wait_fn(timeout=3)
+                    except Exception:
+                        pass
+                if was_running:
+                    terminated += 1
+            finally:
+                with self._lock:
+                    self._active_procs.pop(job_id, None)
+        return terminated

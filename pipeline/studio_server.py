@@ -19,6 +19,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -44,7 +45,9 @@ from pipeline.studio_agents import (
     _sanitize_exe_label,
     ping_agent as _ping_agent,
 )
-from pipeline.studio_http import SAFE_NAME_RE, UI_HTML_PATH, make_handler as _make_handler
+from pipeline.studio_http import SAFE_NAME_RE, UI_HTML_PATH, make_handler as _make_handler, resolve_ui_root_dir
+
+_DEFAULT_UI_HTML_PATH = UI_HTML_PATH
 from pipeline.studio_skills import (
     build_skill_repair_instruction,
     list_skill_nodes,
@@ -291,6 +294,8 @@ class StudioStateManager(StudioJobs):
         self._vault_keys: set[str] = set()
         self.breaker = CircuitBreaker(self.workspace_dir / ".circuit_breaker.json")
         self.blender_exe = blender_exe
+        self.custom_blender_exe: str = ""
+        self._explicit_blender_override: bool = blender_exe != DEFAULT_BLENDER_EXE
 
         self._lock = threading.RLock()
         self._sse_clients: list[queue.Queue[dict[str, Any]]] = []
@@ -439,6 +444,11 @@ class StudioStateManager(StudioJobs):
                 self.graph_layout = self._sanitize_graph_layout(raw["graph_layout"], merge_existing=False)
             if isinstance(raw.get("custom_agents"), list):
                 self.custom_agents = raw["custom_agents"]
+            if isinstance(raw.get("custom_blender_exe"), str) and raw["custom_blender_exe"].strip():
+                self.custom_blender_exe = raw["custom_blender_exe"].strip()
+                if not self._explicit_blender_override:
+                    self.blender_exe = self.custom_blender_exe
+                    self.blender_info = self._initial_blender_status()
         except Exception:
             pass
 
@@ -456,6 +466,7 @@ class StudioStateManager(StudioJobs):
             "mcp_dispatch_hold": self.mcp_dispatch_hold,
             "graph_layout": self.graph_layout,
             "custom_agents": self.custom_agents,
+            "custom_blender_exe": self.custom_blender_exe,
             "stages": self.stages,
         }
         tmp = self.state_file.with_suffix(".tmp")
@@ -1824,6 +1835,38 @@ class StudioStateManager(StudioJobs):
     def _resolve_blender(self) -> str:
         return require_blender(self.blender_exe)
 
+    def set_blender_path(self, raw_path: Any) -> dict[str, Any]:
+        """Validate a Blender executable path, persist it, and run a headless probe."""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError("Blender executable path is required")
+        cleaned = raw_path.strip()
+        candidate = Path(cleaned).expanduser()
+        if not candidate.exists():
+            raise ValueError(f"Blender executable not found: {cleaned}")
+        if candidate.is_dir() or not candidate.is_file():
+            raise ValueError(f"Blender path is not a file: {cleaned}")
+        resolved = str(candidate.resolve())
+
+        with self._lock:
+            prev_exe = self.blender_exe
+            prev_custom = self.custom_blender_exe
+            prev_info = copy.deepcopy(self.blender_info)
+            self.blender_exe = resolved
+            self.custom_blender_exe = resolved
+            self._explicit_blender_override = False
+        try:
+            info = self.run_blender_probe()
+        except Exception:
+            with self._lock:
+                self.blender_exe = prev_exe
+                self.custom_blender_exe = prev_custom
+                self.blender_info = prev_info
+            self.broadcast("state", self.snapshot_state())
+            raise
+        with self._lock:
+            self._save_persisted()
+        return {"ok": True, **info, "blender": info, "state": self.snapshot_state()}
+
     def _preview_worker_script(self) -> Path:
         return PREVIEW_WORKER_SCRIPT
 
@@ -2326,12 +2369,23 @@ class StudioStateManager(StudioJobs):
         return resp
 
 
-def make_handler(manager: StudioStateManager):
+class _StudioHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
+
+
+def _resolve_runtime_ui_html_path() -> Path:
+    if UI_HTML_PATH != _DEFAULT_UI_HTML_PATH:
+        return UI_HTML_PATH
+    return resolve_ui_root_dir() / "index.html"
+
+
+def make_handler(manager: StudioStateManager, *, auth_token: str | None = None):
     return _make_handler(
         manager,
-        ui_html_path=lambda: UI_HTML_PATH,
+        ui_html_path=_resolve_runtime_ui_html_path,
         safe_name_re=lambda: SAFE_NAME_RE,
         probe_local_models=lambda: _probe_local_models(),
+        auth_token=auth_token,
     )
 
 
@@ -2340,11 +2394,49 @@ def create_studio_server(
     port: int = 8765,
     workspace_dir: Path | None = None,
     blender_exe: str = DEFAULT_BLENDER_EXE,
+    *,
+    auth_token: str | None = None,
+    fallback_ephemeral_port: bool = False,
 ) -> tuple[ThreadingHTTPServer, StudioStateManager]:
     ws = workspace_dir or Path(tempfile.gettempdir()) / "hello_3dneko_studio"
     manager = StudioStateManager(workspace_dir=ws, blender_exe=blender_exe)
-    server = ThreadingHTTPServer((host, port), make_handler(manager))
+    handler = make_handler(manager, auth_token=auth_token)
+    try:
+        server = _StudioHTTPServer((host, port), handler)
+    except OSError:
+        if not fallback_ephemeral_port or port == 0:
+            raise
+        server = _StudioHTTPServer((host, 0), handler)
     return server, manager
+
+
+def _start_parent_stdin_watchdog(
+    server: ThreadingHTTPServer,
+    manager: StudioStateManager,
+) -> threading.Thread | None:
+    if sys.stdin is None:
+        return None
+
+    def _watch() -> None:
+        try:
+            stream = getattr(sys.stdin, "buffer", None)
+            if stream is not None:
+                while stream.read(1):
+                    pass
+            else:
+                while sys.stdin.read(1):
+                    pass
+        except Exception:
+            pass
+        manager.shutdown_all_jobs()
+        try:
+            server.shutdown()
+        except Exception:
+            pass
+
+    thread = threading.Thread(target=_watch, name="studio-parent-stdin-watchdog", daemon=True)
+    thread.start()
+    return thread
 
 
 def run_studio_server(
@@ -2353,17 +2445,33 @@ def run_studio_server(
     workspace_dir: Path | None = None,
     blender_exe: str = DEFAULT_BLENDER_EXE,
     open_browser: bool = False,
+    *,
+    auth_token: str | None = None,
+    fallback_ephemeral_port: bool = False,
+    parent_watchdog_stdin: bool = False,
 ) -> int:
     server, manager = create_studio_server(
         host=host,
         port=port,
         workspace_dir=workspace_dir,
         blender_exe=blender_exe,
+        auth_token=auth_token,
+        fallback_ephemeral_port=fallback_ephemeral_port,
     )
     url = f"http://{host}:{server.server_port}"
-    print(f"Hello 3DNeko Studio running at {url}")
-    print(f"Workspace: {manager.workspace_dir}")
-    print(f"MCP Endpoint: {url}/mcp (or Stdio via `python run_pipeline.py studio-mcp --studio-url {url}`)")
+    ready_payload = {
+        "url": url,
+        "host": host,
+        "port": server.server_port,
+        "pid": os.getpid(),
+        "mcp_url": f"{url}/mcp",
+    }
+    print(f"HELLO_3DNEKO_READY {json.dumps(ready_payload, ensure_ascii=False)}", flush=True)
+    print(f"Hello 3DNeko Studio running at {url}", flush=True)
+    print(f"Workspace: {manager.workspace_dir}", flush=True)
+    print(f"MCP Endpoint: {url}/mcp (or Stdio via `python run_pipeline.py studio-mcp --studio-url {url}`)", flush=True)
+    if parent_watchdog_stdin:
+        _start_parent_stdin_watchdog(server, manager)
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
@@ -2371,5 +2479,6 @@ def run_studio_server(
     except KeyboardInterrupt:
         pass
     finally:
+        manager.shutdown_all_jobs()
         server.server_close()
     return 0

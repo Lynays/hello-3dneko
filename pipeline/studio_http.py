@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hmac
 import json
+import os
 import queue
 import re
 import urllib.parse
@@ -12,6 +14,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pipeline.config import REPO_ROOT
 from pipeline.studio_glossary import search_glossary
 from pipeline.studio_jobs import StageEditError
 from pipeline.studio_turnaround import build_turnaround_prompt
@@ -19,22 +22,71 @@ from pipeline.studio_turnaround import build_turnaround_prompt
 if TYPE_CHECKING:
     from pipeline.studio_server import StudioStateManager
 
-UI_ROOT_DIR = Path(__file__).resolve().parent.parent / "frontend"
+UI_ROOT_DIR = REPO_ROOT / "frontend"
+UI_DIST_DIR = REPO_ROOT / "frontend_dist"
 UI_HTML_PATH = UI_ROOT_DIR / "index.html"
 UI_STATIC_DIR = UI_ROOT_DIR
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _INCLUDE_RE = re.compile(r"<!--\s*@include\s+([A-Za-z0-9._/-]+)\s*-->")
+_CORS_ALLOW_METHODS = "GET, POST, PATCH, DELETE, OPTIONS"
+_CORS_ALLOW_HEADERS = "Content-Type, X-Studio-Token, Mcp-Session-Id, Last-Event-ID"
 _STATIC_CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
     ".svg": "image/svg+xml; charset=utf-8",
     ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".webp": "image/webp",
+    ".wasm": "application/wasm",
     ".woff2": "font/woff2",
     ".ogg": "audio/ogg",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
 }
+
+
+def resolve_ui_root_dir() -> Path:
+    """Resolve UI static bundle directory: explicit env override -> frontend_dist -> frontend."""
+    override = os.environ.get("HELLO_3DNEKO_UI_DIR", "").strip()
+    if override:
+        candidate = Path(override).expanduser()
+        if (candidate / "index.html").is_file():
+            return candidate.resolve()
+    if (UI_DIST_DIR / "index.html").is_file():
+        return UI_DIST_DIR.resolve()
+    return UI_ROOT_DIR.resolve()
+
+
+def is_allowed_origin(origin: str) -> bool:
+    """Strict local origin allowlist for browser + Tauri v2 WebView."""
+    raw = str(origin or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return False
+    if port is not None and not (1 <= port <= 65535):
+        return False
+    scheme = (parsed.scheme or "").lower()
+    hostname = (parsed.hostname or "").lower()
+    if (scheme, hostname) in {
+        ("http", "tauri.localhost"),
+        ("https", "tauri.localhost"),
+        ("tauri", "localhost"),
+    }:
+        return port is None
+    if scheme == "http" and hostname in {"127.0.0.1", "localhost"}:
+        return True
+    return False
 
 
 def render_ui_html(index_path: Path) -> bytes:
@@ -72,18 +124,33 @@ def make_handler(
     ui_html_path: Callable[[], Path],
     safe_name_re: Callable[[], re.Pattern[str]],
     probe_local_models: Callable[[], dict[str, list[str]]],
+    auth_token: str | None = None,
 ):
+    def _resolve_token() -> str:
+        if auth_token is not None:
+            return auth_token.strip()
+        return os.environ.get("HELLO_3DNEKO_STUDIO_TOKEN", "").strip()
+
     class StudioHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
+        def _write_cors_headers(self) -> None:
+            self.send_header("Vary", "Origin")
+            cors_origin = getattr(self, "_cors_origin", None)
+            if cors_origin:
+                self.send_header("Access-Control-Allow-Origin", cors_origin)
+                self.send_header("Access-Control-Allow-Methods", _CORS_ALLOW_METHODS)
+                self.send_header("Access-Control-Allow-Headers", _CORS_ALLOW_HEADERS)
+
         def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self._write_cors_headers()
             self.end_headers()
             self.wfile.write(data)
 
@@ -96,8 +163,83 @@ def make_handler(
             raw = self.rfile.read(length) if length > 0 else b"{}"
             return json.loads(raw.decode("utf-8")) if raw else {}
 
+        def _check_cors_origin(self) -> bool:
+            self._cors_origin = None
+            raw_origin = self.headers.get("Origin")
+            if raw_origin is None:
+                return True
+            origin = raw_origin.strip()
+            if not is_allowed_origin(origin):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden origin"})
+                return False
+            self._cors_origin = origin
+            return True
+
+        def _authorize_request(self, method: str, parsed: urllib.parse.ParseResult) -> bool:
+            if not self._check_cors_origin():
+                return False
+            expected = _resolve_token()
+            if not expected:
+                return True
+            path = parsed.path
+            if not path.startswith("/api/") or (method == "GET" and path == "/api/health"):
+                return True
+            header_tok = (self.headers.get("X-Studio-Token") or "").strip()
+            query_tok = ""
+            if method == "GET" and (
+                path == "/api/events"
+                or path.startswith("/api/renders/")
+                or path.startswith("/api/workspace/media/")
+            ):
+                qs = urllib.parse.parse_qs(parsed.query)
+                query_tok = (qs.get("token") or [""])[0].strip()
+            provided = header_tok or query_tok
+            if not provided or not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"})
+                return False
+            return True
+
+        def _serve_static_file(self, base_dir: Path, raw_rel: str) -> None:
+            decoded_rel = urllib.parse.unquote(raw_rel)
+            parts = [p for p in decoded_rel.split("/") if p != ""]
+            if (
+                decoded_rel
+                and "\\" not in decoded_rel
+                and not decoded_rel.startswith("/")
+                and parts
+                and all(p not in (".", "..") and safe_name_re().match(p) for p in parts)
+            ):
+                static_root = base_dir.resolve()
+                target = static_root.joinpath(*parts).resolve()
+                ctype = _STATIC_CONTENT_TYPES.get(target.suffix.lower())
+                if ctype and static_root in target.parents and target.is_file():
+                    self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())
+                    return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "static asset not found"})
+
+        def _current_ui_root(self) -> Path:
+            if UI_STATIC_DIR != UI_ROOT_DIR:
+                return UI_STATIC_DIR.resolve()
+            return ui_html_path().resolve().parent
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            if not self._check_cors_origin():
+                return
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Vary", "Origin")
+            if self._cors_origin:
+                self.send_header("Access-Control-Allow-Origin", self._cors_origin)
+            self.send_header("Access-Control-Allow-Methods", _CORS_ALLOW_METHODS)
+            self.send_header("Access-Control-Allow-Headers", _CORS_ALLOW_HEADERS)
+            self.send_header("Access-Control-Max-Age", "600")
+            self.end_headers()
+
         def do_GET(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
+            if not self._authorize_request("GET", parsed):
+                return
             path = parsed.path
 
             if path in ("/", "/index.html"):
@@ -106,23 +248,19 @@ def make_handler(
                 return
 
             if path.startswith("/static/"):
-                raw_rel = path[len("/static/") :]
-                decoded_rel = urllib.parse.unquote(raw_rel)
-                parts = [p for p in decoded_rel.split("/") if p != ""]
-                if (
-                    decoded_rel
-                    and "\\" not in decoded_rel
-                    and not decoded_rel.startswith("/")
-                    and parts
-                    and all(p not in (".", "..") and safe_name_re().match(p) for p in parts)
-                ):
-                    static_root = UI_STATIC_DIR.resolve()
-                    target = static_root.joinpath(*parts).resolve()
-                    ctype = _STATIC_CONTENT_TYPES.get(target.suffix.lower())
-                    if ctype and static_root in target.parents and target.is_file():
-                        self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())
-                        return
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": "static asset not found"})
+                self._serve_static_file(self._current_ui_root(), path[len("/static/") :])
+                return
+
+            for prefix in ("/assets/", "/fonts/", "/audio/"):
+                if path.startswith(prefix):
+                    self._serve_static_file(self._current_ui_root() / prefix.strip("/"), path[len(prefix) :])
+                    return
+
+            if path == "/api/health":
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.2.1"},
+                )
                 return
 
             if path == "/api/glossary":
@@ -223,6 +361,7 @@ def make_handler(
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")
+                self._write_cors_headers()
                 self.end_headers()
                 q = manager.register_sse()
                 try:
@@ -232,6 +371,8 @@ def make_handler(
                     while True:
                         try:
                             pkt = q.get(timeout=15.0)
+                            if pkt is None:
+                                break
                             frame = f"event: {pkt['event']}\ndata: {json.dumps(pkt['data'], ensure_ascii=False)}\n\n"
                             self.wfile.write(frame.encode("utf-8"))
                             self.wfile.flush()
@@ -279,6 +420,8 @@ def make_handler(
 
         def do_POST(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
+            if not self._authorize_request("POST", parsed):
+                return
             path = parsed.path
             try:
                 if path == "/mcp":
@@ -294,6 +437,8 @@ def make_handler(
                     if rpc_resp is None:
                         self.send_response(HTTPStatus.NO_CONTENT)
                         self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", "0")
+                        self._write_cors_headers()
                         self.end_headers()
                         return
                     self._send_json(HTTPStatus.OK, rpc_resp)
@@ -425,6 +570,11 @@ def make_handler(
                     self._send_json(HTTPStatus.OK, manager.run_blender_probe())
                     return
 
+                if path == "/api/blender/set-path":
+                    raw_path = body.get("path") if body.get("path") is not None else body.get("blender_path", "")
+                    self._send_json(HTTPStatus.OK, manager.set_blender_path(raw_path))
+                    return
+
                 if path == "/api/blender/render":
                     job = manager.start_blender_preview(
                         stage_id=str(body.get("stage_id") or manager.active_stage),
@@ -535,6 +685,8 @@ def make_handler(
 
         def do_PATCH(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
+            if not self._authorize_request("PATCH", parsed):
+                return
             path = parsed.path
             try:
                 body = self._read_json()
@@ -556,6 +708,8 @@ def make_handler(
 
         def do_DELETE(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
+            if not self._authorize_request("DELETE", parsed):
+                return
             path = parsed.path
             try:
                 if path.startswith("/api/stages/"):
