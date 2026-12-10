@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Blender-only scene I/O and orthographic registration."""
 
-import bpy, numpy as np, json, hashlib
+import bpy, numpy as np, json, hashlib, re, sys
+from pathlib import Path
 from mathutils import Vector
 
 
@@ -266,9 +267,167 @@ def unlight(objects, p, override):
     return used
 
 
-def render(path):
-    bpy.context.scene.render.filepath = str(path)
-    bpy.ops.render.render(write_still=True)
+def _file_sha256(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _collect_node_tree_images(tree, seen_trees, images):
+    if tree is None:
+        return
+    tree_id = tree.as_pointer()
+    if tree_id in seen_trees:
+        return
+    seen_trees.add(tree_id)
+    for node in tree.nodes:
+        img = getattr(node, "image", None)
+        if img is not None:
+            images[img.as_pointer()] = img
+        sub = getattr(node, "node_tree", None)
+        if sub is not None:
+            _collect_node_tree_images(sub, seen_trees, images)
+
+
+def _expand_image_paths(img):
+    raw = img.filepath_raw or img.filepath
+    if not raw:
+        return []
+    abs_raw = bpy.path.abspath(raw, library=img.library)
+    if img.source == "TILED" and len(getattr(img, "tiles", ())):
+        paths = []
+        for tile in img.tiles:
+            code = str(tile.number)
+            if "<UDIM>" in raw:
+                r = raw.replace("<UDIM>", code)
+                a = abs_raw.replace("<UDIM>", code)
+            else:
+                r = re.sub(r"(?<!\d)1\d{3}(?!\d)", code, raw, count=1)
+                a = re.sub(r"(?<!\d)1\d{3}(?!\d)", code, abs_raw, count=1)
+            paths.append((r, a))
+        return paths
+    return [(raw, abs_raw)]
+
+
+def external_dependencies(objects):
+    """Collect deterministic content records for unpacked external images and linked libraries."""
+    images = {}
+    seen_trees = set()
+    for obj in objects:
+        for slot in obj.material_slots:
+            mat = slot.material
+            if mat and mat.use_nodes:
+                _collect_node_tree_images(mat.node_tree, seen_trees, images)
+        for mod in getattr(obj, "modifiers", ()):
+            tex = getattr(mod, "texture", None)
+            if tex is not None and getattr(tex, "image", None) is not None:
+                images[tex.image.as_pointer()] = tex.image
+            ng = getattr(mod, "node_group", None)
+            if ng is not None:
+                _collect_node_tree_images(ng, seen_trees, images)
+
+    records = []
+    seen = set()
+
+    def add_record(kind, name, raw_filepath, abs_path, library=None):
+        resolved = Path(abs_path).resolve() if abs_path else None
+        path_str = str(resolved) if resolved is not None else str(abs_path or "")
+        key = (kind, name, raw_filepath, path_str)
+        if key in seen:
+            return
+        seen.add(key)
+        entry = {
+            "kind": kind,
+            "name": name,
+            "raw_filepath": raw_filepath,
+            "path": path_str,
+        }
+        if library:
+            entry["library"] = library
+        if resolved is not None and resolved.is_file():
+            entry["missing"] = False
+            entry["size"] = int(resolved.stat().st_size)
+            entry["sha256"] = _file_sha256(resolved)
+        else:
+            entry["missing"] = True
+            entry["size"] = 0
+            entry["sha256"] = None
+        records.append(entry)
+
+    for img in images.values():
+        if img.packed_file is not None:
+            continue
+        if img.source not in ("FILE", "SEQUENCE", "MOVIE", "TILED"):
+            continue
+        lib_name = img.library.name if img.library else None
+        for raw_fp, abs_fp in _expand_image_paths(img):
+            add_record("image", img.name, raw_fp, abs_fp, library=lib_name)
+
+    for lib in bpy.data.libraries:
+        raw_fp = lib.filepath
+        if not raw_fp:
+            continue
+        parent = getattr(lib, "parent", None)
+        abs_fp = bpy.path.abspath(raw_fp, library=parent)
+        add_record("library", lib.name, raw_fp, abs_fp, library=parent.name if parent else None)
+
+    records.sort(key=lambda d: (d["kind"], d["name"], d["raw_filepath"], d["path"]))
+    return records
+
+
+def configure_preview_denoising(scene, profile):
+    """Default Cycles preview denoising off for portability; fall back gracefully if requested without OIDN."""
+    requested = bool(profile.get("preview_denoising", False))
+    state = {"requested": requested, "enabled": False, "fallback_reason": None}
+    if not requested:
+        scene.cycles.use_denoising = False
+        return state
+    build_opts = getattr(bpy.app, "build_options", None)
+    oidn_built = getattr(build_opts, "openimagedenoise", None) if build_opts is not None else None
+    denoiser_prop = scene.cycles.bl_rna.properties.get("denoiser")
+    available = [item.identifier for item in denoiser_prop.enum_items] if denoiser_prop else []
+    selected = getattr(scene.cycles, "denoiser", "OPENIMAGEDENOISE")
+    if (selected == "OPENIMAGEDENOISE" and oidn_built is False) or (
+        available and selected not in available
+    ):
+        reason = "Blender build lacks OpenImageDenoise support"
+        scene.cycles.use_denoising = False
+        state["fallback_reason"] = reason
+        print(
+            f"Warning: {reason}; falling back to Cycles use_denoising=False.",
+            file=sys.stderr,
+        )
+        return state
+    scene.cycles.use_denoising = True
+    state["enabled"] = True
+    return state
+
+
+def render(path, denoising_state=None):
+    sc = bpy.context.scene
+    sc.render.filepath = str(path)
+    try:
+        bpy.ops.render.render(write_still=True)
+    except RuntimeError as exc:
+        msg = str(exc)
+        if (
+            sc.render.engine == "CYCLES"
+            and sc.cycles.use_denoising
+            and ("denoise" in msg.casefold() or "openimagedenoise" in msg.casefold())
+        ):
+            sc.cycles.use_denoising = False
+            if denoising_state is not None:
+                denoising_state["enabled"] = False
+                denoising_state["fallback_reason"] = msg
+            print(
+                f"Warning: Cycles denoising failed ({msg}); falling back to use_denoising=False.",
+                file=sys.stderr,
+            )
+            bpy.ops.render.render(write_still=True)
+        else:
+            raise
 
 
 def capture(cfg, p, w):
@@ -289,7 +448,8 @@ def capture(cfg, p, w):
     s.view_settings.exposure = 0
     s.view_settings.gamma = 1
     s.render.dither_intensity = 0
-    # Record source socket identifiers before the temporary unlit capture rewires anything.
+    # Record external unpacked dependencies and source sockets before temporary unlit capture rewires anything.
+    ext_deps = external_dependencies(objects)
     materials = {slot.material for obj in objects for slot in obj.material_slots if slot.material}
     material_sockets = {}
     for material in materials:
@@ -353,6 +513,7 @@ def capture(cfg, p, w):
                     film_transparent=bool(s.render.film_transparent),
                 ),
                 originals={o.name: source_fingerprint(o) for o in objects},
+                external_dependencies=ext_deps,
             ),
             ensure_ascii=False,
             indent=2,

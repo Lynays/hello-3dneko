@@ -58,11 +58,11 @@ def diagnostic_surface(mat, profile, clay=False, overrides=None):
     tree.links.new(surface, output.inputs["Surface"])
 
 
-def render_oblique_diagnostics(objects, light, camera_chart, profile, previews, overrides=None):
+def render_oblique_diagnostics(objects, light, camera_chart, profile, previews, overrides=None, denoising_state=None):
     materials = {slot.material for obj in objects for slot in obj.material_slots if slot.material}
     for mat in materials:
         diagnostic_surface(mat, profile, overrides=overrides)
-    render(previews / "oblique_closed_albedo.png")
+    render(previews / "oblique_closed_albedo.png", denoising_state=denoising_state)
     for mat in materials:
         diagnostic_surface(mat, profile, clay=True)
     front, up = Vector(camera_chart["front"]), Vector(camera_chart["up"])
@@ -72,4 +72,4 @@ def render_oblique_diagnostics(objects, light, camera_chart, profile, previews, 
     light.data.size = span
     light.data.energy = 48 * span**2
     bpy.context.scene.world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.18
-    render(previews / "oblique_closed_clay.png")
+    render(previews / "oblique_closed_clay.png", denoising_state=denoising_state)

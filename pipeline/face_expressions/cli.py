@@ -11,6 +11,7 @@ from .landmarks import (
     write,
     digest,
     canonical_json_sha256,
+    external_dependency_digest,
     pixels,
     rgba_digest,
     calibration_id,
@@ -155,7 +156,7 @@ def write_deliverables_manifest(folder, build_id, cal_id):
     return manifest
 
 
-def verify_prepare_cache(folder, expected_input_sha256):
+def verify_prepare_cache(folder, expected_input_sha256, expected_source_path=None):
     if not folder.is_dir():
         return False, ["prepare directory missing"]
     issues = []
@@ -173,6 +174,7 @@ def verify_prepare_cache(folder, expected_input_sha256):
             cal,
             folder / "neutral_face.png",
             expected_input_sha256=expected_input_sha256,
+            expected_source_path=expected_source_path,
         )
         doc = read(folder / "face_landmarks.json")
         if not isinstance(doc, dict) or doc.get("calibration_id") != cal.get("id"):
@@ -449,7 +451,7 @@ def execute(a, project, src, p):
             raise ValueError("frame scale must be positive")
         sig = signature([code, source_id, p["capture"], p["detect"], opts, a.view])
         target = project / ("prepare_" + sig[:12])
-        cache_ok, cache_issues = verify_prepare_cache(target, source_id)
+        cache_ok, cache_issues = verify_prepare_cache(target, source_id, expected_source_path=src)
         if not cache_ok:
             if target.exists():
                 print(
@@ -469,6 +471,7 @@ def execute(a, project, src, p):
                 chosen = views[i]
                 im = pixels(tmp / chosen["image"])
                 shutil.copyfile(tmp / chosen["image"], tmp / "neutral_face.png")
+                ext_deps = data.get("external_dependencies") or []
                 cal = dict(
                     **chosen,
                     **data,
@@ -481,6 +484,8 @@ def execute(a, project, src, p):
                     neutral_sha256=digest(tmp / "neutral_face.png"),
                     neutral_rgba_sha256=rgba_digest(im),
                 )
+                if ext_deps:
+                    cal["external_dependency_sha256"] = external_dependency_digest(ext_deps)
                 ranked = sorted(scores, reverse=True)
                 cal["orientation_review_needed"] = bool(
                     ranked[0] < p["detect"]["min_pair_score"]
@@ -524,6 +529,7 @@ def execute(a, project, src, p):
         cal,
         prepared / "neutral_face.png",
         expected_input_sha256=source_id,
+        expected_source_path=src,
     )
     doc = read(a.landmarks or prepared / "face_landmarks.json")
     colour_errors = []

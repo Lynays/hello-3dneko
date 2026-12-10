@@ -54,6 +54,7 @@ def rgba_digest(im):
 CALIBRATION_IDENTITY_FIELDS = (
     "version",
     "input_sha256",
+    "external_dependency_sha256",
     "head",
     "objects",
     "topology",
@@ -74,6 +75,64 @@ CALIBRATION_IDENTITY_FIELDS = (
 )
 
 
+def external_dependency_digest(deps):
+    """Order-independent content digest of external asset dependencies (excludes OS paths)."""
+    if not deps:
+        return None
+    items = sorted(
+        [
+            str(dep.get("kind", "")),
+            str(dep.get("name", "")),
+            dep.get("sha256"),
+            bool(dep.get("missing", False)),
+        ]
+        for dep in deps
+    )
+    return canonical_json_sha256(items)
+
+
+def verify_external_dependencies(cal, expected_source_path=None):
+    """Ensure all unpacked external images and linked libraries recorded at prepare time remain unchanged."""
+    deps = cal.get("external_dependencies")
+    if deps is None:
+        return
+    if not isinstance(deps, list):
+        raise ValueError("Invalid external_dependencies in calibration; prepare again")
+    if deps:
+        expected_digest = external_dependency_digest(deps)
+        if cal.get("external_dependency_sha256") != expected_digest:
+            raise ValueError("External dependency digest mismatch in calibration; prepare again")
+    elif cal.get("external_dependency_sha256") is not None:
+        raise ValueError("Unexpected external_dependency_sha256 for empty dependencies; prepare again")
+    for dep in deps:
+        if not isinstance(dep, dict):
+            raise ValueError("Invalid external dependency entry in calibration; prepare again")
+        raw = dep.get("raw_filepath", "")
+        if (
+            expected_source_path is not None
+            and isinstance(raw, str)
+            and raw.startswith("//")
+            and not dep.get("library")
+        ):
+            candidate = (Path(expected_source_path).resolve().parent / raw[2:]).resolve()
+        else:
+            path_val = dep.get("path")
+            if not isinstance(path_val, str) or not path_val:
+                raise ValueError("External dependency path missing in calibration; prepare again")
+            candidate = Path(path_val)
+        label = dep.get("name") or candidate.name
+        if dep.get("missing"):
+            if candidate.is_file():
+                raise ValueError(
+                    f"Previously missing external dependency now exists ({label}); prepare again"
+                )
+            continue
+        if not candidate.is_file():
+            raise ValueError(f"External dependency missing since prepare ({label}); prepare again")
+        if digest(candidate) != dep.get("sha256"):
+            raise ValueError(f"External dependency changed since prepare ({label}); prepare again")
+
+
 def calibration_id(cal):
     """Stable registration ID based on normalized RGBA pixels, geometry, color settings, and projection.
 
@@ -84,13 +143,14 @@ def calibration_id(cal):
     return canonical_json_sha256(payload)
 
 
-def verify_calibration(cal, neutral_path, expected_input_sha256=None):
-    """Verify calibration JSON, raw PNG transfer digest, and pixel-level calibration ID."""
+def verify_calibration(cal, neutral_path, expected_input_sha256=None, expected_source_path=None):
+    """Verify calibration JSON, external dependencies, raw PNG digest, and pixel-level calibration ID."""
     neutral = Path(neutral_path)
     if not isinstance(cal, dict):
         raise ValueError("Invalid calibration payload; prepare again")
     if expected_input_sha256 is not None and cal.get("input_sha256") != expected_input_sha256:
         raise ValueError("Input asset digest mismatch against calibration; prepare again")
+    verify_external_dependencies(cal, expected_source_path=expected_source_path)
     if not neutral.is_file():
         raise ValueError(f"Missing calibrated portrait: {neutral}; prepare again")
     if cal.get("neutral_sha256") != digest(neutral):

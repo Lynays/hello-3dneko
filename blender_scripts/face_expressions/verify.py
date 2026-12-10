@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import bpy, numpy as np, json
 from mathutils import Vector
-from scene import setup_camera, render, topology, source_fingerprint
+from scene import setup_camera, render, topology, source_fingerprint, configure_preview_denoising
 from pipeline.face_expressions.pose_settings import separate_wide, resolve_rig, lid_switches
 from install import IDS, bound_socket, keyname, lid_surface, projected
 from pipeline.face_expressions.lid_surface import audit_shape_geometry, boundary_probes
@@ -134,7 +134,8 @@ def verify(job, w, baseline=False):
             o.hide_render = True
     sc.render.engine = "CYCLES"
     sc.cycles.samples = p.get("preview_samples", 8)
-    sc.cycles.use_denoising = True
+    denoising_state = configure_preview_denoising(sc, p)
+    metrics["preview_denoising"] = denoising_state
     sc.render.film_transparent = False
     world = bpy.data.worlds.new("Expression check world")
     world.use_nodes = True
@@ -189,7 +190,7 @@ def verify(job, w, baseline=False):
     q = w / "previews"
     q.mkdir(exist_ok=True)
     if baseline:
-        render(q / "source_neutral.png")
+        render(q / "source_neutral.png", denoising_state=denoising_state)
         return
     # The shared oblique camera is set once. Render the closed diagnostic last.
     audit = BlinkAudit(job,w,objects,neutral_points,pairs)
@@ -228,9 +229,11 @@ def verify(job, w, baseline=False):
                 .to_track_quat("-Z", "Y")
                 .to_euler()
             )
-        render(q / (label + ".png"))
+        render(q / (label + ".png"), denoising_state=denoising_state)
     # The last pose and camera are still the closed oblique view. Only change shading.
-    render_oblique_diagnostics(objects, l, c, p, q, cal.get("color_nodes"))
+    render_oblique_diagnostics(
+        objects, l, c, p, q, cal.get("color_nodes"), denoising_state=denoising_state
+    )
     oblique_matrix = np.array(camera.matrix_world).tolist()
     for label,amount in (("oblique_half_clay",.5),("half_clay",.5),("closed_clay",1.)):
         if label=="half_clay":
@@ -238,7 +241,7 @@ def verify(job, w, baseline=False):
         for side in ("L","R"):
             keys[keyname("Blink"+side)].value = amount
         bpy.context.view_layer.update()
-        render(q/(label+".png"))
+        render(q/(label+".png"), denoising_state=denoising_state)
     errors.extend(blink_errors)
     metrics["blink_geometry"] = blink_frames
     paint_path = w/"paint_gate.json"

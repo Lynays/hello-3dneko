@@ -646,6 +646,194 @@ class CalibrationAndCacheTests(unittest.TestCase):
         self.assertEqual(study_proc.returncode, 0, study_proc.stdout + "\n" + study_proc.stderr)
         self.assertTrue((study_out / "eyes.png").is_file())
 
+    def test_external_dependency_change_invalidates_prepare_cache_and_calibration(self):
+        """Offline verification that unpacked external textures invalidate prepare cache and calibration ID."""
+        ext_png = self.root / "external_albedo.png"
+        Image.fromarray(self.face_rgba, mode="RGBA").save(ext_png)
+        ext_sha = landmarks.digest(ext_png)
+        deps = [
+            {
+                "kind": "image",
+                "name": "external_albedo.png",
+                "raw_filepath": "//external_albedo.png",
+                "path": str(ext_png.resolve()),
+                "missing": False,
+                "size": int(ext_png.stat().st_size),
+                "sha256": ext_sha,
+            }
+        ]
+        prep_dir = self.root / "prepare_ext"
+        prep_dir.mkdir()
+        neutral_path = prep_dir / "neutral_face.png"
+        Image.fromarray(self.face_rgba, mode="RGBA").save(neutral_path)
+        source_id = landmarks.digest(self.source_asset)
+        cal = {
+            "version": 1,
+            "input_sha256": source_id,
+            "external_dependencies": deps,
+            "external_dependency_sha256": landmarks.external_dependency_digest(deps),
+            "head": "Head",
+            "objects": ["Head"],
+            "topology": {"Head": "topo"},
+            "originals": {"Head": {}},
+            "material_sources": {"HeadMat": "named albedo"},
+            "material_sockets": {"HeadMat": {}},
+            "color_nodes": {},
+            "color_management": {},
+            "resolution": 256,
+            "neutral_size": [256, 256],
+            "world_to_chart": np.eye(4).tolist(),
+            "chart_to_world": np.eye(4).tolist(),
+            "span": 1.0,
+            "front": [0, -1, 0],
+            "up": [0, 0, 1],
+            "center": [0, 0, 0],
+            "neutral_sha256": landmarks.digest(neutral_path),
+            "neutral_rgba_sha256": landmarks.rgba_digest(self.face_rgba),
+        }
+        cal["id"] = landmarks.calibration_id(cal)
+        landmarks.write(prep_dir / "calibration.json", cal)
+        landmarks.write(prep_dir / "face_landmarks.json", {"calibration_id": cal["id"]})
+        (prep_dir / "landmark_overlay.png").write_bytes(b"overlay")
+        (prep_dir / "view_candidates.jpg").write_bytes(b"views")
+
+        ok, issues = faceflow.verify_prepare_cache(prep_dir, source_id, expected_source_path=self.source_asset)
+        self.assertTrue(ok, issues)
+
+        # Mutate the external PNG without touching source_asset.
+        tinted = self.face_rgba.copy()
+        tinted[:, :, 0] = np.clip(tinted[:, :, 0].astype(int) - 25, 0, 255).astype(np.uint8)
+        Image.fromarray(tinted, mode="RGBA").save(ext_png)
+
+        ok_after, issues_after = faceflow.verify_prepare_cache(
+            prep_dir, source_id, expected_source_path=self.source_asset
+        )
+        self.assertFalse(ok_after)
+        self.assertTrue(any("External dependency changed" in msg for msg in issues_after), issues_after)
+        with self.assertRaisesRegex(ValueError, "External dependency changed"):
+            landmarks.verify_calibration(
+                cal, neutral_path, expected_input_sha256=source_id, expected_source_path=self.source_asset
+            )
+
+        # New dependency hash must change calibration_id even if pixels were untouched.
+        new_deps = [dict(deps[0], sha256=landmarks.digest(ext_png))]
+        cal_new = dict(cal, external_dependencies=new_deps, external_dependency_sha256=landmarks.external_dependency_digest(new_deps))
+        self.assertNotEqual(landmarks.calibration_id(cal_new), cal["id"])
+
+        # Missing external PNG must also invalidate cache.
+        ext_png.unlink()
+        ok_missing, issues_missing = faceflow.verify_prepare_cache(
+            prep_dir, source_id, expected_source_path=self.source_asset
+        )
+        self.assertFalse(ok_missing)
+        self.assertTrue(any("External dependency missing" in msg for msg in issues_missing), issues_missing)
+
+    def test_live_blender_unpacked_texture_invalidates_prepare_cache(self):
+        """Real Blender test: replacing an unpacked external PNG invalidates prepare cache in the same workspace."""
+        blender_exe = (
+            os.environ.get("HELLO_3DNEKO_BLENDER_EXE")
+            or os.environ.get("BLENDER_BIN")
+            or shutil.which("blender")
+        )
+        if blender_exe and not Path(blender_exe).is_file() and not shutil.which(blender_exe):
+            blender_exe = None
+        if not blender_exe or not Path(blender_exe).is_file():
+            self.skipTest("Blender executable not configured for live capture test")
+
+        synth_blend = self.root / "synth_unpacked.blend"
+        tex_png = self.root / "unpacked_albedo.png"
+        Image.fromarray(self.face_rgba, mode="RGBA").save(tex_png)
+        gen_script = self.root / "make_unpacked_head.py"
+        gen_script.write_text(
+            "\n".join(
+                [
+                    "import bpy, sys",
+                    "out_blend, tex_path = sys.argv[-2], sys.argv[-1]",
+                    "bpy.ops.wm.read_factory_settings(use_empty=True)",
+                    "bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.12, location=(0, 0, 1.5))",
+                    "obj = bpy.context.active_object",
+                    "obj.name = 'Head'",
+                    "mat = bpy.data.materials.new('HeadMat')",
+                    "mat.use_nodes = True",
+                    "nt = mat.node_tree",
+                    "bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')",
+                    "tex = nt.nodes.new('ShaderNodeTexImage')",
+                    "tex.name = 'Face Albedo'",
+                    "img = bpy.data.images.load(tex_path)",
+                    "tex.image = img",
+                    "nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])",
+                    "obj.data.materials.append(mat)",
+                    "bpy.ops.wm.save_as_mainfile(filepath=out_blend, relative_remap=True)",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        res = subprocess.run(
+            [
+                blender_exe, "--background", "--factory-startup", "--python-exit-code", "1",
+                "--python", str(gen_script), "--", str(synth_blend), str(tex_png),
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+
+        live_profile = self.root / "live_unpacked_profile.json"
+        p = landmarks.read(REPO_ROOT / "templates" / "face_expressions" / "profiles" / "stylized.json")
+        p["capture"]["resolution"] = 256
+        p["capture"]["azimuths"] = 4
+        landmarks.write(live_profile, p)
+
+        def run_prepare(work_dir):
+            return subprocess.run(
+                [
+                    sys.executable, str(REPO_ROOT / "run_pipeline.py"), "face-expressions", "prepare",
+                    "--input", str(synth_blend), "--work", str(work_dir),
+                    "--blender", blender_exe, "--profile", str(live_profile),
+                    "--front", "0", "-1", "0",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+
+        work_same = self.root / "unpacked_same"
+        r1 = run_prepare(work_same)
+        self.assertEqual(r1.returncode, 0, r1.stdout + "\n" + r1.stderr)
+        prep_dir = work_same / landmarks.read(work_same / "manifest.json")["prepared"]
+        cal_1 = landmarks.read(prep_dir / "calibration.json")
+        self.assertTrue(cal_1.get("external_dependencies"))
+        self.assertEqual(cal_1["external_dependencies"][0]["sha256"], landmarks.digest(tex_png))
+
+        # Replace only the external PNG without modifying the .blend file.
+        alt_rgba = self.face_rgba.copy()
+        alt_rgba[:, :, 0] = np.clip(alt_rgba[:, :, 0].astype(int) - 45, 0, 255).astype(np.uint8)
+        alt_rgba[:, :, 2] = np.clip(alt_rgba[:, :, 2].astype(int) + 35, 0, 255).astype(np.uint8)
+        Image.fromarray(alt_rgba, mode="RGBA").save(tex_png)
+
+        # Stale calibration must immediately fail verification before build can proceed.
+        with self.assertRaisesRegex(ValueError, "External dependency changed"):
+            landmarks.verify_calibration(
+                cal_1, prep_dir / "neutral_face.png",
+                expected_input_sha256=landmarks.digest(synth_blend),
+                expected_source_path=synth_blend,
+            )
+
+        # Re-running prepare in the SAME workspace must invalidate cache and match an empty workspace.
+        r2 = run_prepare(work_same)
+        self.assertEqual(r2.returncode, 0, r2.stdout + "\n" + r2.stderr)
+        cal_2 = landmarks.read(
+            work_same / landmarks.read(work_same / "manifest.json")["prepared"] / "calibration.json"
+        )
+        self.assertNotEqual(cal_1["neutral_rgba_sha256"], cal_2["neutral_rgba_sha256"])
+        self.assertNotEqual(cal_1["id"], cal_2["id"])
+
+        work_fresh = self.root / "unpacked_fresh"
+        r_fresh = run_prepare(work_fresh)
+        self.assertEqual(r_fresh.returncode, 0, r_fresh.stdout + "\n" + r_fresh.stderr)
+        cal_fresh = landmarks.read(
+            work_fresh / landmarks.read(work_fresh / "manifest.json")["prepared"] / "calibration.json"
+        )
+        self.assertEqual(cal_2["neutral_rgba_sha256"], cal_fresh["neutral_rgba_sha256"])
+        self.assertEqual(cal_2["id"], cal_fresh["id"])
+
 
 if __name__ == "__main__":
     unittest.main()
