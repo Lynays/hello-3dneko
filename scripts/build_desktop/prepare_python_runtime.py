@@ -21,6 +21,8 @@ PINNED_PACKAGES = (
     "pillow==11.1.0",
     "requests==2.32.3",
     "numpy==2.2.3",
+    "scipy==1.15.2",
+    "opencv-python-headless==4.11.0.86",
 )
 
 BACKEND_WHITELIST_DIRS = (

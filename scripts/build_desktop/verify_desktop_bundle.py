@@ -132,13 +132,15 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
         "PYTHONUTF8": "1",
     }
 
-    # 1. Isolated import test (PIL, requests, numpy, pipeline.studio_server, zero bpy)
+    # 1. Isolated import test (PIL, requests, numpy, scipy, cv2, studio_server, face_expressions, zero bpy)
     import_check = subprocess.run(
         [
             str(python_exe),
             "-c",
             (
-                "import importlib.util, PIL, requests, numpy, pipeline.studio_server; "
+                "import importlib.util, PIL, requests, numpy, scipy, cv2, "
+                "pipeline.studio_server, pipeline.face_expressions, "
+                "pipeline.face_expressions.cli, pipeline.face_expressions.lid_fit; "
                 "assert importlib.util.find_spec('bpy') is None; "
                 "print('BUNDLE_IMPORTS_OK')"
             ),
@@ -147,12 +149,26 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
         env=clean_env,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=30,
     )
     if import_check.returncode != 0 or "BUNDLE_IMPORTS_OK" not in import_check.stdout:
         raise AssertionError(
             f"Bundled import check failed ({import_check.returncode}):\n"
             f"stdout={import_check.stdout}\nstderr={import_check.stderr}"
+        )
+
+    face_cli_check = subprocess.run(
+        [str(python_exe), str(run_py), "face-expressions", "--help"],
+        cwd=str(backend_dir),
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if face_cli_check.returncode != 0 or "patch-eyes" not in face_cli_check.stdout:
+        raise AssertionError(
+            f"Bundled face-expressions CLI check failed ({face_cli_check.returncode}):\n"
+            f"stdout={face_cli_check.stdout}\nstderr={face_cli_check.stderr}"
         )
 
     # 2. Isolated Studio server startup + auth token + stdin EOF clean shutdown
