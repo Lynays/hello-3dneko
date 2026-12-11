@@ -1,6 +1,6 @@
 [package]
 name = "hello-3dneko-desktop"
-version = "0.2.1"
+version = "0.3.0"
 description = "Hello 3DNeko Studio Tauri v2 Desktop Shell"
 authors = ["GuanXuanCS"]
 license = "Apache-2.0"
