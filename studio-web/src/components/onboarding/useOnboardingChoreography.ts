@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 
-type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'enter';
+type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'settle' | 'enter';
 export const GLYPH_FADE_MS = 680;
 export const DOOR_OPEN_MS = 3800;
 
@@ -24,7 +24,7 @@ export function useOnboardingChoreography(
     }
     let next: Scene;
     let delay: number;
-    if (!blenderOk && (scene.startsWith('right') || scene === 'enter')) {
+    if (!blenderOk && (scene.startsWith('right') || scene === 'settle' || scene === 'enter')) {
       next = 'left-guide';
       delay = 0;
     } else {
@@ -39,7 +39,9 @@ export function useOnboardingChoreography(
           next = 'right-rise'; delay = 1500; break;
         case 'right-cue':
           if (!ready) return;
-          next = 'enter'; delay = 1500; break;
+          next = 'settle'; delay = 1500; break;
+        case 'settle':
+          next = ready ? 'enter' : 'right-guide'; delay = ready ? 2500 : 0; break;
         case 'enter':
           if (ready) return;
           next = 'right-guide'; delay = 0; break;

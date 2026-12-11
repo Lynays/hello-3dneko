@@ -98,6 +98,7 @@ export function OnboardingGate() {
   const left = scene.startsWith('left');
   const right = scene.startsWith('right');
   const entering = scene === 'enter';
+  const doorsAtRest = scene === 'settle' || entering;
   const opening = door === 'opening';
   const focus = opening ? 'wide' : scene.includes('rise') ? 'rising' : left ? 'left' : right ? 'right' : scene;
 
@@ -215,7 +216,7 @@ export function OnboardingGate() {
   };
 
   const guideSide = (left && scene !== 'left-rise') || scene === 'right-rise' ? 'left'
-    : right || entering ? 'right' : null;
+    : right || doorsAtRest ? 'right' : null;
   const guide = guideSide && <GuideText key={guideSide + lang}
     title={guideSide === 'left' ? leftTitle : rightTitle}
     body={guideSide === 'left' ? leftText : rightText} pace={pace} />;
@@ -255,7 +256,7 @@ export function OnboardingGate() {
     <main className="ob-camera">
       <div className="ob-wing ob-west">
         <section id="ob-card-blender" aria-labelledby="ob-chk1-title" className="ob-panel"
-          data-visible={scene !== 'blank'} inert={scene === 'blank' || opening}>
+          data-visible={scene !== 'blank'} inert={scene === 'blank' || right || scene === 'settle' || opening}>
           <MistRim lit={focus === 'left'} />
           <div className="ob-interior">
             {titleBlock('left', chk.blender_ok && (!left || scene === 'left-cue'))}
@@ -288,10 +289,10 @@ export function OnboardingGate() {
       </div>
       <div className="ob-wing ob-east">
         <section id="ob-card-agent" aria-labelledby="ob-chk2-title" className="ob-panel"
-          data-visible={right || entering} inert={!(right || entering) || opening}>
+          data-visible={right || doorsAtRest} inert={!right && !entering || opening}>
           <MistRim lit={focus === 'right'} />
           <div className="ob-interior">
-            {titleBlock('right', chk.agent_ok && (scene === 'right-cue' || entering))}
+            {titleBlock('right', chk.agent_ok && (scene === 'right-cue' || doorsAtRest))}
             {guideSide === 'right' && <div className="ob-mobile-guide">{guide}</div>}
             <OnboardingAgentSelect agents={serverState?.agents || []} value={ag?.id || ''} onSelect={selectAgent} />
             <ModelPicker variant="onboarding" agent={ag} activeModel={activeModel} activeEffort={activeEffort} />
@@ -312,7 +313,7 @@ export function OnboardingGate() {
     {guideSide && <div className={`ob-caption ob-caption-${guideSide}`}>{guide}</div>}
     <footer className="ob-progress" aria-label={t('obSubtitle')}>
       <span>{t('obSubtitle')}</span>
-      <i data-on={scene !== 'blank'} /><i data-on={right || entering} /><i data-on={entering} />
+      <i data-on={scene !== 'blank'} /><i data-on={right || doorsAtRest} /><i data-on={entering} />
     </footer>
     {entering && <EnterDock lang={lang} label={t('obEnterReady')} disabled={!chk.ready || door !== 'idle'}
       onEnter={() => void handleEnterStudio()} />}

@@ -62,6 +62,10 @@ describe('OnboardingGate component', () => {
     expect(gate).toHaveAttribute('data-scene', 'right-guide');
     tick(15000);
     tick(1500);
+    expect(gate).toHaveAttribute('data-scene', 'settle');
+    expect(container.querySelector('#ob-card-agent')).toHaveAttribute('data-visible', 'true');
+    expect(enter()).toBeNull();
+    tick(2500);
     expect(enter()).toHaveAccessibleDescription('现在，欢迎来到 Hello Neko');
     await act(async () => { fireEvent.click(enter()!); });
     expect(complete).toHaveBeenCalledOnce();

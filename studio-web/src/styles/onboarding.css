@@ -17,9 +17,9 @@
 }
 
 .gate-screen {
-  --night: #0c0916;
-  --field: #292038;
-  --panel: #2b223d;
+  --night: #0a0813;
+  --field: #1b1529;
+  --panel: #282036;
   --paper: #f4effb;
   --muted: #c0b6cf;
   --line: #d4b9ff26;
@@ -36,8 +36,8 @@
   font: 300 15px/1.55 "Gate Text", "Segoe UI Light", "Microsoft YaHei Light", sans-serif;
 }
 [data-theme="light"] .gate-screen {
-  --night: #e6dfec;
-  --field: #d7c9e7;
+  --night: #d8d0e2;
+  --field: #c6b9d8;
   --panel: #c3b4d6;
   --paper: #292135;
   --muted: #50445e;
@@ -59,7 +59,7 @@
 }
 .gate-screen::after {
   background: url("/assets/onboarding/interference.webp") center 72% / 115% auto no-repeat;
-  opacity: .47;
+  opacity: .34;
   mask-image: linear-gradient(90deg, transparent, #000 14%, #000 90%, transparent);
 }
 .gate-screen[data-scene="blank"]::after { opacity: 0; }
@@ -114,7 +114,7 @@
   z-index: 3;
   opacity: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 53% 46% at 89% 90%, #d2c4f11c, #19152542 37%, #09071399 84%);
+  background: radial-gradient(ellipse 53% 46% at 89% 90%, #c7b8e919, #15112066 37%, #090713aa 84%);
   transition: opacity 1.75s ease;
 }
 [data-theme="light"] .ob-corner-shade {
@@ -138,7 +138,7 @@
   min-width: 0;
   display: flex;
   align-items: stretch;
-  transition: opacity 2.2s ease, filter 2.35s ease, transform 2.45s var(--ease);
+  transition: opacity 2.2s ease, filter 2.35s ease, transform 2.45s var(--ease), translate 2.45s var(--ease);
   color: var(--paper);
   background:
     radial-gradient(ellipse at 29% 20%, #cda9ff1e, transparent 48%),
@@ -151,7 +151,7 @@
 [data-scene="right-rise"] .ob-west .ob-panel {
   filter: blur(3px) brightness(.55); opacity: .38;
 }
-[data-focus="enter"] .ob-panel { filter: blur(2px) brightness(.74); opacity: .78; }
+[data-focus="settle"] .ob-panel, [data-focus="enter"] .ob-panel { filter: blur(2px) brightness(.74); opacity: .78; }
 [data-focus="right"] .ob-west .ob-interior { opacity: .20; }
 /* The masked highlight is blurred by its parent so the mist spills across the edge. */
 .ob-halo {
@@ -294,8 +294,8 @@
   position: absolute; z-index: 2; width: min(38vw,535px); top: 50%;
   transform: translateY(-50%); pointer-events: none;
 }
-.ob-caption-left { left: 57%; }
-.ob-caption-right { right: 57%; }
+.ob-caption-left { left: 52%; }
+.ob-caption-right { right: 52%; }
 .ob-guide { animation: ob-caption-in 1.4s var(--ease) both; }
 @keyframes ob-caption-in { from { transform: translateX(12px); } }
 .ob-guide h2 {
@@ -315,7 +315,7 @@
 .ob-path input { min-width: 0; flex: 1; color: var(--paper); background: var(--night); border: 1px solid var(--line); padding: 5px 8px; border-radius: 6px; }
 .ob-path button { background: white; color: #17121d; border: none; border-radius: 6px; cursor: pointer; }
 .ob-caption { transition: opacity .95s, filter .95s; }
-[data-scene="right-rise"] .ob-caption-left, [data-scene="enter"] .ob-caption-right {
+[data-scene="right-rise"] .ob-caption-left, [data-scene="settle"] .ob-caption-right, [data-scene="enter"] .ob-caption-right {
   opacity: 0; filter: blur(8px);
 }
 .ob-progress {
@@ -483,7 +483,9 @@
   .gate-topbar { padding: 14px 4vw; flex-wrap: wrap; }
   .ob-tools button { padding: 4px 8px; }
   .ob-camera { inset: 0 4vw; display: grid; }
-  .ob-wing { width: 100%; grid-area: 1/1; pointer-events: none; }
+  .ob-wing { width: 100%; grid-area: 1/1; pointer-events: none; transition: width 2.45s var(--ease); }
+  .ob-west { justify-self: start; }
+  .ob-east { justify-self: end; }
   .ob-panel { width: 100%; }
   .ob-panel:not([inert]) { pointer-events: auto; }
   .ob-interior { padding: 94px 7vw 50px; gap: 8px; }
@@ -498,17 +500,22 @@
   [data-focus] .ob-camera { transform: none; }
   [data-focus="right"] .ob-west, [data-scene="right-rise"] .ob-west { visibility: hidden; }
   [data-focus="enter"] .ob-camera {
-    display: flex; transform: translate3d(-4%,-3%,0) scale(1.07);
+    transform: translate3d(-4%,-3%,0) scale(1.07);
   }
-  [data-focus="enter"] .ob-wing { width: 50%; overflow: hidden; }
-  [data-focus="enter"] .ob-interior, [data-opening="true"] .ob-interior { zoom: .68; }
+  :is([data-focus="settle"], [data-focus="enter"]) .ob-wing { width: 50%; overflow: hidden; }
+  :is([data-focus="settle"], [data-focus="enter"], [data-opening="true"]) .ob-interior { zoom: .68; }
   .ob-enter-dock { flex-wrap: wrap; justify-content: flex-end; max-width: 92vw; gap: 10px; }
   .ob-progress { z-index: 4; }
   [data-opening="true"] .ob-camera { inset: 0; display: flex; }
   [data-opening="true"] .ob-wing { width: 50%; overflow: hidden; }
   [data-opening="true"] .ob-interior { opacity: .35; }
 }
-@media (min-width: 761px) { .ob-mobile-guide { display: none; } }
+@media (min-width: 761px) {
+  .ob-mobile-guide { display: none; }
+  /* Move only the featured door from the seam to the middle of its own wing. */
+  [data-scene^="left-"] .ob-west .ob-panel { translate: calc(50% - 25vw) 0; }
+  [data-scene^="right-"] .ob-east .ob-panel { translate: calc(25vw - 50%) 0; }
+}
 @media (max-height: 650px) and (min-width: 761px) {
   .ob-interior { padding-top: 65px; padding-bottom: 40px; }
   .ob-east .ob-specimen { height: 62px; }
