@@ -67,7 +67,7 @@ export const StudioAPI = {
     del<{ deleted: string; active_stage: string }>(`/api/stages/${encodeURIComponent(stageId)}`),
   applyWorkflowPreset: (preset: string) => post<StudioServerState>('/api/workflow/preset', { preset }),
 
-  selectAgent: (agentId: string) => post<StudioServerState>('/api/agents/select', { agent_id: agentId }),
+  selectAgent: (agentId: string) => post<StudioAgent>('/api/agents/select', { agent_id: agentId }),
   upsertCustomAgent: (payload: Record<string, unknown>) => post<StudioAgent>('/api/agents', payload),
   deleteCustomAgent: (agentId: string) =>
     del<{ deleted: boolean }>(`/api/agents/${encodeURIComponent(agentId)}`),
@@ -114,7 +114,7 @@ export const StudioAPI = {
 
   dispatchToAgent: (payload: Record<string, unknown>) =>
     post<{ job: StudioJob; prompt: string; payload: Record<string, unknown> }>('/api/dispatch', payload),
-  updateGate: (payload: Record<string, unknown>) => post<StudioServerState>('/api/gate', payload),
+  updateGate: (payload: Record<string, unknown>) => post<StudioStage>('/api/gate', payload),
   cancelJob: (jobId: string) =>
     post<{ cancelled: boolean }>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   setMcpHold: (hold: boolean) => post<{ mcp_dispatch_hold: boolean }>('/api/mcp/hold', { hold: Boolean(hold) }),

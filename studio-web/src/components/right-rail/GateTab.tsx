@@ -20,8 +20,24 @@ export function GateTab() {
   const handleDecision = async (decision: 'approve' | 'reject' | 'rollback') => {
     if (!activeStage) return;
     try {
-      const updated = await StudioAPI.updateGate({ stage_id: activeStage.id, decision });
-      setServerState(updated);
+      await StudioAPI.updateGate({ stage_id: activeStage.id, decision });
+      const fresh = await StudioAPI.getState();
+      setServerState(fresh);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleToggleCheck = async (checkIndex: number, checked: boolean) => {
+    if (!activeStage) return;
+    try {
+      await StudioAPI.updateGate({
+        stage_id: activeStage.id,
+        check_index: checkIndex,
+        check_val: checked,
+      });
+      const fresh = await StudioAPI.getState();
+      setServerState(fresh);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
     }
@@ -63,14 +79,7 @@ export function GateTab() {
               checked={Boolean(g.ok)}
               style={{ marginTop: 3 }}
               onChange={(e) => {
-                if (!activeStage) return;
-                void StudioAPI.updateGate({
-                  stage_id: activeStage.id,
-                  check_index: idx,
-                  check_val: e.target.checked,
-                })
-                  .then(setServerState)
-                  .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
+                void handleToggleCheck(idx, e.target.checked);
               }}
             />
             <span style={{ fontSize: 12, color: 'var(--fg)' }}>{g.text}</span>

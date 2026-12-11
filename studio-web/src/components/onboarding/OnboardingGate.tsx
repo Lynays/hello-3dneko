@@ -352,7 +352,9 @@ export function OnboardingGate() {
                 className="select"
                 value={ag?.id || ''}
                 onChange={(e) => {
-                  void StudioAPI.selectAgent(e.target.value)
+                  const agentId = e.target.value;
+                  void StudioAPI.selectAgent(agentId)
+                    .then(() => StudioAPI.getState())
                     .then(setServerState)
                     .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
                 }}

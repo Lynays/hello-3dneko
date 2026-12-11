@@ -80,6 +80,16 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
     }
   };
 
+  const handleSelectAgent = async (agentId: string) => {
+    try {
+      await StudioAPI.selectAgent(agentId);
+      const fresh = await StudioAPI.getState();
+      setServerState(fresh);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
   return (
     <div id="agent-drawer" className={`drawer ${open ? '' : 'hidden'}`.trim()}>
       <div className="drawer-inner">
@@ -156,16 +166,12 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
                 className={`agent-card ${a.id === serverState?.active_agent ? 'selected' : ''}`.trim()}
                 title={`${a.protocol} · ${a.desc || ''}`}
                 onClick={() => {
-                  void StudioAPI.selectAgent(a.id)
-                    .then(setServerState)
-                    .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
+                  void handleSelectAgent(a.id);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    void StudioAPI.selectAgent(a.id)
-                      .then(setServerState)
-                      .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
+                    void handleSelectAgent(a.id);
                   }
                 }}
               >
