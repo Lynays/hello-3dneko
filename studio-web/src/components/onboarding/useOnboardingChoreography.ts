@@ -36,10 +36,10 @@ export function useOnboardingChoreography(
         case 'right-guide': next = 'right-cue'; delay = rightMs; break;
         case 'left-cue':
           if (!blenderOk) return;
-          next = 'right-rise'; delay = 1150; break;
+          next = 'right-rise'; delay = 1500; break;
         case 'right-cue':
           if (!ready) return;
-          next = 'enter'; delay = 1150; break;
+          next = 'enter'; delay = 1500; break;
         case 'enter':
           if (ready) return;
           next = 'right-guide'; delay = 0; break;
@@ -50,8 +50,8 @@ export function useOnboardingChoreography(
   }, [awake, blenderOk, ready, scene, reduced, leftMs, rightMs]);
 
   useEffect(() => {
-    if (awake && (scene === 'left-cue' || scene === 'right-cue' || scene === 'enter')) {
-      splashAudioEngine.playDropletSound(scene === 'enter' ? 'enter' : scene === 'left-cue' ? 'left' : 'right');
+    if (awake && (scene === 'left-cue' || scene === 'right-cue')) {
+      splashAudioEngine.playDropletSound(scene === 'left-cue' ? 'left' : 'right');
     }
   }, [awake, scene]);
   return { scene, reduced };

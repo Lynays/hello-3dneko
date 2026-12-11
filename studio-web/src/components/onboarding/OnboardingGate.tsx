@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 import { useI18n } from '../../i18n/useI18n';
 import { desktopBridge } from '../../platform/desktopBridge';
@@ -19,6 +19,42 @@ function underlayClassName(phase: UnderlayPhase): string {
   if (phase === 'reveal') return 'splash-underlay-reveal';
   if (phase === 'reveal-quick') return 'splash-underlay-reveal is-quick-skip';
   return '';
+}
+
+function MistRim({ lit }: { lit: boolean }) {
+  return <span className="ob-halo" data-lit={lit} aria-hidden="true">
+    <i className="ob-ray" /><i className="ob-mist" /><i className="ob-bloom" />
+  </span>;
+}
+
+function EnterDock({ lang, label, disabled, onEnter }: {
+  lang: 'zh' | 'en'; label: string; disabled: boolean; onEnter: () => void;
+}) {
+  const prefix = lang === 'en' ? 'Now, welcome to ' : '现在，欢迎来到 ';
+  const brand = 'Hello Neko';
+  const pace = lang === 'en' ? 56 : 86;
+  const glyphs = (words: string, start: number) => Array.from(words, (ch, i) =>
+    <span key={i} style={{ '--glyph-offset': `${(start + i) * pace}ms` } as CSSProperties}>{ch}</span>);
+  return <div className="ob-enter-dock" style={{
+    '--welcome-duration': `${(Array.from(prefix + brand).length - 1) * pace + 680}ms`,
+  } as CSSProperties}>
+    <p className="ob-welcome" id="ob-welcome" key={lang}>
+      <span className="ob-welcome-accessible">{prefix}{brand}</span>
+      <span aria-hidden="true">{glyphs(prefix, 0)}<b>{glyphs(brand, Array.from(prefix).length)}</b></span>
+    </p>
+    <div className="ob-enter-stage">
+      <button className="ob-enter" type="button" id="ob-btn-enter" aria-describedby="ob-welcome"
+        disabled={disabled} onClick={onEnter}
+        onAnimationStart={event => {
+          if (event.target === event.currentTarget && event.animationName === 'ob-rebound' && !disabled) {
+            splashAudioEngine.playDropletSound('enter');
+          }
+        }}>
+        <MistRim lit />
+        {label} <span aria-hidden="true">↗</span>
+      </button>
+    </div>
+  </div>;
 }
 
 export function OnboardingGate() {
@@ -215,11 +251,12 @@ export function OnboardingGate() {
       </div>
     </header>
 
+    <div className="ob-corner-shade" aria-hidden="true" />
     <main className="ob-camera">
       <div className="ob-wing ob-west">
         <section id="ob-card-blender" aria-labelledby="ob-chk1-title" className="ob-panel"
           data-visible={scene !== 'blank'} inert={scene === 'blank' || opening}>
-          <div className="ob-halo" aria-hidden="true" />
+          <MistRim lit={focus === 'left'} />
           <div className="ob-interior">
             {titleBlock('left', chk.blender_ok && (!left || scene === 'left-cue'))}
             {guideSide === 'left' && <div className="ob-mobile-guide">{guide}</div>}
@@ -252,7 +289,7 @@ export function OnboardingGate() {
       <div className="ob-wing ob-east">
         <section id="ob-card-agent" aria-labelledby="ob-chk2-title" className="ob-panel"
           data-visible={right || entering} inert={!(right || entering) || opening}>
-          <div className="ob-halo" aria-hidden="true" />
+          <MistRim lit={focus === 'right'} />
           <div className="ob-interior">
             {titleBlock('right', chk.agent_ok && (scene === 'right-cue' || entering))}
             {guideSide === 'right' && <div className="ob-mobile-guide">{guide}</div>}
@@ -277,9 +314,7 @@ export function OnboardingGate() {
       <span>{t('obSubtitle')}</span>
       <i data-on={scene !== 'blank'} /><i data-on={right || entering} /><i data-on={entering} />
     </footer>
-    {entering && <button className="ob-enter" type="button" id="ob-btn-enter"
-      disabled={!chk.ready || door !== 'idle'} onClick={() => void handleEnterStudio()}>
-      {t('obEnterReady')} <span aria-hidden="true">↗</span>
-    </button>}
+    {entering && <EnterDock lang={lang} label={t('obEnterReady')} disabled={!chk.ready || door !== 'idle'}
+      onEnter={() => void handleEnterStudio()} />}
   </div>;
 }
