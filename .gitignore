@@ -18,6 +18,7 @@ mcp-test/
 !assets/showcase/
 !assets/showcase/*.png
 *.jpg
+!assets/showcase/*.jpg
 *.jpeg
 *.webp
 *.exr
