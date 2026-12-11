@@ -49,12 +49,13 @@ export function resolveModelMeta(modelId: string): ModelMeta {
 }
 
 export interface ModelPickerProps {
+  variant?: 'default' | 'onboarding';
   agent: StudioAgent | null;
   activeModel: string;
   activeEffort: string;
 }
 
-export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerProps) {
+export function ModelPicker({ variant = 'default', agent, activeModel, activeEffort }: ModelPickerProps) {
   const { lang, t } = useI18n();
   const setServerState = useServerStore((s) => s.setServerState);
   const showToast = useUiStore((s) => s.showToast);
@@ -151,7 +152,7 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
   };
 
   return (
-    <div className="prism-panel" style={{ '--prism-rgb': meta.rgb } as CSSProperties}>
+    <div className={`prism-panel ${variant === 'onboarding' ? 'ob-picker' : ''}`} style={{ '--fill': `${displayIdx * 25}%`, '--prism-rgb': meta.rgb } as CSSProperties}>
       <div className="prism-top-row">
         <div className="row" style={{ gap: 6, minWidth: 0 }}>
           <span className="frame-tag">{modelTitle}</span>
@@ -235,6 +236,7 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
             max={EFFORT_LEVELS.length - 1}
             step={1}
             value={displayIdx}
+            aria-valuetext={effortLabel(displayEffort.id, lang)}
             aria-label={effTitle}
             onPointerDown={() => {
               isPointerDraggingRef.current = true;

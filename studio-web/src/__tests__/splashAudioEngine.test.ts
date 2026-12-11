@@ -87,6 +87,20 @@ describe('splashAudioEngine', () => {
     expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
   });
 
+  it('plays a single guide droplet and a double enter cue, respecting mute', () => {
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    const engine = createSplashAudioEngine();
+    engine.playDropletSound('left');
+    engine.playDropletSound('right');
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
+    engine.playDropletSound('enter');
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+    engine.setSoundMode('off');
+    engine.playDropletSound('enter');
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+  });
+
   it('persists <= 2MB audio in localStorage and falls back to object URL above 2MB', async () => {
     const playMock = vi.fn().mockResolvedValue(undefined);
     const pauseMock = vi.fn();

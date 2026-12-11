@@ -165,16 +165,17 @@ export function App() {
     setSseStatus,
   ]);
 
-  const showGate = !serverState?.onboarding_completed;
+  const door = useUiStore((s) => s.onboardingDoor);
+  const showGate = !serverState?.onboarding_completed || door !== 'idle';
   const underlayCls = underlayClassName(underlayPhase);
 
   return (
     <>
       <SplashStage />
       <SplashSoundPopover />
-      <OnboardingGate />
+      {showGate && <OnboardingGate />}
 
-      <div id="studio-view" className={`shell ${showGate ? 'hidden' : ''} ${underlayCls}`.trim()}>
+      <div id="studio-view" inert={showGate} className={`shell ${door === 'opening' ? 'ob-studio-reveal' : showGate ? 'hidden' : ''} ${underlayCls}`.trim()}>
         <Topbar />
         <main className="workspace">
           <LeftRail />

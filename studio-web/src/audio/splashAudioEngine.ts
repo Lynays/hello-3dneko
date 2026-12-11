@@ -409,6 +409,33 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
+  function playDropletSound(step: 'left' | 'right' | 'enter'): void {
+    if (_soundMode === 'off') return;
+    const ctx = ensureAudioEngine();
+    if (!ctx || ctx.state !== 'running') return;
+    const hz = { left: 580, right: 660, enter: 760 }[step];
+    const notes = step === 'enter' ? [0, 0.16] : [0];
+    for (const offset of notes) {
+      const time = ctx.currentTime + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const wet = ctx.createGain();
+      osc.frequency.setValueAtTime(hz * (1 + offset), time);
+      osc.frequency.exponentialRampToValueAtTime(hz * 2.15, time + 0.06);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(0.09, time + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+      wet.gain.value = 0.22;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      gain.connect(wet);
+      if (_reverbNode) wet.connect(_reverbNode);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); wet.disconnect(); };
+      osc.start(time);
+      osc.stop(time + 0.16);
+    }
+  }
+
   function playSplashSound(modeOverride?: SplashSoundMode): void {
     const mode = modeOverride || _soundMode;
     if (mode === 'off') return;
@@ -544,6 +571,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     unlockAudio,
     stopActiveSound,
     playSplashSound,
+    playDropletSound,
     importAudioFile,
     applyCustomAudioDataUrl,
     clearCustomAudio,

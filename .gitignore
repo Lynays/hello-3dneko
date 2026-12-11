@@ -21,6 +21,8 @@ mcp-test/
 !assets/showcase/*.jpg
 *.jpeg
 *.webp
+!studio-web/public/assets/onboarding/*.webp
+!frontend_dist/assets/onboarding/*.webp
 *.exr
 *.tga
 

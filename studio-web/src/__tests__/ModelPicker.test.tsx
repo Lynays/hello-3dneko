@@ -16,13 +16,13 @@ describe('ModelPicker component', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders prism palette and isolates effort-slider dragging from SSE updates until release', async () => {
+  it.each(['default', 'onboarding'] as const)('isolates %s slider dragging from SSE updates until release', async (variant) => {
     const baseState = makeMockServerState();
     const agent = baseState.agents[0];
     const setPrefSpy = vi.spyOn(StudioAPI, 'setPreferences').mockResolvedValue(baseState);
 
     const { container, rerender } = render(
-      <ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="" />,
+      <ModelPicker variant={variant} agent={agent} activeModel="gpt-6.2-astra" activeEffort="" />,
     );
 
     const panel = container.querySelector('.prism-panel') as HTMLElement;
@@ -39,7 +39,7 @@ describe('ModelPicker component', () => {
     expect(setPrefSpy).not.toHaveBeenCalled();
 
     // Incoming SSE prop update while still dragging must NOT clobber local draggingIdx
-    rerender(<ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="low" />);
+    rerender(<ModelPicker variant={variant} agent={agent} activeModel="gpt-6.2-astra" activeEffort="low" />);
     expect(slider.value).toBe('3');
     expect(container.querySelector('.effort-val-badge')).toHaveTextContent('高思考');
 

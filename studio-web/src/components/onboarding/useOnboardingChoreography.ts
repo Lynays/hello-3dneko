@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react';
+import { splashAudioEngine } from '../../audio/splashAudioEngine';
+
+type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'enter';
+export const GLYPH_FADE_MS = 680;
+export const DOOR_OPEN_MS = 3800;
+
+export function useOnboardingChoreography(
+  awake: boolean, blenderOk: boolean, ready: boolean, leftMs: number, rightMs: number,
+) {
+  const [scene, setScene] = useState<Scene>('blank');
+  const [reduced, setReduced] = useState(() => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(!!query?.matches);
+    query?.addEventListener?.('change', update);
+    return () => query?.removeEventListener?.('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!awake) {
+      setScene('blank');
+      return;
+    }
+    let next: Scene;
+    let delay: number;
+    if (!blenderOk && (scene.startsWith('right') || scene === 'enter')) {
+      next = 'left-guide';
+      delay = 0;
+    } else {
+      switch (scene) {
+        case 'blank': next = 'left-rise'; delay = 600; break;
+        case 'left-rise': next = 'left-guide'; delay = 2400; break;
+        case 'right-rise': next = 'right-guide'; delay = 2400; break;
+        case 'left-guide': next = 'left-cue'; delay = leftMs; break;
+        case 'right-guide': next = 'right-cue'; delay = rightMs; break;
+        case 'left-cue':
+          if (!blenderOk) return;
+          next = 'right-rise'; delay = 1150; break;
+        case 'right-cue':
+          if (!ready) return;
+          next = 'enter'; delay = 1150; break;
+        case 'enter':
+          if (ready) return;
+          next = 'right-guide'; delay = 0; break;
+      }
+    }
+    const timer = window.setTimeout(() => setScene(next), reduced ? 1 : delay);
+    return () => window.clearTimeout(timer);
+  }, [awake, blenderOk, ready, scene, reduced, leftMs, rightMs]);
+
+  useEffect(() => {
+    if (awake && (scene === 'left-cue' || scene === 'right-cue' || scene === 'enter')) {
+      splashAudioEngine.playDropletSound(scene === 'enter' ? 'enter' : scene === 'left-cue' ? 'left' : 'right');
+    }
+  }, [awake, scene]);
+  return { scene, reduced };
+}

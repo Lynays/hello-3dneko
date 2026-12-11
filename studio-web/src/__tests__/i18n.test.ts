@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { I18N, interpolate, translateText } from '../i18n/dict';
 
-describe('i18n dictionary 100% parity with live frontend/js/core/i18n.js', () => {
-  it('matches every zh and en key in frontend/js/core/i18n.js', () => {
+describe('Studio translations', () => {
+  it('covers every legacy key and the new onboarding guidance in both languages', () => {
     const legacyPath = path.resolve(import.meta.dirname, '../../../frontend/js/core/i18n.js');
     const source = fs.readFileSync(legacyPath, 'utf-8');
     // Evaluate only the pure I18N object declaration safely
@@ -21,8 +21,9 @@ describe('i18n dictionary 100% parity with live frontend/js/core/i18n.js', () =>
     const reactZhKeys = Object.keys(I18N.zh).sort();
     const reactEnKeys = Object.keys(I18N.en).sort();
 
-    expect(reactZhKeys).toEqual(legacyZhKeys);
-    expect(reactEnKeys).toEqual(legacyEnKeys);
+    const guideKeys = ['obGuideLeftTitle', 'obGuideRightTitle', 'obGuideLeft', 'obGuideRight'];
+    expect(reactZhKeys).toEqual([...legacyZhKeys, ...guideKeys].sort());
+    expect(reactEnKeys).toEqual([...legacyEnKeys, ...guideKeys].sort());
     expect(reactZhKeys).toEqual(reactEnKeys);
 
     // Nested map key parity (stageNames, statusNames, ticketStatuses, ngTplLabels, ngKindLabels)

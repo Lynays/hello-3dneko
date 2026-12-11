@@ -8,7 +8,10 @@ import { StudioAPI } from '../transport/studioApi';
 import { makeMockServerState } from './fixtures';
 
 describe('OnboardingGate component', () => {
+  const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   beforeEach(() => {
+    vi.useFakeTimers();
+    useUiStore.getState().setOnboardingDoor('idle');
     useUiStore.getState().setLang('zh');
     useServerStore.getState().setBackendInfo({
       isDesktop: false,
@@ -26,49 +29,46 @@ describe('OnboardingGate component', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('displays backend URLs, locks Enter until both checks pass, and calls completeOnboarding when ready', async () => {
-    const completeSpy = vi
-      .spyOn(StudioAPI, 'completeOnboarding')
-      .mockResolvedValue(makeMockServerState({ onboarding_completed: true }));
+  it('accepts an early probe, plays both guides, then waits for the doors after server confirmation', async () => {
+    const passed = makeMockServerState({
+      onboarding_completed: false,
+      onboarding_checks: { blender_ok: true, agent_ok: true, ready: true },
+    });
+    const probe = vi.spyOn(StudioAPI, 'probeBlender').mockResolvedValue(passed.blender);
+    vi.spyOn(StudioAPI, 'getState').mockResolvedValue(passed);
+    const complete = vi.spyOn(StudioAPI, 'completeOnboarding')
+      .mockResolvedValue({ ...passed, onboarding_completed: true });
 
     const { container } = render(<OnboardingGate />);
-    expect(container.querySelector('#ob-agent-instructions')?.textContent).toContain('http://127.0.0.1:8765/mcp');
-    const enterBtn = container.querySelector('#ob-btn-enter') as HTMLButtonElement;
-    expect(enterBtn.disabled).toBe(true);
-
-    // Unlock both checks
-    act(() => {
-      useServerStore.getState().setServerState(
-        makeMockServerState({
-          onboarding_completed: false,
-          onboarding_checks: { blender_ok: true, agent_ok: true, ready: true },
-          blender: {
-            available: true,
-            executable_label: 'blender.exe',
-            version: '4.3.2',
-            cycles_device: 'OPTIX',
-            probed: true,
-            last_probe_at: '2026-12-09T00:00:00Z',
-          },
-          last_handshake: {
-            ok: true,
-            agent_id: 'mcp_bridge',
-            agent_name: 'MCP Agent Bridge',
-            latency_ms: 12,
-            reply: 'MCP Ready',
-          },
-        }),
-      );
-    });
-
-    expect(enterBtn.disabled).toBe(false);
-    await act(async () => {
-      fireEvent.click(enterBtn);
-    });
-    expect(completeSpy).toHaveBeenCalledTimes(1);
+    const gate = container.querySelector('#onboarding-view')!;
+    const enter = () => container.querySelector('#ob-btn-enter');
+    expect(gate).toHaveAttribute('data-scene', 'blank');
+    expect(container.querySelector('#ob-agent-instructions')).toBeNull();
+    expect(container.querySelector('#ob-card-agent')).toHaveAttribute('inert');
+    tick(600);
+    tick(2400);
+    expect(gate).toHaveAttribute('data-scene', 'left-guide');
+    await act(async () => { fireEvent.click(container.querySelector('#ob-btn-probe')!); });
+    expect(probe).toHaveBeenCalledOnce();
+    expect(enter()).toBeNull();
+    tick(15000);
+    expect(gate).toHaveAttribute('data-scene', 'left-cue');
+    tick(1150);
+    tick(2400);
+    expect(gate).toHaveAttribute('data-scene', 'right-guide');
+    tick(15000);
+    tick(1150);
+    await act(async () => { fireEvent.click(enter()!); });
+    expect(complete).toHaveBeenCalledOnce();
+    expect(gate).toHaveAttribute('data-opening', 'true');
+    tick(3799);
+    expect(useUiStore.getState().onboardingDoor).toBe('opening');
+    tick(1);
+    expect(useUiStore.getState().onboardingDoor).toBe('idle');
   });
 
   it('renders desktop Blender browse & download controls and invokes setBlenderPath', async () => {
@@ -125,9 +125,14 @@ describe('OnboardingGate component', () => {
     const getStateSpy = vi.spyOn(StudioAPI, 'getState').mockResolvedValue(nextEnState);
 
     const { container } = render(<OnboardingGate />);
-    const selectEl = container.querySelector('#ob-agent-select') as HTMLSelectElement;
+    const selectEl = container.querySelector('#ob-agent-select')!;
+    fireEvent.click(selectEl);
+    fireEvent.keyDown(selectEl, { key: 'Escape' });
+    expect(selectEl).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(selectEl);
+    fireEvent.keyDown(selectEl, { key: 'End' });
     await act(async () => {
-      fireEvent.change(selectEl, { target: { value: 'codex_cli' } });
+      fireEvent.keyDown(selectEl, { key: 'Enter' });
     });
 
     expect(selectAgentSpy).toHaveBeenCalledWith('codex_cli');
