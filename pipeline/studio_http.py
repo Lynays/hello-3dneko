@@ -259,7 +259,7 @@ def make_handler(
             if path == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.0"},
+                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.1"},
                 )
                 return
 
