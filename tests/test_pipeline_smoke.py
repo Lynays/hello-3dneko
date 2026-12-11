@@ -597,10 +597,14 @@ class PipelineSmokeTests(unittest.TestCase):
             "软" + "行",
             "彩" + "石",
         ]
+        def _is_excluded(path: Path, excluded_dirs: set[str]) -> bool:
+            return any(part in excluded_dirs for part in path.relative_to(REPO_ROOT).parts)
+
         scan_files = (
             [
                 REPO_ROOT / "run_pipeline.py",
                 REPO_ROOT / "README.md",
+                REPO_ROOT / "CONTRIBUTING.md",
                 REPO_ROOT / "AGENTS.md",
                 REPO_ROOT / "SECURITY.md",
                 REPO_ROOT / "pyproject.toml",
@@ -610,9 +614,20 @@ class PipelineSmokeTests(unittest.TestCase):
                 REPO_ROOT / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md",
             ]
             + [path for folder in ("pipeline", "blender_scripts", "gpl_workers", "workflows",
-                                   "templates", "tests", "gre", "gre_testdata")
+                                   "templates", "tests", "gre", "gre_testdata", "scripts")
                for path in sorted((REPO_ROOT / folder).rglob("*"))
-               if path.suffix in {".py", ".md", ".json", ".yaml", ".toml"}]
+               if not _is_excluded(path, {"__pycache__"})
+               and path.suffix in {".py", ".md", ".json", ".yaml", ".yml", ".toml"}]
+            + [path for path in sorted((REPO_ROOT / ".github").rglob("*"))
+               if path.suffix in {".yml", ".yaml", ".md"}]
+            + [path for path in sorted((REPO_ROOT / "studio-web").rglob("*"))
+               if not _is_excluded(path, {"node_modules", "dist"})
+               and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".css", ".html", ".json"}]
+            + [path for path in sorted((REPO_ROOT / "desktop").rglob("*"))
+               if not _is_excluded(path, {"node_modules", "target", "resources", "gen", ".cargo"})
+               and path.suffix in {".rs", ".toml", ".json", ".mjs", ".ts", ".js"}]
+            + [path for path in sorted((REPO_ROOT / "frontend_dist").rglob("*"))
+               if path.suffix in {".html", ".js", ".css"}]
             + sorted((REPO_ROOT / "skills").rglob("*.md"))
         )
         for fp in scan_files:
@@ -624,12 +639,44 @@ class PipelineSmokeTests(unittest.TestCase):
             local_path = r"(?i)\b[A-Z]:(?:\\{1,2}|/)[^\\/\s\"'<>]"
             self.assertIsNone(re.search(local_path, text), f"Hardcoded drive path in {fp}")
 
+        # Verify zero external CDN URLs across studio-web sources and built frontend_dist assets
+        allowed_frontend_prefixes = (
+            "http://127.0.0.1",
+            "http://localhost",
+            "http://www.w3.org/2000/svg",
+            "http://www.w3.org/1999/xlink",
+            "http://www.w3.org/1998/math/mathml",
+            "http://www.w3.org/xml/1998/namespace",
+            "https://react.dev/errors/",
+            "https://www.blender.org/download/",
+        )
+        frontend_url_re = re.compile(r"https?://[^\s\"'`<>\\)]+", re.I)
+        proto_rel_re = re.compile(r"(?:src|href)\s*=\s*['\"]//", re.I)
+        frontend_scan = (
+            [REPO_ROOT / "studio-web" / "index.html"]
+            + sorted((REPO_ROOT / "studio-web" / "src").rglob("*"))
+            + sorted((REPO_ROOT / "frontend_dist").rglob("*"))
+        )
+        for fp in frontend_scan:
+            if not fp.is_file() or fp.suffix not in {".html", ".ts", ".tsx", ".js", ".css"}:
+                continue
+            text = fp.read_text(encoding="utf-8-sig")
+            self.assertIsNone(proto_rel_re.search(text), msg=f"Protocol-relative remote URL in {fp}")
+            disallowed = [
+                m.group(0)
+                for m in frontend_url_re.finditer(text)
+                if not m.group(0).lower().startswith(allowed_frontend_prefixes)
+            ]
+            self.assertEqual(disallowed, [], msg=f"External CDN/remote URLs in {fp}: {disallowed}")
+
         gre = REPO_ROOT / "gre"
         registry = {gre / f"{module}.py" for module in GRE_CORE | GRE_BLENDER_WORKERS}
         self.assertEqual(set(gre.rglob("*.py")), registry)
         external_py = [REPO_ROOT / "run_pipeline.py"] + [
             *sorted((REPO_ROOT / "pipeline").rglob("*.py")),
             *sorted((REPO_ROOT / "workflows").rglob("*.py")),
+            *sorted((REPO_ROOT / "scripts" / "build_desktop").rglob("*.py")),
+            *sorted((REPO_ROOT / "tests" / "e2e").rglob("*.py")),
             *(gre / f"{module}.py" for module in sorted(GRE_CORE)),
         ]
         for fp in external_py:

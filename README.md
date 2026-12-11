@@ -43,6 +43,24 @@ python -m pip install -e .
 python run_pipeline.py studio --open
 ```
 
+- **单前端双模式（零构建开箱即用 / Zero-Build Offline Default）**：`run_pipeline.py studio --open` 默认直接离线托管预编译的 React 19 静态包 [`frontend_dist/`](frontend_dist/)（终端用户无需安装 Node.js）；若需对照模块化参考前端，可设置环境变量 `HELLO_3DNEKO_UI_DIR=frontend` 切回。
+- **桌面端 `.exe` 构建（React 19 + Vite 6 + Tauri v2 + Embeddable Python 3.12）**：在已安装 Node.js 22+ 与 Rust (`stable`) 的 Windows 环境下，可在仓库根目录执行：
+
+```shell
+# 1. 构建并校验 studio-web -> frontend_dist/
+cd studio-web && npm ci && npm run typecheck && npm run test && npm run build:frontend-dist && cd ..
+
+# 2. 装配与审计随包 Embeddable Python 3.12 运行时（仅含纯 Apache/BSD 依赖，绝不打包 Blender）
+python scripts/build_desktop/prepare_python_runtime.py
+python scripts/build_desktop/verify_desktop_bundle.py
+
+# 3. 校验 Rust 壳并打 Windows NSIS 单文件安装器 (.exe)
+cd desktop/src-tauri && cargo check && cargo test && cd ..
+npm ci && npm run build
+```
+
+> **外部 Blender 进程边界**：无论本地 CLI、Web Studio 还是 Tauri `.exe` 桌面端，**均不打包 `blender.exe`**；Blender 始终由用户在本地独立安装，并通过受控无头子进程（`blender -b`）跨进程隔离调用，桌面端在关闭或强杀时通过 Windows Job Object + stdin 看门狗确保零残留子进程。
+
 Blender 不在 `PATH` 时，见 [路径设置和离线测试](docs/CLI_REFERENCE.md#环境安装与离线测试)。角色、发束、布料、GRE 和 MCP 的用法见 [CLI 命令参考](docs/CLI_REFERENCE.md)；图形学与 AI 3D 术语速查见 [125 项术语总表](docs/GRAPHICS_AND_3D_GLOSSARY.md)；让 Agent 接手前，先给它 [协作规则](AGENTS.md) 和 [管线 Skill](skills/hello-3dneko-pipeline/SKILL.md)。
 
 `gre/` 是与角色管线并列的独立硬表面精修子包，批跑入口为 `python -m gre.pipeline`。各阶段的用法见 [GRE 使用说明](gre/README.md)。
@@ -171,7 +189,7 @@ Hello 3DNeko 开源版严格采用 **100% BYOK（Bring Your Own Key）** 模式�
 
 本项目采用**双许可跨进程解耦架构**，保障社区自由使用与下游合规开发，同时明确原作者署名与商业集成边界：
 
-- **主编排器、CLI、模块化离线前端、纯数学精修核心、安全熔断与测试 (`run_pipeline.py`, `pipeline/`, `frontend/`, `gre/` 纯数学核, `workflows/`, `templates/`, `tests/`)**：采用 **Apache License 2.0**（详见根目录 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)；`frontend/fonts/orbitron-600.woff2` 遵循随附的 SIL OFL 1.1 协议 [frontend/fonts/OFL.txt](frontend/fonts/OFL.txt)）。主协调层与 `gre/` 纯数学核心**严禁导入 `bpy` / `bmesh` / `mathutils` / `pymeshlab` / `curiomesh`**（由 `test_pipeline_smoke.py` 递归 AST 扫描门禁强制守护）。
+- **主编排器、CLI、Web/Tauri 前端与桌面壳、纯数学精修核心、安全熔断与测试 (`run_pipeline.py`, `pipeline/`, `studio-web/`, `frontend_dist/`, `frontend/`, `desktop/`, `scripts/build_desktop/`, `gre/` 纯数学核, `workflows/`, `templates/`, `tests/`)**：采用 **Apache License 2.0**（详见根目录 [`LICENSE`](LICENSE) 与 [`NOTICE`](NOTICE)；`fonts/orbitron-600.woff2` 遵循随附的 SIL OFL 1.1 协议 [frontend/fonts/OFL.txt](frontend/fonts/OFL.txt)）。主协调层、前端/桌面端、打包脚本与 `gre/` 纯数学核心**严禁导入 `bpy` / `bmesh` / `mathutils` / `pymeshlab` / `curiomesh`**，且桌面安装包**严禁随包捆绑 `blender.exe`**（由 `test_pipeline_smoke.py` 递归 AST 扫描与 `verify_desktop_bundle.py` 审计门禁强制守护）。
 - **强制署名与下游衍生合规 (`NOTICE`)**：依据 **Apache License 2.0 第 4(d) 条**，任何企业、组织或个人在 Fork 分发、二次封装、商业产品集成或衍生项目中，**必须保留根目录 [`NOTICE`](NOTICE) 文件中的原作者署名（GuanXuanCS / `@caishi490-pixel`）及上游仓库/官网出处**，不得隐匿原作者身份或暗示原作者背书。
 - **商业厂商集成与推广边界**：欢迎独立开发者与社区提交中立技术 PR；**不接受商业 API 厂商或自动化 Bot 未经沟通提交的导流式/推广型 PR**。如需官方推荐位、联合署名曝光、赞助（Sponsor）或定制接入，请阅读 [CONTRIBUTING.md](CONTRIBUTING.md#commercial-vendor--api-integration-policy--商业厂商与付费-api-集成政策) 并直接邮件联系 `caishi490@gmail.com`。
 - **Blender 与 PyMeshLab 隔离执行工人面 (`blender_scripts/`, `gpl_workers/`, `gre/blender_io.py`, `gre/pipeline_worker.py`, `gre/*_cli.py`)**：遵循 **GNU GPL-3.0-or-later**（详见 [blender_scripts/LICENSE-GPL-3.0-NOTICE.md](blender_scripts/LICENSE-GPL-3.0-NOTICE.md) 与 [gpl_workers/README.md](gpl_workers/README.md)），由外部主进程通过 `subprocess` 与短路径 JSON/OBJ/GLB 标准文件隔离调用。

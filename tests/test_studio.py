@@ -674,31 +674,32 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(patched["resolution"], "Working via REST")
 
         # Verify served UI & modular scripts contain ticket status badges & escHtml escaping across tickets, logs, snapshots, and pins
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=15) as ui_resp:
-            html = ui_resp.read().decode("utf-8")
-            self.assertEqual(ui_resp.status, 200)
-            self.assertIn("/static/js/main.js", html)
-            self.assertIn('id="panel-nodegraph"', html)
-            self.assertIn('id="rpanel-dispatch"', html)
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=15) as ui_resp:
+                html = ui_resp.read().decode("utf-8")
+                self.assertEqual(ui_resp.status, 200)
+                self.assertIn("/static/js/main.js", html)
+                self.assertIn('id="panel-nodegraph"', html)
+                self.assertIn('id="rpanel-dispatch"', html)
 
-        def _fetch_text(rel_url: str) -> str:
-            with urllib.request.urlopen(f"{self.base_url}{rel_url}", timeout=10) as resp:
-                self.assertEqual(resp.status, 200)
-                return resp.read().decode("utf-8")
+            def _fetch_text(rel_url: str) -> str:
+                with urllib.request.urlopen(f"{self.base_url}{rel_url}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    return resp.read().decode("utf-8")
 
-        i18n_js = _fetch_text("/static/js/core/i18n.js")
-        store_js = _fetch_text("/static/js/core/store.js")
-        viewport_js = _fetch_text("/static/js/modules/viewport.js")
-        right_rail_js = _fetch_text("/static/js/modules/right_rail.js")
-        left_rail_js = _fetch_text("/static/js/modules/left_rail.js")
-        self.assertIn("ticketStatuses", i18n_js)
-        self.assertIn("ticketResolutionPrefix", i18n_js)
-        self.assertIn("escHtml", store_js)
-        self.assertIn('data-pinid="${escHtml(tk.id)}"', viewport_js)
-        self.assertIn("escHtml(row.msg)", right_rail_js)
-        self.assertIn("escHtml(row.tag)", right_rail_js)
-        self.assertIn("escHtml(sn.name)", left_rail_js)
-        self.assertIn("escHtml(sn.meta)", left_rail_js)
+            i18n_js = _fetch_text("/static/js/core/i18n.js")
+            store_js = _fetch_text("/static/js/core/store.js")
+            viewport_js = _fetch_text("/static/js/modules/viewport.js")
+            right_rail_js = _fetch_text("/static/js/modules/right_rail.js")
+            left_rail_js = _fetch_text("/static/js/modules/left_rail.js")
+            self.assertIn("ticketStatuses", i18n_js)
+            self.assertIn("ticketResolutionPrefix", i18n_js)
+            self.assertIn("escHtml", store_js)
+            self.assertIn('data-pinid="${escHtml(tk.id)}"', viewport_js)
+            self.assertIn("escHtml(row.msg)", right_rail_js)
+            self.assertIn("escHtml(row.tag)", right_rail_js)
+            self.assertIn("escHtml(sn.name)", left_rail_js)
+            self.assertIn("escHtml(sn.meta)", left_rail_js)
 
         # 7. Reload StudioStateManager from persisted studio_state.json -> all extended fields intact
         reloaded = StudioStateManager(workspace_dir=Path(self._tmp.name))
@@ -1538,13 +1539,14 @@ class StudioServerTests(unittest.TestCase):
         self.assertTrue(any("Specular Antialiasing" in t or "Mipmaps" in t or "TAA" in t for t in terms))
 
         # Static asset serving works for modular glossary.js and blocks path traversal
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/glossary.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"StudioApp", resp.read())
-        bad_code, _ = _req_raw(f"{self.base_url}/static/..%2Fstudio_server.py", method="GET")
-        self.assertEqual(bad_code, 404)
-        bad_nested_code, _ = _req_raw(f"{self.base_url}/static/js/..%2F..%2Fpipeline/studio_server.py", method="GET")
-        self.assertEqual(bad_nested_code, 404)
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/glossary.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"StudioApp", resp.read())
+            bad_code, _ = _req_raw(f"{self.base_url}/static/..%2Fstudio_server.py", method="GET")
+            self.assertEqual(bad_code, 404)
+            bad_nested_code, _ = _req_raw(f"{self.base_url}/static/js/..%2F..%2Fpipeline/studio_server.py", method="GET")
+            self.assertEqual(bad_nested_code, 404)
 
         # MCP studio_search_glossary returns structured catalog results
         mcp_res = self._mcp_call(
@@ -1604,42 +1606,43 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(saved_layout["nodes"]["n_brief"], {"x": 50, "y": 60})
         self.assertEqual(len(saved_layout["custom_edges"]), 1)
-        with urllib.request.urlopen(f"{self.base_url}/static/css/node_graph.css", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b".ng-node", resp.read())
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/node_graph.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"DEFAULT_EDGES", resp.read())
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            with urllib.request.urlopen(f"{self.base_url}/static/css/node_graph.css", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b".ng-node", resp.read())
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/node_graph.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"DEFAULT_EDGES", resp.read())
 
-        # Redesigned splash assets, offline WOFF2 font delivery & sound import UI hooks
-        with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
-            root_html = resp.read().decode("utf-8")
-            self.assertEqual(resp.status, 200)
-            for marker in (
-                'id="splash-horizon"',
-                'id="splash-word-hello"',
-                'id="splash-word-neko"',
-                'id="splash-sound-popover"',
-                'id="splash-snd-file"',
-                'id="ob-btn-splash-sound"',
-            ):
-                self.assertIn(marker, root_html)
-        with urllib.request.urlopen(
-            f"{self.base_url}/static/fonts/orbitron-600.woff2", timeout=10
-        ) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertEqual(resp.headers.get("Content-Type"), "font/woff2")
-            self.assertTrue(resp.read().startswith(b"wOF2"))
-        bad_font_code, _ = _req_raw(f"{self.base_url}/static/fonts/..%2F..%2Fpipeline/studio_server.py", method="GET")
-        self.assertEqual(bad_font_code, 404)
-        with urllib.request.urlopen(f"{self.base_url}/static/css/splash.css", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn(b"orbitron-600.woff2", resp.read())
-        with urllib.request.urlopen(f"{self.base_url}/static/js/modules/splash.js", timeout=10) as resp:
-            self.assertEqual(resp.status, 200)
-            splash_js = resp.read()
-            self.assertIn(b"initSplash", splash_js)
-            self.assertIn(b"nekobell", splash_js)
+            # Redesigned splash assets, offline WOFF2 font delivery & sound import UI hooks
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                root_html = resp.read().decode("utf-8")
+                self.assertEqual(resp.status, 200)
+                for marker in (
+                    'id="splash-horizon"',
+                    'id="splash-word-hello"',
+                    'id="splash-word-neko"',
+                    'id="splash-sound-popover"',
+                    'id="splash-snd-file"',
+                    'id="ob-btn-splash-sound"',
+                ):
+                    self.assertIn(marker, root_html)
+            with urllib.request.urlopen(
+                f"{self.base_url}/static/fonts/orbitron-600.woff2", timeout=10
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "font/woff2")
+                self.assertTrue(resp.read().startswith(b"wOF2"))
+            bad_font_code, _ = _req_raw(f"{self.base_url}/static/fonts/..%2F..%2Fpipeline/studio_server.py", method="GET")
+            self.assertEqual(bad_font_code, 404)
+            with urllib.request.urlopen(f"{self.base_url}/static/css/splash.css", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(b"orbitron-600.woff2", resp.read())
+            with urllib.request.urlopen(f"{self.base_url}/static/js/modules/splash.js", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                splash_js = resp.read()
+                self.assertIn(b"initSplash", splash_js)
+                self.assertIn(b"nekobell", splash_js)
 
     def test_edit_then_use_old_and_new_tickets(self) -> None:
         _, old = self._stage_req("/api/tickets", "POST", stage_id="s1", note="before")
@@ -1930,26 +1933,27 @@ class StudioServerTests(unittest.TestCase):
                 release.set()
 
     def test_ui_stage_translations_and_no_remote_urls(self) -> None:
-        for url_path in (
-            "/",
-            "/static/css/left_rail.css",
-            "/static/css/topbar.css",
-            "/static/js/core/api.js",
-            "/static/js/core/i18n.js",
-            "/static/js/core/store.js",
-            "/static/js/modules/left_rail.js",
-            "/static/js/modules/topbar.js",
-        ):
-            with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
-                content = response.read().decode("utf-8")
-            self.assertNotRegex(
-                content,
-                r"(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['\"]//",
-                msg=url_path,
-            )
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+            for url_path in (
+                "/",
+                "/static/css/left_rail.css",
+                "/static/css/topbar.css",
+                "/static/js/core/api.js",
+                "/static/js/core/i18n.js",
+                "/static/js/core/store.js",
+                "/static/js/modules/left_rail.js",
+                "/static/js/modules/topbar.js",
+            ):
+                with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
+                    content = response.read().decode("utf-8")
+                self.assertNotRegex(
+                    content,
+                    r"(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['\"]//",
+                    msg=url_path,
+                )
 
-        with urllib.request.urlopen(f"{self.base_url}/static/js/core/i18n.js", timeout=10) as response:
-            i18n_js = response.read().decode("utf-8")
+            with urllib.request.urlopen(f"{self.base_url}/static/js/core/i18n.js", timeout=10) as response:
+                i18n_js = response.read().decode("utf-8")
         keys = []
         for lang in ("zh", "en"):
             block = re.search(rf"(?ms)^  {lang}: \{{(.*?)^  \}},", i18n_js)
@@ -1976,6 +1980,467 @@ class StudioServerTests(unittest.TestCase):
             <= keys[0]
         )
         self.assertEqual(*keys)
+
+    def test_health_endpoint_and_strict_cors_allowlist(self) -> None:
+        code, health = _req(f"{self.base_url}/api/health")
+        self.assertEqual(code, 200)
+        self.assertTrue(health["ok"])
+        self.assertEqual(health["status"], "ok")
+        for sensitive in ("secret", "token", "workspace_dir", "secrets_file"):
+            self.assertNotIn(sensitive, health)
+
+        allowed_origins = (
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "tauri://localhost",
+            "http://127.0.0.1",
+            "http://127.0.0.1:5173",
+            "http://localhost",
+            "http://localhost:5173",
+        )
+        for origin in allowed_origins:
+            with self.subTest(allowed_origin=origin):
+                pre = urllib.request.Request(
+                    f"{self.base_url}/api/state",
+                    method="OPTIONS",
+                    headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+                )
+                with urllib.request.urlopen(pre, timeout=10) as resp:
+                    self.assertEqual(resp.status, 204)
+                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), origin)
+                    self.assertNotEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+                    self.assertIn("Origin", resp.headers.get("Vary", ""))
+                    self.assertIn("X-Studio-Token", resp.headers.get("Access-Control-Allow-Headers", ""))
+                    self.assertIn("Mcp-Session-Id", resp.headers.get("Access-Control-Allow-Headers", ""))
+                    self.assertIn("Last-Event-ID", resp.headers.get("Access-Control-Allow-Headers", ""))
+
+                get_req = urllib.request.Request(f"{self.base_url}/api/health", method="GET", headers={"Origin": origin})
+                with urllib.request.urlopen(get_req, timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), origin)
+
+        disallowed_origins = (
+            "http://evil.com",
+            "https://evil.com",
+            "http://localhost.evil.com",
+            "http://127.0.0.1.evil.com",
+            "http://localhost@evil.com",
+            "null",
+            "http://127.0.0.1:8765/extra",
+        )
+        for origin in disallowed_origins:
+            with self.subTest(disallowed_origin=origin):
+                for method, path in (("OPTIONS", "/api/state"), ("GET", "/api/health"), ("POST", "/mcp")):
+                    req = urllib.request.Request(
+                        f"{self.base_url}{path}",
+                        data=b"{}" if method == "POST" else None,
+                        method=method,
+                        headers={"Origin": origin, "Content-Type": "application/json"},
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req, timeout=10)
+                    with ctx.exception as err_resp:
+                        self.assertEqual(err_resp.code, 403)
+                        self.assertIsNone(err_resp.headers.get("Access-Control-Allow-Origin"))
+
+    def test_desktop_session_token_auth_and_exemptions(self) -> None:
+        token = "desktop-test-session-token-9f8e7d"
+        with tempfile.TemporaryDirectory() as td:
+            srv, mgr = create_studio_server(
+                host="127.0.0.1",
+                port=0,
+                workspace_dir=Path(td),
+                auth_token=token,
+            )
+            url = f"http://127.0.0.1:{srv.server_port}"
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # /api/health, /, /static/*, /mcp, and OPTIONS preflight remain accessible without X-Studio-Token
+                code, health = _req(f"{url}/api/health")
+                self.assertEqual(code, 200)
+                self.assertTrue(health["ok"])
+                with urllib.request.urlopen(f"{url}/", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(REPO_ROOT / "frontend")}):
+                    with urllib.request.urlopen(f"{url}/static/css/base.css", timeout=10) as resp:
+                        self.assertEqual(resp.status, 200)
+                mcp_code, mcp_ping = _req(f"{url}/mcp", method="POST", body={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+                self.assertEqual(mcp_code, 200)
+                self.assertEqual(mcp_ping["result"], {})
+
+                # /api/* rejected without token or with wrong token or via query param on REST routes
+                for req_url, method, body, hdrs in (
+                    (f"{url}/api/state", "GET", None, {}),
+                    (f"{url}/api/state", "GET", None, {"X-Studio-Token": "wrong"}),
+                    (f"{url}/api/state?token={token}", "GET", None, {}),
+                    (f"{url}/api/stages", "POST", {"title": "New"}, {}),
+                    (f"{url}/api/stages/s1", "PATCH", {"title": "Edit"}, {}),
+                    (f"{url}/api/stages/s2", "DELETE", None, {}),
+                    (f"{url}/api/events", "GET", None, {}),
+                    (f"{url}/api/events?token=wrong", "GET", None, {}),
+                    (f"{url}/api/renders/r1/front.png", "GET", None, {}),
+                    (f"{url}/api/workspace/media/modeling/m1/info.json", "GET", None, {}),
+                ):
+                    data = json.dumps(body).encode("utf-8") if body is not None else None
+                    req = urllib.request.Request(
+                        req_url,
+                        data=data,
+                        method=method,
+                        headers={"Content-Type": "application/json", **hdrs},
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req, timeout=10)
+                    with ctx.exception as err_resp:
+                        self.assertEqual(err_resp.code, 401, msg=f"{method} {req_url}")
+
+                # Valid X-Studio-Token unlocks REST API across GET/POST/PATCH/DELETE
+                authed_hdr = {"X-Studio-Token": token, "Content-Type": "application/json"}
+                req_create = urllib.request.Request(
+                    f"{url}/api/stages",
+                    data=json.dumps({"title": "Authed Stage"}).encode("utf-8"),
+                    method="POST",
+                    headers=authed_hdr,
+                )
+                with urllib.request.urlopen(req_create, timeout=10) as resp:
+                    self.assertEqual(resp.status, 201)
+                    created = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(created["id"], "s4")
+
+                req_del = urllib.request.Request(f"{url}/api/stages/s4", method="DELETE", headers=authed_hdr)
+                with urllib.request.urlopen(req_del, timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                # SSE /api/events & media routes accept ?token=<token>
+                with urllib.request.urlopen(f"{url}/api/events?token={token}", timeout=10) as sse_resp:
+                    self.assertEqual(sse_resp.status, 200)
+                    first_line = sse_resp.readline().decode("utf-8")
+                    self.assertIn("event: state", first_line)
+
+                render_dir = mgr.workspace_dir / "renders" / "r_tok"
+                render_dir.mkdir(parents=True, exist_ok=True)
+                (render_dir / "front.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+                with urllib.request.urlopen(f"{url}/api/renders/r_tok/front.png?token={token}", timeout=10) as img_resp:
+                    self.assertEqual(img_resp.status, 200)
+                    self.assertTrue(img_resp.read().startswith(b"\x89PNG"))
+
+                mod_dir = mgr.workspace_dir / "modeling" / "m_tok"
+                mod_dir.mkdir(parents=True, exist_ok=True)
+                (mod_dir / "info.json").write_text('{"ok":true}', encoding="utf-8")
+                with urllib.request.urlopen(
+                    f"{url}/api/workspace/media/modeling/m_tok/info.json?token={token}", timeout=10
+                ) as media_resp:
+                    self.assertEqual(media_resp.status, 200)
+                    self.assertEqual(json.loads(media_resp.read().decode("utf-8")), {"ok": True})
+            finally:
+                mgr.shutdown_all_jobs()
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+
+    def test_blender_set_path_validation_probe_and_persistence(self) -> None:
+        ws = Path(self._tmp.name)
+        # Reject empty, missing, and directory paths with HTTP 400
+        for bad_path in ("", "   ", str(ws / "missing_blender.exe"), str(ws)):
+            status, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": bad_path}).encode("utf-8"),
+            )
+            self.assertEqual(status, 400, msg=f"Expected 400 for {bad_path!r}")
+
+        fake_exe = ws / "fake_blender.exe"
+        fake_exe.write_text("stub", encoding="utf-8")
+
+        # Probe failure rolls back without persisting broken executable
+        with patch.object(self.manager, "run_blender_probe", side_effect=RuntimeError("probe failed")):
+            status, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": str(fake_exe)}).encode("utf-8"),
+            )
+            self.assertEqual(status, 400)
+        self.assertEqual(self.manager.custom_blender_exe, "")
+
+        # Successful probe persists custom_blender_exe and survives manager restart
+        def _fake_probe_run(cmd, **_kwargs):
+            out_idx = cmd.index("--out") + 1
+            out_dir = Path(cmd[out_idx])
+            (out_dir / "probe.json").write_text(
+                json.dumps({"blender_version": "4.3.2", "cycles_device": "OPTIX", "compute_device_type": "CUDA"}),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch("pipeline.studio_jobs.subprocess.run", side_effect=_fake_probe_run):
+            code, res = _req(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                body={"path": str(fake_exe)},
+            )
+        self.assertEqual(code, 200)
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["probed"])
+        self.assertEqual(res["version"], "4.3.2")
+        self.assertEqual(res["cycles_device"], "OPTIX")
+        self.assertEqual(res["state"]["blender"]["version"], "4.3.2")
+
+        reloaded = StudioStateManager(workspace_dir=ws)
+        self.assertEqual(reloaded.blender_exe, str(fake_exe.resolve()))
+        self.assertTrue(reloaded.blender_info["available"])
+
+    def test_ui_dir_discovery_mime_and_traversal_blocking(self) -> None:
+        import pipeline.studio_http as studio_http
+
+        with tempfile.TemporaryDirectory() as td:
+            ui_dist = Path(td) / "ui_dist"
+            (ui_dist / "assets").mkdir(parents=True)
+            (ui_dist / "fonts").mkdir(parents=True)
+            (ui_dist / "audio").mkdir(parents=True)
+            (ui_dist / "index.html").write_text("<!doctype html><div id='react-root'>dist</div>", encoding="utf-8")
+            (ui_dist / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+            (ui_dist / "assets" / "mod.mjs").write_text("export const x = 1;", encoding="utf-8")
+            (ui_dist / "assets" / "style.css").write_text("body{}", encoding="utf-8")
+            (ui_dist / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (ui_dist / "assets" / "app.ico").write_bytes(b"\x00\x00\x01\x00")
+            (ui_dist / "assets" / "shot.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+            (ui_dist / "assets" / "core.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+            (ui_dist / "assets" / "logo.svg").write_text("<svg/>", encoding="utf-8")
+            (ui_dist / "assets" / "meta.json").write_text("{}", encoding="utf-8")
+            (ui_dist / "fonts" / "orbitron-600.woff2").write_bytes(b"wOF2test")
+            (ui_dist / "audio" / "bell.ogg").write_bytes(b"OggS")
+            (ui_dist / "audio" / "meow.mp3").write_bytes(b"ID3")
+            (ui_dist / "audio" / "chirp.wav").write_bytes(b"RIFF")
+
+            # 1. Explicit HELLO_3DNEKO_UI_DIR override
+            with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": str(ui_dist)}):
+                with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("react-root", resp.read().decode("utf-8"))
+
+                expected_mime = {
+                    "/assets/app.js": "application/javascript; charset=utf-8",
+                    "/assets/mod.mjs": "application/javascript; charset=utf-8",
+                    "/assets/style.css": "text/css; charset=utf-8",
+                    "/assets/icon.png": "image/png",
+                    "/assets/app.ico": "image/x-icon",
+                    "/assets/shot.webp": "image/webp",
+                    "/assets/core.wasm": "application/wasm",
+                    "/assets/logo.svg": "image/svg+xml; charset=utf-8",
+                    "/assets/meta.json": "application/json; charset=utf-8",
+                    "/fonts/orbitron-600.woff2": "font/woff2",
+                    "/static/fonts/orbitron-600.woff2": "font/woff2",
+                    "/audio/bell.ogg": "audio/ogg",
+                    "/audio/meow.mp3": "audio/mpeg",
+                    "/audio/chirp.wav": "audio/wav",
+                }
+                for rel_url, ctype in expected_mime.items():
+                    with urllib.request.urlopen(f"{self.base_url}{rel_url}", timeout=10) as resp:
+                        self.assertEqual(resp.status, 200, msg=rel_url)
+                        self.assertEqual(resp.headers.get("Content-Type"), ctype, msg=rel_url)
+
+                for bad_url in (
+                    "/assets/..%2F..%2Fpipeline/studio_server.py",
+                    "/fonts/..%2Findex.html",
+                    "/audio/..%5Cassets/app.js",
+                ):
+                    code, _ = _req_raw(f"{self.base_url}{bad_url}", method="GET")
+                    self.assertEqual(code, 404, msg=bad_url)
+
+            # 2. Auto-discovery of frontend_dist/ when HELLO_3DNEKO_UI_DIR is unset
+            with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": ""}):
+                with patch.object(studio_http, "UI_DIST_DIR", ui_dist):
+                    self.assertEqual(studio_http.resolve_ui_root_dir(), ui_dist.resolve())
+                    with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                        self.assertIn("react-root", resp.read().decode("utf-8"))
+
+                # Fallback to frontend/ when frontend_dist/index.html is absent
+                with patch.object(studio_http, "UI_DIST_DIR", Path(td) / "missing_dist"):
+                    self.assertEqual(studio_http.resolve_ui_root_dir(), studio_http.UI_ROOT_DIR.resolve())
+
+    def test_default_frontend_dist_spa_fonts_traversal_and_no_cdn(self) -> None:
+        dist_index = REPO_ROOT / "frontend_dist" / "index.html"
+        self.assertTrue(dist_index.is_file(), "Committed frontend_dist/index.html must exist")
+
+        allowed_prefixes = (
+            "http://127.0.0.1",
+            "http://localhost",
+            "http://www.w3.org/2000/svg",
+            "http://www.w3.org/1999/xlink",
+            "http://www.w3.org/1998/math/mathml",
+            "http://www.w3.org/xml/1998/namespace",
+            "https://react.dev/errors/",
+            "https://www.blender.org/download/",
+        )
+        url_re = re.compile(r"https?://[^\s\"'`<>\\)]+", re.I)
+        proto_rel_re = re.compile(r"(?:src|href)\s*=\s*['\"]//", re.I)
+
+        with patch.dict(os.environ, {"HELLO_3DNEKO_UI_DIR": ""}):
+            with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                html = resp.read().decode("utf-8")
+            self.assertIn('<div id="root"></div>', html)
+            self.assertIsNone(proto_rel_re.search(html))
+            self.assertEqual(
+                [m.group(0) for m in url_re.finditer(html) if not m.group(0).lower().startswith(allowed_prefixes)],
+                [],
+            )
+
+            js_assets = re.findall(r'src="(\./assets/[^"]+\.js)"', html)
+            css_assets = re.findall(r'href="(\./assets/[^"]+\.css)"', html)
+            self.assertTrue(js_assets, "frontend_dist/index.html must reference built ./assets/*.js")
+            self.assertTrue(css_assets, "frontend_dist/index.html must reference built ./assets/*.css")
+
+            for rel in js_assets + css_assets:
+                asset_path = "/" + rel.lstrip("./")
+                with urllib.request.urlopen(f"{self.base_url}{asset_path}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200, msg=asset_path)
+                    body = resp.read().decode("utf-8")
+                self.assertIsNone(proto_rel_re.search(body), msg=asset_path)
+                disallowed = [
+                    m.group(0)
+                    for m in url_re.finditer(body)
+                    if not m.group(0).lower().startswith(allowed_prefixes)
+                ]
+                self.assertEqual(disallowed, [], msg=f"Remote CDN URL in {asset_path}: {disallowed}")
+
+            for font_url in ("/fonts/orbitron-600.woff2", "/static/fonts/orbitron-600.woff2"):
+                with urllib.request.urlopen(f"{self.base_url}{font_url}", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200, msg=font_url)
+                    self.assertEqual(resp.headers.get("Content-Type"), "font/woff2", msg=font_url)
+                    data = resp.read()
+                    self.assertTrue(data.startswith(b"wOF2"), msg=font_url)
+
+            for bad_url in (
+                "/assets/..%2F..%2Fpipeline/studio_server.py",
+                "/fonts/..%2Findex.html",
+                "/static/..%2F..%2FREADME.md",
+            ):
+                code, _ = _req_raw(f"{self.base_url}{bad_url}", method="GET")
+                self.assertEqual(code, 404, msg=bad_url)
+
+    def test_studio_cli_ready_protocol_port_fallback_and_stdin_watchdog(self) -> None:
+        # Occupy a port using our Studio server to verify --fallback-ephemeral-port avoids Windows SO_REUSEADDR collision
+        blocker, blocker_mgr = create_studio_server(host="127.0.0.1", port=0, workspace_dir=Path(self._tmp.name) / "blk")
+        occupied_port = blocker.server_port
+        ws_dir = Path(self._tmp.name) / "sub_studio"
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(REPO_ROOT / "run_pipeline.py"),
+                "studio",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(occupied_port),
+                "--workspace",
+                str(ws_dir),
+                "--fallback-ephemeral-port",
+                "--parent-watchdog-stdin",
+            ],
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        child_pid: int | None = None
+        try:
+            assert proc.stdout is not None
+            ready_info = None
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                if line.startswith("HELLO_3DNEKO_READY "):
+                    ready_info = json.loads(line[len("HELLO_3DNEKO_READY ") :].strip())
+                    break
+            self.assertIsNotNone(ready_info, "Expected HELLO_3DNEKO_READY stdout line")
+            assert ready_info is not None
+            self.assertNotEqual(ready_info["port"], occupied_port)
+            self.assertGreater(ready_info["port"], 0)
+            self.assertIsInstance(ready_info["pid"], int)
+            self.assertGreater(ready_info["pid"], 0)
+            self.assertEqual(ready_info["url"], f"http://127.0.0.1:{ready_info['port']}")
+            self.assertEqual(ready_info["mcp_url"], f"{ready_info['url']}/mcp")
+
+            # Health probe against the ephemeral fallback port succeeds
+            code, health = _req(f"{ready_info['url']}/api/health")
+            self.assertEqual(code, 200)
+            self.assertTrue(health["ok"])
+
+            # Spawn a live sleeping child CLI agent via /api/dispatch and verify stdin EOF kills it cleanly
+            _, agent = _req(
+                f"{ready_info['url']}/api/agents",
+                method="POST",
+                body={
+                    "name": "Sleeper Agent",
+                    "kind": "cli",
+                    "command": f'"{sys.executable}" -c "import os, time; print(\'CHILD_PID:\' + str(os.getpid()), flush=True); time.sleep(60)"',
+                },
+            )
+            _, disp = _req(
+                f"{ready_info['url']}/api/dispatch",
+                method="POST",
+                body={"stage_id": "s1", "agent_id": agent["id"], "mode": "live", "instruction": "sleep"},
+            )
+            jid = disp["job"]["id"]
+            poll_deadline = time.monotonic() + 10.0
+            while time.monotonic() < poll_deadline:
+                _, jobs_resp = _req(f"{ready_info['url']}/api/jobs?job_id={jid}")
+                for ln in jobs_resp["job"].get("log_tail", []):
+                    if "CHILD_PID:" in ln:
+                        child_pid = int(ln.split("CHILD_PID:")[1].strip())
+                        break
+                if child_pid is not None:
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(child_pid, "Child CLI agent did not emit CHILD_PID")
+
+            # Closing parent stdin triggers watchdog -> shutdown_all_jobs() + clean server exit
+            assert proc.stdin is not None
+            proc.stdin.close()
+            rc = proc.wait(timeout=15)
+            self.assertEqual(rc, 0, msg=proc.stderr.read() if proc.stderr else "")
+
+            # Confirm child CLI process is dead (0 orphan processes)
+            assert child_pid is not None
+            kill_deadline = time.monotonic() + 5.0
+            alive = True
+            while time.monotonic() < kill_deadline:
+                if os.name == "nt":
+                    chk = subprocess.run(
+                        ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    alive = str(child_pid) in chk.stdout
+                else:
+                    try:
+                        os.kill(child_pid, 0)
+                        alive = True
+                    except OSError:
+                        alive = False
+                if not alive:
+                    break
+                time.sleep(0.05)
+            self.assertFalse(alive, f"Orphan child process {child_pid} survived parent stdin EOF")
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            blocker_mgr.shutdown_all_jobs()
+            blocker.server_close()
 
 
 if __name__ == "__main__":

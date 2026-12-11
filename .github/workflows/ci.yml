@@ -31,3 +31,134 @@ jobs:
         run: python -m pip install -e '.[gre,face]'
       - name: Run offline unit tests and hygiene/licensing gates
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  frontend-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio-web/package-lock.json
+      - name: Install, typecheck, test, and build studio-web
+        working-directory: studio-web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
+      - name: Verify frontend_dist exists, matches studio-web/dist, and passes zero-CDN offline gate
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+          dist = Path("frontend_dist")
+          fresh = Path("studio-web/dist")
+          assert fresh.is_dir(), "studio-web/dist missing after npm run build"
+
+          index_file = dist / "index.html"
+          assert index_file.is_file(), "frontend_dist/index.html missing"
+          assert (dist / "fonts" / "orbitron-600.woff2").is_file(), "frontend_dist/fonts/orbitron-600.woff2 missing"
+          assert (dist / "fonts" / "OFL.txt").is_file(), "frontend_dist/fonts/OFL.txt missing"
+          index_html = index_file.read_text(encoding="utf-8")
+          js_refs = re.findall(r'src="(\./assets/[^"]+\.js)"', index_html)
+          css_refs = re.findall(r'href="(\./assets/[^"]+\.css)"', index_html)
+          assert js_refs, "frontend_dist/index.html missing ./assets/*.js script reference"
+          assert css_refs, "frontend_dist/index.html missing ./assets/*.css stylesheet reference"
+          for ref in js_refs + css_refs:
+              target = dist / ref.removeprefix("./")
+              assert target.is_file(), f"Referenced bundle asset missing on disk: {target}"
+
+          # Parity check: committed frontend_dist/ must match freshly built studio-web/dist/
+          def _rel_files(root: Path) -> list[str]:
+              return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+          dist_files = _rel_files(dist)
+          fresh_files = _rel_files(fresh)
+          assert len(dist_files) == len(fresh_files), (
+              f"File count mismatch: frontend_dist={len(dist_files)} ({dist_files}) vs "
+              f"studio-web/dist={len(fresh_files)} ({fresh_files})"
+          )
+          dist_non_assets = [f for f in dist_files if not f.startswith("assets/")]
+          fresh_non_assets = [f for f in fresh_files if not f.startswith("assets/")]
+          assert dist_non_assets == fresh_non_assets, (
+              f"Non-asset file mismatch: {dist_non_assets} vs {fresh_non_assets}"
+          )
+          for bin_rel in ("fonts/orbitron-600.woff2", "fonts/OFL.txt"):
+              assert (dist / bin_rel).read_bytes() == (fresh / bin_rel).read_bytes(), (
+                  f"Binary mismatch for {bin_rel} between frontend_dist and studio-web/dist"
+              )
+
+          def _norm_lf(p: Path) -> str:
+              return p.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+          def _norm_html(p: Path) -> str:
+              return re.sub(r'(\./assets/[^"\s]+?)-[A-Za-z0-9_-]+\.(js|css)', r'\1.\2', _norm_lf(p))
+
+          assert _norm_html(index_file) == _norm_html(fresh / "index.html"), (
+              "frontend_dist/index.html is stale compared to studio-web/dist/index.html"
+          )
+
+          dist_exts = sorted(p.suffix.lower() for p in (dist / "assets").iterdir() if p.is_file())
+          fresh_exts = sorted(p.suffix.lower() for p in (fresh / "assets").iterdir() if p.is_file())
+          assert dist_exts == fresh_exts, f"Asset extension mismatch: {dist_exts} vs {fresh_exts}"
+
+          for ext in (".js", ".css"):
+              d_assets = sorted((dist / "assets").glob(f"*{ext}"))
+              f_assets = sorted((fresh / "assets").glob(f"*{ext}"))
+              assert len(d_assets) == len(f_assets) and len(d_assets) > 0, (
+                  f"Asset count mismatch for *{ext}: {[p.name for p in d_assets]} vs {[p.name for p in f_assets]}"
+              )
+              for da, fa in zip(d_assets, f_assets):
+                  assert _norm_lf(da) == _norm_lf(fa), (
+                      f"Stale {ext} bundle: frontend_dist/assets/{da.name} != studio-web/dist/assets/{fa.name}; "
+                      "run `cd studio-web && npm run build:frontend-dist`"
+                  )
+
+          allowed_prefixes = (
+              "http://127.0.0.1",
+              "http://localhost",
+              "http://www.w3.org/2000/svg",
+              "http://www.w3.org/1999/xlink",
+              "http://www.w3.org/1998/math/mathml",
+              "http://www.w3.org/xml/1998/namespace",
+              "https://react.dev/errors/",
+              "https://www.blender.org/download/",
+          )
+          url_re = re.compile(r"https?://[^\s\"'`<>\\)]+", re.I)
+          proto_rel_re = re.compile(r"(?:src|href)\s*=\s*['\"]//", re.I)
+          for p in [index_file, *sorted((dist / "assets").glob("*"))]:
+              if p.is_file() and p.suffix in {".html", ".js", ".css"}:
+                  txt = p.read_text(encoding="utf-8")
+                  assert not proto_rel_re.search(txt), f"Protocol-relative URL in {p}"
+                  bad = [
+                      m.group(0)
+                      for m in url_re.finditer(txt)
+                      if not m.group(0).lower().startswith(allowed_prefixes)
+                  ]
+                  assert not bad, f"Disallowed remote URLs in {p}: {bad}"
+          print("frontend_dist parity & offline gate PASS")
+          EOF
+
+  rust-check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Create empty resource stubs for Tauri build script
+        run: New-Item -ItemType Directory -Force desktop/src-tauri/resources/runtime/python, desktop/src-tauri/resources/backend | Out-Null
+      - name: Cargo check desktop Tauri Rust shell
+        working-directory: desktop/src-tauri
+        run: cargo check
+      - name: Cargo test desktop Tauri Rust shell
+        working-directory: desktop/src-tauri
+        run: cargo test

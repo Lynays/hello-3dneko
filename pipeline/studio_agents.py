@@ -48,15 +48,18 @@ def _dedupe_models(items: list[str], limit: int = 16) -> list[str]:
 
 def _probe_local_models() -> dict[str, list[str]]:
     """Safely discover locally configured CLI models without reading any secrets/tokens."""
-    home = Path.home()
+    try:
+        home: Path | None = Path.home()
+    except RuntimeError:
+        home = None
     probed: dict[str, list[str]] = {"codex_cli": [], "claude_cli": [], "gemini_cli": []}
 
     # 1. Codex CLI (~/.codex/config.toml & optional model_catalog_json)
-    codex_cfg = home / ".codex" / "config.toml"
+    codex_cfg = (home / ".codex" / "config.toml") if home is not None else None
     codex_found: list[str] = []
     if os.environ.get("OPENAI_MODEL"):
         codex_found.append(os.environ["OPENAI_MODEL"])
-    if codex_cfg.is_file():
+    if codex_cfg is not None and codex_cfg.is_file():
         try:
             txt = codex_cfg.read_text(encoding="utf-8", errors="ignore")
             m_default = re.search(r'(?m)^\s*model\s*=\s*["\']([^"\']+)["\']', txt)
@@ -84,8 +87,8 @@ def _probe_local_models() -> dict[str, list[str]]:
     for env_k in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"):
         if os.environ.get(env_k):
             claude_found.append(os.environ[env_k])
-    claude_cfg = home / ".claude" / "settings.json"
-    if claude_cfg.is_file():
+    claude_cfg = (home / ".claude" / "settings.json") if home is not None else None
+    if claude_cfg is not None and claude_cfg.is_file():
         try:
             data = json.loads(claude_cfg.read_text(encoding="utf-8", errors="ignore"))
             if isinstance(data, dict):
@@ -104,8 +107,8 @@ def _probe_local_models() -> dict[str, list[str]]:
     gemini_found: list[str] = []
     if os.environ.get("GEMINI_MODEL"):
         gemini_found.append(os.environ["GEMINI_MODEL"])
-    gemini_cfg = home / ".gemini" / "settings.json"
-    if gemini_cfg.is_file():
+    gemini_cfg = (home / ".gemini" / "settings.json") if home is not None else None
+    if gemini_cfg is not None and gemini_cfg.is_file():
         try:
             data = json.loads(gemini_cfg.read_text(encoding="utf-8", errors="ignore"))
             if isinstance(data, dict):

@@ -73,23 +73,34 @@ python run_pipeline.py studio --open
 Before opening a PR, make sure your changes respect both automated gates:
 
 ### A. Strict Apache-2.0 / MIT <-> GPL-3.0 Process Boundary（双许可跨进程边界）
-- **Orchestrator & Pure Math Core (`run_pipeline.py`, `pipeline/`, `gre/` pure math modules, `tests/`)** are licensed under **Apache-2.0**.
-  - **NEVER import `bpy`, `bmesh`, `mathutils`, `pymeshlab`, or `curiomesh`** in these modules.
+- **Orchestrator, Frontend, Desktop Shell & Pure Math Core (`run_pipeline.py`, `pipeline/`, `studio-web/`, `frontend_dist/`, `frontend/`, `desktop/`, `scripts/build_desktop/`, `gre/` pure math modules, `tests/`)** are licensed under **Apache-2.0**.
+  - **NEVER import `bpy`, `bmesh`, `mathutils`, `pymeshlab`, or `curiomesh`** in these modules, and **NEVER bundle Blender binaries** inside `desktop/` installers.
 - **Blender & PyMeshLab Workers (`blender_scripts/`, `gpl_workers/`, `gre/blender_io.py`, `gre/pipeline_worker.py`, `gre/*_cli.py`)** are licensed under **GPL-3.0-or-later** and are invoked strictly across a subprocess boundary using standard JSON/OBJ/GLB/PNG exchange files.
 
 ### B. Open-Source Hygiene Gate（开源洁净门禁）
 - **Zero hardcoded OS drive paths** (no Windows drive-letter paths like `drive:\...` even inside docs or comments).
 - **Zero private assets, secrets, tokens, or personal binaries** (`.blend`, `.glb`, `.dll`, `.env`, API keys must never be committed).
-- **Zero third-party web CDN dependencies** inside `frontend/` so `run_pipeline.py studio` always runs cleanly offline.
+- **Zero third-party web CDN dependencies** inside `studio-web/`, `frontend_dist/`, and `frontend/` so both `run_pipeline.py studio` and the desktop app always run cleanly offline.
 
 ---
 
 ## 4. Verification Before Opening a PR / 提交 PR 前必跑验证
 
-Run the core smoke, hygiene, Studio, and compile checks:
+Run the core smoke, hygiene, Studio, desktop packaging, and compile checks:
 
 ```bash
-python -m unittest tests.test_studio tests.test_cloth_rig_clearance tests.test_pipeline_smoke.PipelineSmokeTests.test_repo_hygiene_no_private_paths_secrets_or_gpl_boundary_leak tests.test_pipeline_smoke.PipelineSmokeTests.test_blender_scripts_compile_cleanly -v
+python -m unittest tests.test_studio tests.test_cloth_rig_clearance tests.test_desktop_packaging tests.test_pipeline_smoke.PipelineSmokeTests.test_repo_hygiene_no_private_paths_secrets_or_gpl_boundary_leak tests.test_pipeline_smoke.PipelineSmokeTests.test_blender_scripts_compile_cleanly -v
+```
+
+If you modified `studio-web/`, `frontend_dist/`, `desktop/`, or `scripts/build_desktop/`:
+
+```bash
+cd studio-web && npm run typecheck && npm run test && npm run build
+cd ..
+# On a fresh clone, assemble runtime first (or create empty desktop/src-tauri/resources/{runtime/python,backend} stubs) so tauri-build succeeds:
+python scripts/build_desktop/prepare_python_runtime.py
+python scripts/build_desktop/verify_desktop_bundle.py
+cd desktop/src-tauri && cargo check && cargo test
 ```
 
 If you modified `gre/` or Blender-side algorithms, also run the GRE suite using Blender's bundled Python:

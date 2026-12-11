@@ -67,6 +67,7 @@ def _terminate_process_tree(proc: subprocess.Popen[Any]) -> None:
             try:
                 subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     timeout=5,
                     check=False,
@@ -298,7 +299,14 @@ class StudioJobs:
             str(out_dir),
         ]
         self.add_log("BLENDER", f"正在探针校验无头 Blender ({_sanitize_exe_label(blender_path)})...")
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
         probe_json = out_dir / "probe.json"
         if proc.returncode != 0 or not probe_json.is_file():
             err_tail = (proc.stderr or proc.stdout or "Blender probe failed")[-400:]
@@ -391,6 +399,7 @@ class StudioJobs:
 
             proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -781,6 +790,7 @@ class StudioJobs:
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(REPO_ROOT),
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -916,3 +926,42 @@ class StudioJobs:
         self.add_log("CANCEL", f"已中止运行中的任务：{job_id}")
         self.broadcast("state", self.snapshot_state())
         return True
+
+    def shutdown_all_jobs(self) -> int:
+        """Idempotently terminate all active child processes and close SSE streams."""
+        with self._lock:
+            active = list(self._active_procs.items())
+            for job_id, _proc in active:
+                job = self.jobs.get(job_id)
+                if job is not None and job.get("status") in {"queued", "running"}:
+                    job["status"] = "cancelled"
+                    job["finished_at"] = now_iso()
+                    progress = job.get("progress")
+                    if isinstance(progress, dict):
+                        progress["phase"] = "cancelled"
+                    else:
+                        job["progress"] = {"phase": "cancelled"}
+            sse_clients = list(getattr(self, "_sse_clients", []))
+        for q in sse_clients:
+            try:
+                q.put_nowait(None)
+            except Exception:
+                pass
+        terminated = 0
+        for job_id, proc in active:
+            try:
+                poll_fn = getattr(proc, "poll", None)
+                was_running = not callable(poll_fn) or poll_fn() is None
+                _terminate_process_tree(proc)
+                wait_fn = getattr(proc, "wait", None)
+                if callable(wait_fn):
+                    try:
+                        wait_fn(timeout=3)
+                    except Exception:
+                        pass
+                if was_running:
+                    terminated += 1
+            finally:
+                with self._lock:
+                    self._active_procs.pop(job_id, None)
+        return terminated

@@ -716,6 +716,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--workspace", default="", help="Optional local workspace directory for Studio state & renders")
     p_st.add_argument("--blender", default=DEFAULT_BLENDER_EXE, help="Optional Blender executable path")
     p_st.add_argument("--open", action="store_true", help="Open Studio in default browser on startup")
+    p_st.add_argument(
+        "--fallback-ephemeral-port",
+        action="store_true",
+        help="Automatically fall back to an ephemeral free port when --port is already bound",
+    )
+    p_st.add_argument(
+        "--parent-watchdog-stdin",
+        action="store_true",
+        help="Watch stdin for EOF and shut down Studio plus any active child processes cleanly",
+    )
     p_st.set_defaults(
         func=lambda a: run_studio_server(
             host=a.host,
@@ -723,6 +733,8 @@ def build_parser() -> argparse.ArgumentParser:
             workspace_dir=Path(a.workspace) if a.workspace else None,
             blender_exe=a.blender,
             open_browser=a.open,
+            fallback_ephemeral_port=a.fallback_ephemeral_port,
+            parent_watchdog_stdin=a.parent_watchdog_stdin,
         )
     )
 
