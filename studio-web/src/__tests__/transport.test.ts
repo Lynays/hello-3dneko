@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useServerStore } from '../stores/serverStore';
+import { useUiStore } from '../stores/uiStore';
 import { configureTransport, resetTransport } from '../transport/apiBase';
 import { StudioAPI } from '../transport/studioApi';
 import { resolveApiUrl, resolveMediaUrl, resolveSseUrl } from '../transport/urlResolver';
+import type { StudioServerState } from '../types/studio';
+import { makeMockServerState } from './fixtures';
 
 describe('transport layer (browser vs desktop auth & urlResolver)', () => {
   beforeEach(() => {
@@ -65,5 +69,20 @@ describe('transport layer (browser vs desktop auth & urlResolver)', () => {
     expect(url).toBe('http://127.0.0.1:8765/api/blender/set-path');
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>)['X-Studio-Token']).toBe('secret-desktop-key');
+  });
+
+  it('ignores malformed/partial payloads in setServerState without throwing or resetting English UI language', () => {
+    const enState = makeMockServerState({ lang: 'en', active_stage: 's1' });
+    useServerStore.getState().setServerState(enState);
+    expect(useUiStore.getState().lang).toBe('en');
+
+    // Simulate a partial record (e.g. StudioAgent or StudioStage lacking stages/lang)
+    expect(() => {
+      useServerStore.getState().setServerState(enState.agents[0] as unknown as StudioServerState);
+      useServerStore.getState().setServerState(enState.stages.s1 as unknown as StudioServerState);
+    }).not.toThrow();
+
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useServerStore.getState().serverState).toEqual(enState);
   });
 });

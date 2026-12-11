@@ -84,11 +84,14 @@ export const useServerStore = create<ServerStoreState>((set) => ({
   lastRenderedStage: null,
 
   setServerState: (next) => {
-    if (!next) return;
-    const ui = useUiStore.getState();
-    const nextLang: Lang = next.lang === 'en' ? 'en' : 'zh';
-    if (ui.lang !== nextLang) {
-      ui.setLang(nextLang);
+    if (!next || typeof next !== 'object' || !next.stages || typeof next.stages !== 'object' || Array.isArray(next.stages)) {
+      return;
+    }
+    if (next.lang === 'en' || next.lang === 'zh') {
+      const ui = useUiStore.getState();
+      if (ui.lang !== next.lang) {
+        ui.setLang(next.lang);
+      }
     }
     set((prev) => {
       if (prev.lastRenderedStage && !Object.prototype.hasOwnProperty.call(next.stages, prev.lastRenderedStage)) {

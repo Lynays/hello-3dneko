@@ -91,16 +91,43 @@ describe('RightRail 4 tabs, Glossary insert priority, and global hotkeys', () =>
       prompt: '',
       payload: {},
     });
-    const gateSpy = vi.spyOn(StudioAPI, 'updateGate').mockResolvedValue(makeMockServerState());
+    const baseState = makeMockServerState({
+      lang: 'en',
+      stages: {
+        ...makeMockServerState().stages,
+        s1: {
+          ...makeMockServerState().stages.s1,
+          gate_checks: [{ text: 'Check silhouette & manifold', ok: false }],
+        },
+      },
+      circuit_breaker: { tripped: true, consecutive_failures: 3, max_consecutive_failures: 3 },
+    });
+    let currentState = baseState;
+    const gateSpy = vi.spyOn(StudioAPI, 'updateGate').mockImplementation(async (payload) => {
+      const nextStage = {
+        ...currentState.stages.s1,
+        ...(payload.decision === 'approve' ? { status: 'passed' as const, status_text: '已签收' } : {}),
+        gate_checks:
+          typeof payload.check_index === 'number'
+            ? currentState.stages.s1.gate_checks.map((g, i) =>
+                i === payload.check_index ? { ...g, ok: Boolean(payload.check_val) } : g,
+              )
+            : payload.decision === 'approve'
+              ? currentState.stages.s1.gate_checks.map((g) => ({ ...g, ok: true }))
+              : currentState.stages.s1.gate_checks,
+      };
+      currentState = makeMockServerState({
+        ...currentState,
+        stages: { ...currentState.stages, s1: nextStage },
+      });
+      return nextStage;
+    });
     const holdSpy = vi.spyOn(StudioAPI, 'setMcpHold').mockResolvedValue({ mcp_dispatch_hold: true });
     const resetCbSpy = vi.spyOn(StudioAPI, 'resetCircuitBreaker').mockResolvedValue({});
-    vi.spyOn(StudioAPI, 'getState').mockResolvedValue(makeMockServerState());
+    const getStateSpy = vi.spyOn(StudioAPI, 'getState').mockImplementation(async () => currentState);
 
-    useServerStore.getState().setServerState(
-      makeMockServerState({
-        circuit_breaker: { tripped: true, consecutive_failures: 3, max_consecutive_failures: 3 },
-      }),
-    );
+    useServerStore.getState().setServerState(baseState);
+    useUiStore.getState().clearToast();
 
     let container!: HTMLElement;
     await act(async () => {
@@ -136,10 +163,26 @@ describe('RightRail 4 tabs, Glossary insert priority, and global hotkeys', () =>
     expect(resetCbSpy).toHaveBeenCalled();
 
     fireEvent.click(container.querySelector('#t-tab-gate')!);
+    useUiStore.getState().clearToast();
+    const callsBeforeGate = getStateSpy.mock.calls.length;
+
+    const gateCheckbox = container.querySelector('#gate-list input[type="checkbox"]') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.click(gateCheckbox);
+    });
+    expect(gateSpy).toHaveBeenCalledWith({ stage_id: 's1', check_index: 0, check_val: true });
+    expect(getStateSpy.mock.calls.length).toBe(callsBeforeGate + 1);
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useUiStore.getState().toastMessage).toBeNull();
+
     await act(async () => {
       fireEvent.click(container.querySelector('#btn-gate-approve')!);
     });
     expect(gateSpy).toHaveBeenCalledWith({ stage_id: 's1', decision: 'approve' });
+    expect(getStateSpy.mock.calls.length).toBe(callsBeforeGate + 2);
+    expect(useServerStore.getState().serverState?.stages.s1.status).toBe('passed');
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useUiStore.getState().toastMessage).toBeNull();
   });
 
   it('strictly obeys Glossary insert priority: PinComposer > taBrief > lastFocused > dispatchNote', async () => {

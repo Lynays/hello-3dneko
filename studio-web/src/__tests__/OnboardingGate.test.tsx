@@ -104,4 +104,36 @@ describe('OnboardingGate component', () => {
     fireEvent.click(downloadBtn);
     expect(openUrlSpy).toHaveBeenCalledWith('https://www.blender.org/download/');
   });
+
+  it('fetches full state after selecting an agent on onboarding and preserves English UI without error toast', async () => {
+    const enState = makeMockServerState({
+      lang: 'en',
+      onboarding_completed: false,
+      active_agent: 'mcp_bridge',
+    });
+    const nextEnState = makeMockServerState({
+      lang: 'en',
+      onboarding_completed: false,
+      active_agent: 'codex_cli',
+    });
+    useServerStore.getState().setServerState(enState);
+    useUiStore.getState().clearToast();
+    expect(useUiStore.getState().lang).toBe('en');
+
+    const codexAgent = enState.agents.find((a) => a.id === 'codex_cli')!;
+    const selectAgentSpy = vi.spyOn(StudioAPI, 'selectAgent').mockResolvedValue(codexAgent);
+    const getStateSpy = vi.spyOn(StudioAPI, 'getState').mockResolvedValue(nextEnState);
+
+    const { container } = render(<OnboardingGate />);
+    const selectEl = container.querySelector('#ob-agent-select') as HTMLSelectElement;
+    await act(async () => {
+      fireEvent.change(selectEl, { target: { value: 'codex_cli' } });
+    });
+
+    expect(selectAgentSpy).toHaveBeenCalledWith('codex_cli');
+    expect(getStateSpy).toHaveBeenCalledTimes(1);
+    expect(useServerStore.getState().serverState?.active_agent).toBe('codex_cli');
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useUiStore.getState().toastMessage).toBeNull();
+  });
 });

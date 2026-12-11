@@ -109,4 +109,37 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
+
+  it('fetches full state after selecting an agent via click or Enter and preserves English UI without error toast', async () => {
+    const enState = makeMockServerState({ lang: 'en', active_agent: 'mcp_bridge' });
+    const nextEnState = makeMockServerState({ lang: 'en', active_agent: 'codex_cli' });
+    useServerStore.getState().setServerState(enState);
+    useUiStore.getState().clearToast();
+    expect(useUiStore.getState().lang).toBe('en');
+
+    const codexAgent = enState.agents.find((a) => a.id === 'codex_cli')!;
+    const selectAgentSpy = vi.spyOn(StudioAPI, 'selectAgent').mockResolvedValue(codexAgent);
+    const getStateSpy = vi.spyOn(StudioAPI, 'getState').mockResolvedValue(nextEnState);
+
+    const { container } = render(<Topbar />);
+    fireEvent.click(container.querySelector('#btn-agent-dock')!);
+
+    const codexCard = container.querySelector('[data-ag="codex_cli"]')!;
+    await act(async () => {
+      fireEvent.click(codexCard);
+    });
+    expect(selectAgentSpy).toHaveBeenCalledWith('codex_cli');
+    expect(getStateSpy).toHaveBeenCalledTimes(1);
+    expect(useServerStore.getState().serverState?.active_agent).toBe('codex_cli');
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useUiStore.getState().toastMessage).toBeNull();
+
+    await act(async () => {
+      fireEvent.keyDown(codexCard, { key: 'Enter' });
+    });
+    expect(selectAgentSpy).toHaveBeenCalledTimes(2);
+    expect(getStateSpy).toHaveBeenCalledTimes(2);
+    expect(useUiStore.getState().lang).toBe('en');
+    expect(useUiStore.getState().toastMessage).toBeNull();
+  });
 });
