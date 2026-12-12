@@ -498,6 +498,9 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     const gain = ctx.createGain();
     source.buffer = sound.buffer;
     source.loop = true;
+    // Let the shared train coast down without pitching up on each new detent.
+    source.playbackRate.value = .94;
+    source.playbackRate.setTargetAtTime(.51, ctx.currentTime, .76);
     gain.gain.value = 0;
     source.connect(gain);
     gain.connect(ctx.destination);
@@ -527,7 +530,6 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       // Keep the flywheel turning across detents and direction reversals.
       if (now - lastMotion > .21 || document.hidden) return stopDrive();
       gain.gain.setTargetAtTime(.76 * speed, now, strokes.size ? .028 : .058);
-      source.playbackRate.setTargetAtTime(.65 + speed * .39, ctx.currentTime, .06);
       requestAnimationFrame(update);
     };
     update();
@@ -548,25 +550,25 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     await liftReady;
     const sound = recordings.get('sink');
     if (!sound || _soundMode === 'off' || ctx !== _audioCtx || ctx.currentTime > launch) return;
-    const rate = { left: .55, right: .62, enter: .51 }[step];
+    const rate = { left: .55, right: .51, enter: .46 }[step];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 690;
+    filter.frequency.value = 530;
     filter.Q.value = -3;
     filter.connect(ctx.destination);
-    const play = (offset: number, level: number) => {
+    const play = (offset: number, level: number, speed: number) => {
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
       source.buffer = sound.buffer;
-      source.playbackRate.value = rate;
+      source.playbackRate.value = speed;
       gain.gain.value = level;
       source.connect(gain);
       gain.connect(filter);
       trackContact(source);
-      source.start(Math.max(ctx.currentTime, launch + offset - sound.peakTime / rate));
+      source.start(Math.max(ctx.currentTime, launch + offset - sound.peakTime / speed));
     };
-    play(0, 1);
-    if (step === 'enter') play(.16, .35);
+    play(0, 1, rate);
+    if (step === 'enter') play(.2, .26, rate * .82);
   }
 
   function playSplashSound(modeOverride?: SplashSoundMode): void {

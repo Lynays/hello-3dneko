@@ -11,7 +11,7 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
   const mkNode = () => ({
     type: 'sine',
     context: { currentTime: 0 },
-    playbackRate: { setTargetAtTime: vi.fn() },
+    playbackRate: { value: 1, setTargetAtTime: vi.fn() },
     frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), value: 0 },
     Q: { value: 0 },
     gain: {
@@ -157,6 +157,8 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
     const [drive, door] = ctx.createBufferSource.mock.results.map(r => r.value);
     expect(drive.loop).toBe(true);
+    expect(drive.playbackRate.setTargetAtTime).toHaveBeenCalledOnce();
+    expect(drive.playbackRate.setTargetAtTime.mock.calls[0][0]).toBeLessThan(drive.playbackRate.value);
     expect(door.start.mock.calls[0][0]).toBeCloseTo(.383);
     engine.setSoundMode('off');
     expect(drive.stop).toHaveBeenCalledOnce();
@@ -177,6 +179,9 @@ describe('splashAudioEngine', () => {
     expect(sources).toHaveLength(4);
     expect(ctx.createOscillator).not.toHaveBeenCalled();
     expect(sources.every(s => s.buffer === sources[0].buffer && s.playbackRate.value < .65)).toBe(true);
+    for (let i = 1; i < sources.length; i++) {
+      expect(sources[i].playbackRate.value).toBeLessThan(sources[i - 1].playbackRate.value);
+    }
     expect(sources[0].start.mock.calls[0][0]).toBeCloseTo(.207);
     expect(ctx.createGain.mock.results.at(-1)?.value.gain.value).toBeLessThan(.5);
     engine.setSoundMode('off');

@@ -463,11 +463,16 @@
   transition-delay: .51s;
 }
 [data-focus="enter"] .gate-topbar { opacity: .58; }
-[data-opening="true"] .ob-camera { transform: none; transition: transform 1.044s .174s var(--ob-dolly); }
+[data-opening="true"] .ob-camera {
+  transform: none;
+  transition: transform 1.044s .174s var(--ob-dolly);
+  animation: ob-impact .42s var(--ob-impact) ease-in-out;
+}
 [data-opening="true"] :is(.ob-panel,.ob-corner-shade) { transition-duration: 1.218s; }
 [data-opening="true"] .ob-wing {
   --direction: -1;
-  animation: ob-open var(--ob-pull) var(--ob-pre-open) both;
+  animation: ob-open calc(var(--ob-impact) - var(--ob-pre-open)) var(--ob-pre-open) both,
+    ob-recoil calc(var(--ob-pre-open) + var(--ob-pull) - var(--ob-impact)) var(--ob-impact) forwards;
 }
 [data-opening="true"] .ob-east { --direction: 1; }
 [data-opening="true"] .ob-wing::before {
@@ -507,9 +512,24 @@
 }
 @keyframes ob-open {
   0% { transform: translateX(0); animation-timing-function: cubic-bezier(.48,0,.68,.5); }
-  17.31% {
+  22.105% {
     transform: translateX(calc(var(--direction) * 10px));
-    animation-timing-function: cubic-bezier(.49,.05,.29,1);
+    animation-timing-function: cubic-bezier(.565,.045,.453,.781);
+  }
+  100% { transform: translateX(calc(var(--direction) * 100%)); }
+}
+@keyframes ob-recoil {
+  0% {
+    transform: translateX(calc(var(--direction) * 100%));
+    animation-timing-function: cubic-bezier(.18,.61,.42,1);
+  }
+  21% {
+    transform: translateX(calc(var(--direction) * (100% - clamp(9px, 1vw, 17px))));
+    animation-timing-function: cubic-bezier(.5,0,.46,.9);
+  }
+  66% {
+    transform: translateX(calc(var(--direction) * 100%));
+    animation-timing-function: ease-out;
   }
   100% { transform: translateX(calc(var(--direction) * 106%)); }
 }
@@ -517,7 +537,16 @@
   position: relative;
   z-index: 0;
   isolation: isolate;
-  animation: ob-studio-in var(--ob-pull) var(--ob-dolly) var(--ob-pre-open) both;
+  animation: ob-studio-in var(--ob-pull) var(--ob-dolly) var(--ob-pre-open) both,
+    ob-impact .42s var(--ob-impact) ease-in-out;
+}
+/* One damped impulse shared by the two planes, independent of their transforms. */
+@keyframes ob-impact {
+  0%,100% { translate: 0 0; }
+  9% { translate: .7px 2.4px; }
+  26% { translate: -.45px -1.35px; }
+  48% { translate: .2px .65px; }
+  73% { translate: -.1px -.24px; }
 }
 @keyframes ob-studio-in {
   0%,1.92% { filter: blur(10px) brightness(.36); transform: scale(.966); }

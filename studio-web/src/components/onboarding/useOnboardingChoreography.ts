@@ -6,10 +6,13 @@ export const GLYPH_FADE_MS = 680;
 const PRE_OPEN_MS = Math.round(3360 * .87);
 const PULL_MS = 3640;
 export const UNLOCK_MS = Math.round(PRE_OPEN_MS * .8542);
+// The rail recording has 3.276 s between the latch and the buffered stop.
+const IMPACT_MS = UNLOCK_MS + 3276;
 export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
 export const doorTiming = {
   '--ob-pre-open': `${PRE_OPEN_MS}ms`,
   '--ob-unlock': `${UNLOCK_MS}ms`,
+  '--ob-impact': `${IMPACT_MS}ms`,
   '--ob-pull': `${PULL_MS}ms`,
 } as CSSProperties;
 

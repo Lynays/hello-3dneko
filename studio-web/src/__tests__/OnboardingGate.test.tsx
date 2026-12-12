@@ -98,7 +98,7 @@ describe('OnboardingGate component', () => {
     await act(async () => { fireEvent.click(enter()!); });
     expect(complete).toHaveBeenCalledOnce();
     expect(gate).toHaveAttribute('data-opening', 'true');
-    expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-pull': '3640ms' });
+    expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-impact': '5773ms', '--ob-pull': '3640ms' });
     tick(1996);
     expect(unlock).not.toHaveBeenCalled();
     tick(1);
