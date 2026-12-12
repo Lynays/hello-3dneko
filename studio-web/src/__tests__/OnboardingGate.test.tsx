@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { splashAudioEngine } from '../audio/splashAudioEngine';
 import { OnboardingGate } from '../components/onboarding/OnboardingGate';
 import { desktopBridge } from '../platform/desktopBridge';
 import { useServerStore } from '../stores/serverStore';
@@ -30,7 +31,33 @@ describe('OnboardingGate component', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('cues the cap at contact using the native transform start and skips a cancelled stroke', () => {
+    class Stroke {
+      transitionProperty = 'transform';
+      effect = { getComputedTiming: () => ({ duration: 1180, delay: 0 }) };
+      currentTime = 860;
+      playState = 'running';
+    }
+    vi.stubGlobal('CSSTransition', Stroke);
+    const sound = vi.spyOn(splashAudioEngine, 'playKeySound').mockImplementation(() => {});
+    const { container } = render(<OnboardingGate />);
+    const label = container.querySelector('#ob-chk1-badge > span')!;
+    const stroke = new Stroke();
+    Object.defineProperty(label, 'getAnimations', { value: () => [stroke] });
+    const start = () => fireEvent(label, Object.assign(
+      new Event('transitionstart', { bubbles: true }), { propertyName: 'transform' },
+    ));
+    start();
+    tick(20);
+    expect(sound).toHaveBeenCalledWith('sink', 84);
+    start();
+    stroke.playState = 'idle';
+    tick(20);
+    expect(sound).toHaveBeenCalledOnce();
   });
 
   it('accepts an early probe, plays both guides, then waits for the doors after server confirmation', async () => {

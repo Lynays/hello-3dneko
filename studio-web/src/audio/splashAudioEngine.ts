@@ -409,44 +409,59 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
-  // Short, damped contact sounds. The seat is muted and low, the latch
-  // has a lighter second contact. Both are dry to keep the splash bell distinct.
   const keySounds = new Map<'sink' | 'lock', AudioBuffer>();
-  function playKeySound(action: 'sink' | 'lock'): void {
-    if (_soundMode === 'off') return;
-    const ctx = _audioCtx;
-    if (!ctx || ctx.state !== 'running') return;
-    let buffer = keySounds.get(action);
-    if (!buffer) {
-      const rate = ctx.sampleRate;
-      buffer = ctx.createBuffer(1, Math.ceil(rate * .13), rate);
-      const samples = buffer.getChannelData(0);
-      const contact = (delay: number, pitch: number, level: number) => {
-        const start = Math.round(delay * rate);
-        let noise = 0;
+  const latchLead = .024;
+
+  function makeKeySound(ctx: AudioContext, action: 'sink' | 'lock'): AudioBuffer {
+    const rate = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, Math.ceil(rate * .13), rate);
+    const samples = buffer.getChannelData(0);
+    // Each strike excites a handful of short, inharmonic metal resonances.
+    // Frequency in Hz, relative strength and decay in milliseconds.
+    type Mode = [number, number, number];
+    const housing: Mode[] = [
+      [286, .76, 13], [473, .52, 10], [817, .48, 8], [1463, .32, 5], [2561, .18, 3],
+    ];
+    const pawl: Mode[] = [
+      [641, .46, 9], [1217, .55, 11], [1931, .62, 7], [3127, .36, 5], [4381, .16, 3],
+    ];
+    const strike = (offset: number, level: number, modes: Mode[]) => {
+      const start = Math.round(offset * rate);
+      for (const [hz, weight, decay] of modes) {
         for (let i = start; i < samples.length; i++) {
           const t = (i - start) / rate;
-          const phase = 2 * Math.PI * pitch * t;
-          noise += (Math.random() * 2 - 1 - noise) * (1 - Math.exp(-12500 / rate));
-          const body = Math.sin(phase) * Math.exp(-85 * t);
-          const rim = Math.sin(phase * 3.47) * Math.exp(-145 * t);
-          const attack = 1 - Math.exp(-1200 * t);
-          samples[i] += level * attack * (body + .32 * rim + 1.3 * noise * Math.exp(-210 * t));
+          const envelope = (1 - Math.exp(-3700 * t)) * Math.exp(-1000 * t / decay);
+          samples[i] += level * weight * envelope * Math.sin(2 * Math.PI * hz * t);
         }
-      };
-      if (action === 'sink') {
-        contact(0, 184, .034);
-      } else {
-        contact(0, 318, .026);
-        contact(.017, 512, .012);
       }
-      keySounds.set(action, buffer);
+    };
+    if (action === 'sink') {
+      strike(0, 1, housing);
+      strike(.009, .23, pawl);
+    } else {
+      // The pawl brushes the catch before it snaps home.
+      strike(0, .32, pawl);
+      strike(latchLead, 1, pawl);
+      strike(latchLead + .001, .48, housing);
     }
+    let peak = 0;
+    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+    const gain = (action === 'sink' ? .082 : .078) / peak;
+    for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+    return buffer;
+  }
+
+  function playKeySound(action: 'sink' | 'lock', msToImpact = 0): void {
+    const ctx = _audioCtx;
+    if (_soundMode === 'off' || !ctx || ctx.state !== 'running') return;
+    const latency = Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
+    const impact = ctx.currentTime + msToImpact / 1000 - latency;
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    if (!keySounds.has(action)) keySounds.set(action, makeKeySound(ctx, action));
+    source.buffer = keySounds.get(action)!;
     source.connect(ctx.destination);
     source.onended = () => source.disconnect();
-    source.start();
+    source.start(Math.max(ctx.currentTime, impact - (action === 'lock' ? latchLead : 0)));
   }
 
   function playDropletSound(step: 'left' | 'right' | 'enter'): void {
@@ -596,6 +611,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   function configureForTest(nextConfig: Partial<MaintainerAudioConfig>): void {
     config = { ...MAINTAINER_AUDIO_CONFIG, ...nextConfig };
     _audioCtx = null;
+    keySounds.clear();
     _reverbNode = null;
     _glottalWave = null;
     _noiseBuffer = null;

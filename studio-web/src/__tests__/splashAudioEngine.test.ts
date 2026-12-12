@@ -29,6 +29,8 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
   const ctx = {
     state,
     currentTime: 0,
+    baseLatency: .005,
+    outputLatency: .012,
     sampleRate: 44100,
     destination: {},
     resume,
@@ -88,23 +90,27 @@ describe('splashAudioEngine', () => {
     expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
   });
 
-  it('synthesizes two quiet mechanical contacts and honors mute and audio unlock', () => {
+  it('aligns the main strikes with contact and honors mute and audio unlock', () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
     const engine = createSplashAudioEngine();
     engine.playKeySound('sink');
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
     engine.unlockAudio();
-    engine.playKeySound('sink');
-    engine.playKeySound('lock');
+    engine.playKeySound('sink', 95);
+    engine.playKeySound('lock', 95);
     engine.playKeySound('sink');
     const buffers = ctx.createBufferSource.mock.results.map(r => r.value.buffer);
     expect(buffers[0]).not.toBe(buffers[1]);
     expect(buffers[2]).toBe(buffers[0]);
-    for (const buffer of buffers) {
-      const peak = Math.max(...buffer.getChannelData(0).map(Math.abs));
-      expect(peak).toBeGreaterThan(.005);
+    for (const [index, buffer] of buffers.slice(0, 2).entries()) {
+      const samples = buffer.getChannelData(0).map(Math.abs);
+      const peak = Math.max(...samples);
+      expect(peak).toBeGreaterThan(.075);
       expect(peak).toBeLessThan(.09);
+      const start = ctx.createBufferSource.mock.results[index].value.start.mock.calls[0][0];
+      const heard = start + samples.indexOf(peak) / ctx.sampleRate + ctx.baseLatency + ctx.outputLatency;
+      expect(heard).toBeCloseTo(.095, 2);
     }
     engine.setSoundMode('off');
     engine.playKeySound('lock');

@@ -576,7 +576,12 @@
 .ob-picker .model-strip { padding: 11px 3px 6px; margin-block: -5px -3px; }
 .ob-picker .model-chip:hover { border-color: var(--trace); }
 .gate-screen :is(.model-chip,.ob-status) {
-  --stroke: 1.18s cubic-bezier(.38,.03,.48,1);
+  /* Contact is at 80% of each stroke. The rest is mechanical settling. */
+  --sink: linear(0, .013 8%, .065 17%, .18 27%, .51 45%, .76 60%, .89 71%,
+    .94 77%, 1 80%, .978 84%, .994 90%, 1);
+  --rise: linear(0, .008 7%, .058 16%, .185 26%, .54 44%, .79 57%, .878 66%,
+    .9 73%, .91 76%, 1 80%, .975 84%, .992 90%, 1);
+  --stroke: 1.18s var(--sink);
   --travel: 2px;
   --extension: 1;
   --light: .24s ease .59s;
@@ -595,13 +600,22 @@
 }
 .gate-screen .model-chip.is-selected { --lift-delay: .46s; }
 .gate-screen :is(.model-chip.is-selected,.ob-status[data-passed="true"]) {
-  --stroke: 1.28s cubic-bezier(.44,.03,.27,1.15) var(--lift-delay,0s);
+  --stroke: 1.28s var(--rise) var(--lift-delay,0s);
   --travel: -8px;
   --extension: 1.41667;
   --light: .24s ease calc(var(--lift-delay,0s) + .26s);
   --cap: #faf8ff;
   --shade: inset 0 1px 2px #fff,inset 0 -6px 7px #8875ac75;
   color: #261d37;
+}
+.gate-screen .ob-status[data-passed="true"] {
+  /* Brief preload, then a short lift against the catch. */
+  --rise: linear(0, -.07 8%, -.1 14%, -.1 20%, -.04 26%, .12 33%, .55 48%,
+    .735 59%, .78 67%, .79 75%, 1 80%, .94 85%, .986 91%, 1);
+  --travel: -3px;
+  --extension: 1.20833;
+  --light: .2s ease .5s;
+  --shade: inset 0 1px 2px #fff,inset 0 -3px 4px #8875ac66;
 }
 .gate-screen :is(.model-chip,.ob-status) > span {
   transform: translateY(var(--travel));

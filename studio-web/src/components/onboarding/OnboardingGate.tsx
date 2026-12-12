@@ -21,6 +21,26 @@ function underlayClassName(phase: UnderlayPhase): string {
   return '';
 }
 
+function syncKeySound(target: EventTarget) {
+  // The first moving child follows the cap, with no pseudo-element or shadow events.
+  if (!(target instanceof Element) || !target.matches(':is(.model-chip,.ob-status) > span:first-child')) return;
+  const key = target.parentElement!;
+  const stroke = target.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'transform');
+  if (!stroke?.effect) return;
+  const { duration, delay = 0 } = stroke.effect.getComputedTiming();
+  if (typeof duration !== 'number' || duration < 450) return;
+  const impact = delay + duration * .8;
+  const action = key.matches('.is-selected,[data-passed="true"]') ? 'lock' : 'sink';
+  const cue = () => {
+    if (stroke.playState !== 'running' || !key.isConnected || document.hidden ||
+        key.closest('[data-opening="true"]')) return;
+    const ms = impact - Number(stroke.currentTime);
+    if (ms > 100) requestAnimationFrame(cue);
+    else if (ms > -25) splashAudioEngine.playKeySound(action, ms);
+  };
+  requestAnimationFrame(cue);
+}
+
 function bounceOnClick(target: EventTarget) {
   const button = target instanceof Element ? target.closest('button') : null;
   if (!button || button.disabled || !button.animate || button.matches('.model-chip, .effort-tick-btn, [role="combobox"]')) return;
@@ -263,14 +283,8 @@ export function OnboardingGate() {
   return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
     style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
-    onTransitionEnd={event => {
-      // Each cap has exactly one transform. A cancelled stroke never clicks.
-      if (event.propertyName !== 'transform' || event.pseudoElement !== '::before' ||
-          event.elapsedTime < .45 || document.hidden || reduced || opening) return;
-      const key = event.target;
-      if (key instanceof Element && key.matches('.model-chip,.ob-status')) {
-        splashAudioEngine.playKeySound(key.matches('.is-selected,[data-passed="true"]') ? 'lock' : 'sink');
-      }
+    onTransitionStart={event => {
+      if (!reduced && event.nativeEvent.propertyName === 'transform') syncKeySound(event.target);
     }}
     onPointerDownCapture={splashAudioEngine.unlockAudio} onKeyDownCapture={splashAudioEngine.unlockAudio}>
     <header className="gate-topbar" inert={scene === 'blank' || opening}>
