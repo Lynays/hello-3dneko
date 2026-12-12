@@ -111,10 +111,10 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
     engine.unlockAudio();
     engine.unlockAudio();
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(3));
     expect(fetchAudio.mock.calls).toEqual([
       ['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav'],
-      ['./audio/gate-stop.wav'], ['./audio/water-drop.wav'],
+      ['./audio/water-drop.wav'],
     ]);
     engine.playKeySound('sink', 95);
     engine.playKeySound('lock', 95);
@@ -134,22 +134,19 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
   });
 
-  it('aligns the buffered stop with recoil and cancels it on mute', async () => {
+  it('cancels a pending drop if the doors open before decoding completes', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
-    const track = new Float32Array(ctx.sampleRate / 2);
-    track[1323] = -.09;
-    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => track.buffer }));
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
     const engine = createSplashAudioEngine();
-    engine.unlockAudio();
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
-    engine.playDoorStop(500);
-    const door = ctx.createBufferSource.mock.results[0].value;
-    expect(door.start.mock.calls[0][0]).toBeCloseTo(.453);
-    engine.setSoundMode('off');
-    expect(door.stop).toHaveBeenCalledOnce();
-    engine.playDoorStop(500);
-    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
+    const pending = engine.playButtonLift();
+    engine.stopMechanics();
+    await pending;
+    expect(ctx.createBufferSource).not.toHaveBeenCalled();
+    await engine.playButtonLift();
+    const drop = ctx.createBufferSource.mock.results[0].value;
+    engine.stopMechanics();
+    expect(drop.stop).toHaveBeenCalledOnce();
   });
 
   it('plays a single water drop at lift-off and stays silent when muted', async () => {

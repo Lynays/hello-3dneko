@@ -6,7 +6,7 @@ const PRE_OPEN_MS = Math.round(3360 * .87);
 const PULL_MS = 3640;
 const UNLOCK_MS = Math.round(PRE_OPEN_MS * .8542);
 // The last 790 ms are the rebound and settle, after both wings reach the edge.
-export const IMPACT_MS = PRE_OPEN_MS + PULL_MS - 790;
+const IMPACT_MS = PRE_OPEN_MS + PULL_MS - 790;
 export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
 export const doorTiming = {
   '--ob-pre-open': `${PRE_OPEN_MS}ms`,

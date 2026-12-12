@@ -416,7 +416,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   }
 
   const clips = {
-    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-stop', lift: 'water-drop',
+    sink: 'mx-brown-sink', lock: 'mx-brown-lock', lift: 'water-drop',
   };
   type Clip = keyof typeof clips;
   const recordings = new Map<Clip, { buffer: AudioBuffer; peakTime: number }>();
@@ -462,11 +462,10 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playContact(action, msToImpact);
   }
 
-  function playDoorStop(msToImpact: number): void {
-    playContact('door', msToImpact);
-  }
-
+  let liftSequence = 0;
   function stopMechanics(): void {
+    // Invalidate a drop that is still decoding when the doors start moving.
+    liftSequence++;
     for (const source of contacts) source.stop();
     contacts.clear();
   }
@@ -477,8 +476,9 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     if (!ctx || ctx.state !== 'running') return;
     // The button releases after the first 16% of its 1.4 s rebound.
     const launch = ctx.currentTime + .224;
+    const sequence = ++liftSequence;
     await liftReady;
-    if (ctx === _audioCtx && ctx.currentTime <= launch) {
+    if (sequence === liftSequence && ctx === _audioCtx && ctx.currentTime <= launch) {
       playContact('lift', (launch - ctx.currentTime) * 1000);
     }
   }
@@ -622,7 +622,6 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playSplashSound,
     playButtonLift,
     playKeySound,
-    playDoorStop,
     stopMechanics,
     importAudioFile,
     applyCustomAudioDataUrl,

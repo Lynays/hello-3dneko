@@ -83,7 +83,7 @@ describe('OnboardingGate component', () => {
     });
     const probe = vi.spyOn(StudioAPI, 'probeBlender').mockResolvedValue(passed.blender);
     vi.spyOn(StudioAPI, 'getState').mockResolvedValue(passed);
-    const stop = vi.spyOn(splashAudioEngine, 'playDoorStop');
+    const stop = vi.spyOn(splashAudioEngine, 'stopMechanics');
     const water = vi.spyOn(splashAudioEngine, 'playButtonLift').mockResolvedValue();
     const animate = (button: Element, animationName = 'ob-rebound') =>
       fireEvent(button, Object.assign(new Event('animationstart', { bubbles: true }), { animationName }));
@@ -129,21 +129,9 @@ describe('OnboardingGate component', () => {
     expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-impact': '5773ms', '--ob-pull': '3640ms' });
     animate(enter()!);
     expect(water).toHaveBeenCalledTimes(3);
-    // CSS started 12 ms after the render, and the last frame timestamp is stale.
-    class Recoil {
-      animationName = 'ob-recoil';
-      startTime = performance.now() + 12;
-      currentTime = 5200;
-    }
-    vi.stubGlobal('CSSAnimation', Recoil);
-    const recoil = new Recoil();
-    Object.defineProperty(container.querySelector('.ob-west')!, 'getAnimations', { value: () => [recoil] });
-    tick(5272);
-    expect(stop).not.toHaveBeenCalled();
-    tick(1);
-    expect(stop).toHaveBeenCalledWith(512);
-    tick(1289);
     expect(stop).toHaveBeenCalledOnce();
+    tick(6562);
+    expect(water).toHaveBeenCalledTimes(3);
     expect(useUiStore.getState().onboardingDoor).toBe('opening');
     tick(1);
     expect(useUiStore.getState().onboardingDoor).toBe('idle');

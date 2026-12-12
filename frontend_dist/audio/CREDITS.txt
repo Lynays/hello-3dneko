@@ -13,23 +13,13 @@ https://freesound.org/people/Foxfire-/sounds/570754/
 Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
 The recordings were trimmed, filtered, speed-adjusted, faded and leveled.
 
-Door stop and water recordings
+Water drop
 Creative Commons Zero 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 
-gate-stop.wav
-R18-37-Sliding Metal Door Closes.wav by craigsmith
-https://freesound.org/people/craigsmith/sounds/483225/
-
-Only the final impact is used. The excerpt was slowed, filtered and faded
-to soften the contact and damp the tail.
-
 water-drop.wav
-Slow Single Water Drop Splash by qubodup
-https://freesound.org/people/qubodup/sounds/792932/
-Water Drop by Mafon2
-https://freesound.org/people/Mafon2/sounds/371266/
+Water drop (splash) by bolkmar
+https://freesound.org/people/bolkmar/sounds/451126/
 
-The two liquid recordings were trimmed, speed-adjusted, equalized and
-mixed to follow the button rebound. All clips use the high-quality
-Freesound previews and are bundled locally.
+One short splash was isolated from the high-quality Freesound preview,
+filtered, faded and leveled at its original playback speed.

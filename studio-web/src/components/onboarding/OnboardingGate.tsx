@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 import { useI18n } from '../../i18n/useI18n';
 import { desktopBridge } from '../../platform/desktopBridge';
@@ -10,7 +10,7 @@ import { fmtMs } from '../../utils/studioFormat';
 import { CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
 import { ModelPicker } from '../shared/ModelPicker';
 
-import { useOnboardingChoreography, DOOR_OPEN_MS, IMPACT_MS, doorTiming } from './useOnboardingChoreography';
+import { useOnboardingChoreography, DOOR_OPEN_MS, doorTiming } from './useOnboardingChoreography';
 import { GuideText, guideDuration } from './GuideText';
 import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
@@ -114,7 +114,6 @@ export function OnboardingGate() {
   const [manualPath, setManualPath] = useState('');
   const [testingHello, setTestingHello] = useState(false);
   const [testingMcp, setTestingMcp] = useState(false);
-  const westWing = useRef<HTMLDivElement>(null);
   const door = useUiStore(s => s.onboardingDoor);
   const setDoor = useUiStore(s => s.setOnboardingDoor);
   const splashHidden = useSplashStore(s => s.phase === 'hidden');
@@ -147,21 +146,7 @@ export function OnboardingGate() {
     // A quick entry can interrupt the button's scheduled water drop.
     splashAudioEngine.stopMechanics();
     const timer = setTimeout(() => setDoor('idle'), reduced ? 80 : DOOR_OPEN_MS);
-    const openingAt = performance.now();
-    const cue = reduced ? undefined : setTimeout(() => {
-      if (document.hidden) return;
-      const recoil = westWing.current?.getAnimations?.().find(a => a instanceof CSSAnimation && a.animationName === 'ob-recoil');
-      // CSS currentTime can be a frame behind during a stall. The document
-      // timeline and performance.now() share an origin, including between frames.
-      const start = recoil?.startTime == null ? openingAt : Number(recoil.startTime);
-      const remaining = start + IMPACT_MS - performance.now();
-      if (remaining > 0) splashAudioEngine.playDoorStop(remaining);
-    }, IMPACT_MS - 500);
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(cue);
-      splashAudioEngine.stopMechanics();
-    };
+    return () => clearTimeout(timer);
   }, [opening, reduced, setDoor]);
 
   const blVerDisplay = bl?.probed
@@ -320,7 +305,7 @@ export function OnboardingGate() {
 
     <div className="ob-corner-shade" aria-hidden="true" />
     <main className="ob-camera">
-      <div ref={westWing} className="ob-wing ob-west">
+      <div className="ob-wing ob-west">
         <section id="ob-card-blender" aria-labelledby="ob-chk1-title" className="ob-panel"
           data-visible={scene !== 'blank'} inert={scene === 'blank' || right || scene === 'settle' || opening}>
           <MistRim lit={focus === 'left'} />
