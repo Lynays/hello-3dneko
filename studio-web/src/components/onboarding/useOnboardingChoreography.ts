@@ -19,6 +19,7 @@ export function useOnboardingChoreography(
   awake: boolean, blenderOk: boolean, ready: boolean, leftMs: number, rightMs: number,
 ) {
   const [scene, setScene] = useState<Scene>('blank');
+  const [welcome, setWelcome] = useState<'playing' | 'skipped' | 'finished'>('playing');
   const [reduced, setReduced] = useState(() => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -28,6 +29,7 @@ export function useOnboardingChoreography(
   }, []);
 
   useEffect(() => {
+    if (scene !== 'enter') setWelcome('playing');
     if (!awake) {
       setScene('blank');
       return;
@@ -61,5 +63,13 @@ export function useOnboardingChoreography(
     return () => window.clearTimeout(timer);
   }, [awake, blenderOk, ready, scene, reduced, leftMs, rightMs]);
 
-  return { scene, reduced };
+  // Finish only the current line. The cue states still wait for the server checks.
+  const skipCaption = reduced ? undefined
+    : scene === 'left-guide' ? () => setScene('left-cue')
+    : scene === 'right-guide' ? () => setScene('right-cue')
+    : scene === 'enter' && welcome === 'playing' ? () => setWelcome('skipped')
+    : undefined;
+  const finishWelcome = () => setWelcome(value => value === 'playing' ? 'finished' : value);
+
+  return { scene, reduced, skipCaption, welcomeSkipped: welcome === 'skipped', finishWelcome };
 }

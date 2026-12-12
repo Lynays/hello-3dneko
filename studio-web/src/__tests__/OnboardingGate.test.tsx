@@ -76,6 +76,47 @@ describe('OnboardingGate component', () => {
     expect(lift).not.toHaveBeenCalled();
   });
 
+  it('reveals one caption per click without skipping checks or opening the doors', () => {
+    const complete = vi.spyOn(StudioAPI, 'completeOnboarding');
+    const { container } = render(<OnboardingGate />);
+    const gate = container.querySelector('#onboarding-view')!;
+    tick(600);
+    tick(2400);
+    fireEvent.click(container.querySelector('.ob-path summary')!);
+    expect(gate).toHaveAttribute('data-scene', 'left-guide');
+    fireEvent.click(container.querySelector('.ob-caption .ob-glyph')!);
+    expect(gate).toHaveAttribute('data-scene', 'left-cue');
+    fireEvent.click(gate);
+    tick(15000);
+    expect(gate).toHaveAttribute('data-scene', 'left-cue');
+
+    const pass = (ready: boolean) => act(() => useServerStore.getState().setServerState(
+      makeMockServerState({
+        onboarding_completed: false,
+        onboarding_checks: { blender_ok: true, agent_ok: ready, ready },
+      }),
+    ));
+    pass(false);
+    tick(1500);
+    tick(2400);
+    fireEvent.click(container.querySelector('.ob-effort-thumb')!);
+    expect(gate).toHaveAttribute('data-scene', 'right-guide');
+    fireEvent.click(gate);
+    tick(15000);
+    expect(gate).toHaveAttribute('data-scene', 'right-cue');
+    expect(container.querySelector('#ob-btn-enter')).toBeNull();
+
+    pass(true);
+    tick(1500);
+    tick(2500);
+    fireEvent.click(container.querySelector('.ob-skip')!);
+    expect(gate).toHaveAttribute('data-welcome-skipped', 'true');
+    expect(container.querySelector('.ob-skip')).toBeNull();
+    expect(container.querySelector('#ob-btn-enter')).toBeEnabled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(useUiStore.getState().onboardingDoor).toBe('idle');
+  });
+
   it('accepts an early probe, plays both guides, then waits for the doors after server confirmation', async () => {
     const passed = makeMockServerState({
       onboarding_completed: false,

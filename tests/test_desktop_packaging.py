@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,24 @@ import verify_desktop_bundle as verify  # noqa: E402
 
 
 class DesktopPackagingTests(unittest.TestCase):
+    def test_studio_release_versions_agree(self) -> None:
+        def read(path: str) -> str:
+            return (REPO_ROOT / path).read_text(encoding="utf-8")
+
+        version = json.loads(read("desktop/src-tauri/tauri.conf.json"))["version"]
+        for root in ("desktop", "studio-web"):
+            lock = json.loads(read(f"{root}/package-lock.json"))
+            self.assertEqual(json.loads(read(f"{root}/package.json"))["version"], version, root)
+            self.assertEqual(lock["version"], version, root)
+            self.assertEqual(lock["packages"][""]["version"], version, root)
+        for path in ("pyproject.toml", "desktop/src-tauri/Cargo.toml"):
+            self.assertEqual(re.findall(r'^version = "([^"]+)"', read(path), re.M)[0], version, path)
+        self.assertIn(f'name = "hello-3dneko-desktop"\nversion = "{version}"', read("desktop/src-tauri/Cargo.lock"))
+        for path in ("studio-web/index.html", "frontend_dist/index.html", "frontend/index.html",
+                     "frontend/views/onboarding.html", "frontend/views/topbar.html", "website/index.html"):
+            self.assertEqual(set(re.findall(r"\bv(\d+\.\d+\.\d+)\b", read(path))), {version}, path)
+        self.assertIn(f"Hello.3DNeko.Studio_{version}_x64-setup.exe", read("README.md"))
+
     def _create_minimal_bundle(self, root: Path) -> Path:
         res = root / "resources"
         py_dir = res / "runtime" / "python"

@@ -130,7 +130,7 @@ export function OnboardingGate() {
   const leftTitle = t('obGuideLeftTitle'), rightTitle = t('obGuideRightTitle');
   const leftText = t('obGuideLeft'), rightText = t('obGuideRight');
   const pace = lang === 'zh' ? 82 : 43;
-  const { scene, reduced } = useOnboardingChoreography(
+  const { scene, reduced, skipCaption, welcomeSkipped, finishWelcome } = useOnboardingChoreography(
     splashHidden && !!serverState, chk.blender_ok, chk.ready,
     guideDuration(leftTitle, leftText, pace), guideDuration(rightTitle, rightText, pace),
   );
@@ -279,10 +279,17 @@ export function OnboardingGate() {
 
   return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
+    data-welcome-skipped={welcomeSkipped}
+    onClick={event => {
+      if (!skipCaption || door !== 'idle' || !(event.target instanceof Element)) return;
+      if (event.target.closest('button, a, input, select, textarea, label, .ob-path, .ob-select, .ob-picker')) return;
+      skipCaption();
+    }}
     style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
     onAnimationStart={event => {
       if (!reduced && door === 'idle' && event.animationName === 'ob-rebound' &&
           event.target instanceof HTMLButtonElement && !event.target.disabled) {
+        if (event.target.id === 'ob-btn-enter') finishWelcome();
         void splashAudioEngine.playButtonLift();
       }
     }}
@@ -365,6 +372,8 @@ export function OnboardingGate() {
     <footer className="ob-progress" aria-label={t('obSubtitle')}>
       <span>{t('obSubtitle')}</span>
       <i data-on={scene !== 'blank'} /><i data-on={right || doorsAtRest} /><i data-on={entering} />
+      {skipCaption && door === 'idle' &&
+        <button className="ob-skip" type="button" onClick={skipCaption}>{t('obSkipCaption')}</button>}
     </footer>
     {entering && <EnterDock lang={lang} label={t('obEnterReady')} disabled={!chk.ready || door !== 'idle'}
       onEnter={() => void handleEnterStudio()} />}

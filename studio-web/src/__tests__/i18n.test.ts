@@ -21,7 +21,7 @@ describe('Studio translations', () => {
     const reactZhKeys = Object.keys(I18N.zh).sort();
     const reactEnKeys = Object.keys(I18N.en).sort();
 
-    const guideKeys = ['obGuideLeftTitle', 'obGuideRightTitle', 'obGuideLeft', 'obGuideRight'];
+    const guideKeys = ['obGuideLeftTitle', 'obGuideRightTitle', 'obGuideLeft', 'obGuideRight', 'obSkipCaption'];
     expect(reactZhKeys).toEqual([...legacyZhKeys, ...guideKeys].sort());
     expect(reactEnKeys).toEqual([...legacyEnKeys, ...guideKeys].sort());
     expect(reactZhKeys).toEqual(reactEnKeys);

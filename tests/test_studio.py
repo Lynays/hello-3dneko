@@ -1986,6 +1986,8 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(health["ok"])
         self.assertEqual(health["status"], "ok")
+        package = json.loads((REPO_ROOT / "studio-web/package.json").read_text(encoding="utf-8"))
+        self.assertEqual(health["version"], package["version"])
         for sensitive in ("secret", "token", "workspace_dir", "secrets_file"):
             self.assertNotIn(sensitive, health)
 

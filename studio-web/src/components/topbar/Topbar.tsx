@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { version } from '../../../package.json';
 import { useI18n } from '../../i18n/useI18n';
 import { isCustomStageTitle, selectActiveAgent, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -82,7 +83,7 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
           <div>
             <h1 className="brand-title">Hello 3DNeko Studio</h1>
             <div className="brand-sub">
-              <span className="frame-tag frame-tag-accent">v0.2.1 · BY GuanXuanCS</span>
+              <span className="frame-tag frame-tag-accent">v{version} · BY GuanXuanCS</span>
               <span
                 id="top-blender-badge"
                 className={`badge ${bl?.available ? 'badge-ok' : 'badge-err'}`}

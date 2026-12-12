@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { version } from '../../package.json';
 import { Topbar } from '../components/topbar/Topbar';
 import { useServerStore } from '../stores/serverStore';
 import { THEME_STORAGE_KEY, useUiStore } from '../stores/uiStore';
@@ -35,6 +36,7 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     const presetSpy = vi.spyOn(StudioAPI, 'applyWorkflowPreset').mockResolvedValue(makeMockServerState());
 
     const { container } = render(<Topbar />);
+    expect(container.querySelector('.frame-tag-accent')).toHaveTextContent('v' + version + ' · BY GuanXuanCS');
     const customStep = container.querySelector('[data-st="s4"]')!;
     expect(customStep.textContent).toBe('Custom Review <Tag>');
 
