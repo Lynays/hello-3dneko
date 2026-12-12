@@ -137,7 +137,11 @@ describe('splashAudioEngine', () => {
   it('shares a gear loop across moving controls and stops both loop and door on mute', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
-    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
+    // A stronger stop at the end of the track must not shift the unlock cue.
+    const track = new Float32Array(ctx.sampleRate * 4);
+    track[4410] = .15;
+    track[ctx.sampleRate * 3] = .18;
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => track.buffer }));
     vi.stubGlobal('requestAnimationFrame', vi.fn());
     class Motion {
       playState = 'running';
@@ -153,7 +157,7 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
     const [drive, door] = ctx.createBufferSource.mock.results.map(r => r.value);
     expect(drive.loop).toBe(true);
-    expect(door.start.mock.calls[0][0]).toBeCloseTo(.483);
+    expect(door.start.mock.calls[0][0]).toBeCloseTo(.383);
     engine.setSoundMode('off');
     expect(drive.stop).toHaveBeenCalledOnce();
     expect(door.stop).toHaveBeenCalledOnce();
@@ -161,18 +165,23 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
   });
 
-  it('plays a single guide droplet and a double enter cue, respecting mute', () => {
+  it('uses a softened release recording for lift and a quieter second enter accent', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
     const engine = createSplashAudioEngine();
-    engine.playDropletSound('left');
-    engine.playDropletSound('right');
-    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
-    engine.playDropletSound('enter');
-    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+    await engine.playButtonLift('left');
+    await engine.playButtonLift('right');
+    await engine.playButtonLift('enter');
+    const sources = ctx.createBufferSource.mock.results.map(r => r.value);
+    expect(sources).toHaveLength(4);
+    expect(ctx.createOscillator).not.toHaveBeenCalled();
+    expect(sources.every(s => s.buffer === sources[0].buffer && s.playbackRate.value < .65)).toBe(true);
+    expect(sources[0].start.mock.calls[0][0]).toBeCloseTo(.207);
+    expect(ctx.createGain.mock.results.at(-1)?.value.gain.value).toBeLessThan(.5);
     engine.setSoundMode('off');
-    engine.playDropletSound('enter');
-    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+    await engine.playButtonLift('enter');
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(4);
   });
 
   it('persists <= 2MB audio in localStorage and falls back to object URL above 2MB', async () => {

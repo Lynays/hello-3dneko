@@ -95,7 +95,7 @@ function EnterDock({ lang, label, disabled, onEnter }: {
         disabled={disabled} onClick={onEnter}
         onAnimationStart={event => {
           if (event.target === event.currentTarget && event.animationName === 'ob-rebound' && !disabled) {
-            splashAudioEngine.playDropletSound('enter');
+            void splashAudioEngine.playButtonLift('enter');
           }
         }}>
         <MistRim lit />

@@ -20,6 +20,8 @@ https://creativecommons.org/publicdomain/zero/1.0/
 gate-unlock-rail.wav
 security_door_latch by T.I.B
 https://freesound.org/people/T.I.B/sounds/788709/
+Epic Metal Gate.flac by qubodup (buffered end stop)
+https://freesound.org/people/qubodup/sounds/184935/
 sliding large metal garage door - 1 by FOSSarts
 https://freesound.org/people/FOSSarts/sounds/761943/
 

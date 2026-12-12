@@ -171,6 +171,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       for (const name of Object.keys(clips) as Clip[]) {
         const ready = loadClip(_audioCtx, name);
         if (name === 'gear') gearReady = ready;
+        if (name === 'sink') liftReady = ready;
       }
     }
     return _audioCtx;
@@ -430,14 +431,22 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       if (ctx !== _audioCtx) return;
       // Align the contact itself, including after the device resamples the recording.
       const samples = buffer.getChannelData(0);
+      // The door's louder end stop is 3.276 s after the latch. Only the
+      // opening quarter-second contains the transient tied to the seam.
+      const limit = action === 'door' ? Math.min(samples.length, buffer.sampleRate * .25) : samples.length;
       let peak = 0;
-      for (let i = 1; i < samples.length; i++) {
+      for (let i = 1; i < limit; i++) {
         if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
       }
       recordings.set(action, { buffer, peakTime: peak / buffer.sampleRate });
     } catch {
       // Missing or unsupported local audio must never interrupt onboarding.
     }
+  }
+
+  function trackContact(source: AudioBufferSourceNode): void {
+    contacts.add(source);
+    source.onended = () => { source.disconnect(); contacts.delete(source); };
   }
 
   function playContact(action: Exclude<Clip, 'gear'>, msToImpact: number): void {
@@ -449,8 +458,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     const source = ctx.createBufferSource();
     source.buffer = sound.buffer;
     source.connect(ctx.destination);
-    contacts.add(source);
-    source.onended = () => { source.disconnect(); contacts.delete(source); };
+    trackContact(source);
     source.start(Math.max(ctx.currentTime, impact - sound.peakTime));
   }
 
@@ -531,31 +539,34 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     contacts.clear();
   }
 
-  function playDropletSound(step: 'left' | 'right' | 'enter'): void {
-    if (_soundMode === 'off') return;
+  let liftReady: Promise<void> | undefined;
+  async function playButtonLift(step: 'left' | 'right' | 'enter'): Promise<void> {
     const ctx = ensureAudioEngine();
     if (!ctx || ctx.state !== 'running') return;
-    const hz = { left: 580, right: 660, enter: 760 }[step];
-    const notes = step === 'enter' ? [0, 0.16] : [0];
-    for (const offset of notes) {
-      const time = ctx.currentTime + offset;
-      const osc = ctx.createOscillator();
+    // The button releases after the first 16% of its 1.4 s rebound.
+    const launch = ctx.currentTime + .224 - Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
+    await liftReady;
+    const sound = recordings.get('sink');
+    if (!sound || _soundMode === 'off' || ctx !== _audioCtx || ctx.currentTime > launch) return;
+    const rate = { left: .55, right: .62, enter: .51 }[step];
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 690;
+    filter.Q.value = -3;
+    filter.connect(ctx.destination);
+    const play = (offset: number, level: number) => {
+      const source = ctx.createBufferSource();
       const gain = ctx.createGain();
-      const wet = ctx.createGain();
-      osc.frequency.setValueAtTime(hz * (1 + offset), time);
-      osc.frequency.exponentialRampToValueAtTime(hz * 2.15, time + 0.06);
-      gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.linearRampToValueAtTime(0.09, time + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
-      wet.gain.value = 0.22;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      gain.connect(wet);
-      if (_reverbNode) wet.connect(_reverbNode);
-      osc.onended = () => { osc.disconnect(); gain.disconnect(); wet.disconnect(); };
-      osc.start(time);
-      osc.stop(time + 0.16);
-    }
+      source.buffer = sound.buffer;
+      source.playbackRate.value = rate;
+      gain.gain.value = level;
+      source.connect(gain);
+      gain.connect(filter);
+      trackContact(source);
+      source.start(Math.max(ctx.currentTime, launch + offset - sound.peakTime / rate));
+    };
+    play(0, 1);
+    if (step === 'enter') play(.16, .35);
   }
 
   function playSplashSound(modeOverride?: SplashSoundMode): void {
@@ -695,7 +706,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     unlockAudio,
     stopActiveSound,
     playSplashSound,
-    playDropletSound,
+    playButtonLift,
     playKeySound,
     playDoorSound,
     followGear,
