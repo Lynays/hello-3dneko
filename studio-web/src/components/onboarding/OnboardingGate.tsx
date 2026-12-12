@@ -23,7 +23,7 @@ function underlayClassName(phase: UnderlayPhase): string {
 
 function bounceOnClick(target: EventTarget) {
   const button = target instanceof Element ? target.closest('button') : null;
-  if (!button || button.disabled || !button.animate) return;
+  if (!button || button.disabled || !button.animate || button.matches('.model-chip, .effort-tick-btn, [role="combobox"]')) return;
 
   // Pick up an in-flight cue or a rapid second click without snapping to rest.
   const start = getComputedStyle(button).transform;
@@ -32,15 +32,17 @@ function bounceOnClick(target: EventTarget) {
       motion.cancel();
     }
   }
-  const lift = button.matches('.ob-action, .ob-actions button, .ob-enter') ? 9 : 4;
+  const lift = button.matches('.ob-action, .ob-actions button, .ob-enter') ? 11 : 5;
   button.animate([
     { transform: start, offset: 0, easing: 'ease-out' },
-    { transform: 'translateY(3px) scale(1.035,.88)', offset: .14, easing: 'cubic-bezier(.16,.64,.36,1)' },
-    { transform: `translateY(-${lift}px) scale(.985,1.045)`, offset: .43, easing: 'ease-in' },
-    { transform: 'translateY(1.5px) scale(1.013,.955)', offset: .68, easing: 'ease-out' },
-    { transform: 'translateY(-1.8px) scale(.995,1.012)', offset: .84, easing: 'ease-in-out' },
+    { transform: 'translateY(3px) scale(1.04,.87)', offset: .13, easing: 'cubic-bezier(.27,0,.5,.74)' },
+    { transform: `translateY(-${lift * .42}px) scale(.975,1.075)`, offset: .23, easing: 'cubic-bezier(.24,.68,.52,1)' },
+    { transform: `translateY(-${lift}px) scale(.995,1.01)`, offset: .42, easing: 'cubic-bezier(.44,0,.81,.54)' },
+    { transform: 'translateY(1.8px) scale(1.02,.94)', offset: .66, easing: 'ease-out' },
+    { transform: `translateY(-${lift * .24}px) scale(.994,1.016)`, offset: .81, easing: 'ease-in' },
+    { transform: 'translateY(.5px) scale(1.005,.99)', offset: .93, easing: 'ease-out' },
     { offset: 1 },
-  ], { id: 'ob-click', duration: 560 });
+  ], { id: 'ob-click', duration: 740 });
 }
 
 function MistRim({ lit }: { lit: boolean }) {

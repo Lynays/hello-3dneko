@@ -9,11 +9,14 @@ export function OnboardingAgentSelect({ agents, value, onSelect }: {
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [cursor, setCursor] = useState(0);
+  const [keyboardIndex, setKeyboardIndex] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
   const [picked, setPicked] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const current = agents.find(a => a.id === value);
+  const selected = agents.findIndex(a => a.id === value);
+  const current = agents[selected];
+  const cursor = hovered ?? keyboardIndex ?? Math.max(0, selected);
   const label = (agent: StudioAgent) => `${agent.name} · ${t(agent.available ? 'avail' : 'unavail')}`;
 
   useEffect(() => {
@@ -26,15 +29,17 @@ export function OnboardingAgentSelect({ agents, value, onSelect }: {
   }, [open]);
   useEffect(() => {
     if (!picked) return;
-    const timer = setTimeout(() => { setOpen(false); setPicked(''); }, 400);
+    const timer = setTimeout(() => { setOpen(false); setPicked(''); }, 520);
     return () => clearTimeout(timer);
   }, [picked]);
   useEffect(() => {
-    if (open) root.current?.querySelectorAll('[role="option"]')[cursor]?.scrollIntoView?.({ block: 'nearest' });
-  }, [open, cursor]);
+    if (!open || keyboardIndex === null) return;
+    root.current?.querySelectorAll('[role="option"]')[keyboardIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, keyboardIndex]);
 
   const toggle = () => {
-    setCursor(Math.max(0, agents.findIndex(a => a.id === value)));
+    setHovered(null);
+    setKeyboardIndex(Math.max(0, selected));
     setOpen(!open);
   };
   const choose = (id: string) => {
@@ -49,12 +54,13 @@ export function OnboardingAgentSelect({ agents, value, onSelect }: {
     if (e.key === 'Tab') { setOpen(false); return; }
     if (!['Escape', 'Home', 'End', 'ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) return;
     e.preventDefault();
+    setHovered(null);
     switch (e.key) {
       case 'Escape': setOpen(false); break;
-      case 'Home': setCursor(0); break;
-      case 'End': setCursor(agents.length - 1); break;
-      case 'ArrowDown': setCursor(Math.min(agents.length - 1, cursor + 1)); break;
-      case 'ArrowUp': setCursor(Math.max(0, cursor - 1)); break;
+      case 'Home': setKeyboardIndex(0); break;
+      case 'End': setKeyboardIndex(agents.length - 1); break;
+      case 'ArrowDown': setKeyboardIndex(Math.min(agents.length - 1, cursor + 1)); break;
+      case 'ArrowUp': setKeyboardIndex(Math.max(0, cursor - 1)); break;
       default: if (agents[cursor]) choose(agents[cursor].id);
     }
   };
@@ -67,8 +73,10 @@ export function OnboardingAgentSelect({ agents, value, onSelect }: {
     </button>
     {open && <div id="ob-options" role="listbox" aria-labelledby="ob-lbl-agent">
       {agents.map((a, i) => <div key={a.id} id={`ob-option-${i}`} role="option"
-        aria-selected={a.id === (picked || value)} data-cursor={cursor === i}
-        onMouseEnter={() => setCursor(i)} onMouseDown={e => e.preventDefault()}
+        aria-selected={a.id === (picked || value)} data-cursor={!picked && cursor === i}
+        onMouseEnter={() => { setHovered(i); setKeyboardIndex(null); }}
+        onMouseLeave={() => setHovered(null)}
+        onMouseDown={e => e.preventDefault()}
         onClick={() => { choose(a.id); trigger.current?.focus(); }}>{label(a)}</div>)}
     </div>}
   </div>;

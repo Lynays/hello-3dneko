@@ -70,8 +70,8 @@ describe('OnboardingGate component', () => {
     await act(async () => { fireEvent.click(enter()!); });
     expect(complete).toHaveBeenCalledOnce();
     expect(gate).toHaveAttribute('data-opening', 'true');
-    expect(gate).toHaveStyle({ '--ob-door-time': '7000ms' });
-    tick(6999);
+    expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-pull': '3640ms' });
+    tick(6562);
     expect(useUiStore.getState().onboardingDoor).toBe('opening');
     tick(1);
     expect(useUiStore.getState().onboardingDoor).toBe('idle');
@@ -109,6 +109,21 @@ describe('OnboardingGate component', () => {
 
     fireEvent.click(downloadBtn);
     expect(openUrlSpy).toHaveBeenCalledWith('https://www.blender.org/download/');
+  });
+
+  it('clears the dropdown hover when leaving and keeps keyboard navigation independent', () => {
+    const { container } = render(<OnboardingGate />);
+    const trigger = container.querySelector('#ob-agent-select')!;
+    fireEvent.click(trigger);
+    const selected = container.querySelector('[role="option"][aria-selected="true"]')!;
+    const other = container.querySelector('[role="option"][aria-selected="false"]')!;
+    fireEvent.mouseEnter(other);
+    expect(other).toHaveAttribute('data-cursor', 'true');
+    fireEvent.mouseLeave(other);
+    expect(other).toHaveAttribute('data-cursor', 'false');
+    expect(trigger).toHaveAttribute('aria-activedescendant', selected.id);
+    fireEvent.keyDown(trigger, { key: other.id === 'ob-option-0' ? 'Home' : 'End' });
+    expect(trigger).toHaveAttribute('aria-activedescendant', other.id);
   });
 
   it('fetches full state after selecting an agent on onboarding and preserves English UI without error toast', async () => {

@@ -3,8 +3,13 @@ import { splashAudioEngine } from '../../audio/splashAudioEngine';
 
 type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'settle' | 'enter';
 export const GLYPH_FADE_MS = 680;
-export const DOOR_OPEN_MS = 7000;
-export const doorTiming = { '--ob-door-time': `${DOOR_OPEN_MS}ms` } as CSSProperties;
+const PRE_OPEN_MS = Math.round(3360 * .87);
+const PULL_MS = 3640;
+export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
+export const doorTiming = {
+  '--ob-pre-open': `${PRE_OPEN_MS}ms`,
+  '--ob-pull': `${PULL_MS}ms`,
+} as CSSProperties;
 
 export function useOnboardingChoreography(
   awake: boolean, blenderOk: boolean, ready: boolean, leftMs: number, rightMs: number,
