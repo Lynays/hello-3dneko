@@ -255,7 +255,7 @@ export function OnboardingGate() {
       </div>
       <h2 id={`ob-chk${n}-title`}>{t(blender ? 'obChk1' : 'obChk2')}</h2>
       <span id={`ob-chk${n}-badge`} className="ob-status" data-passed={passed}>
-        {passed ? t('obPassed') : t(blender ? 'obUnchecked' : 'obNotHandshaked')}
+        <span>{passed ? t('obPassed') : t(blender ? 'obUnchecked' : 'obNotHandshaked')}</span>
       </span>
     </header>;
   };
@@ -263,6 +263,15 @@ export function OnboardingGate() {
   return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
     style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
+    onTransitionEnd={event => {
+      // Each cap has exactly one transform. A cancelled stroke never clicks.
+      if (event.propertyName !== 'transform' || event.pseudoElement !== '::before' ||
+          event.elapsedTime < .45 || document.hidden || reduced || opening) return;
+      const key = event.target;
+      if (key instanceof Element && key.matches('.model-chip,.ob-status')) {
+        splashAudioEngine.playKeySound(key.matches('.is-selected,[data-passed="true"]') ? 'lock' : 'sink');
+      }
+    }}
     onPointerDownCapture={splashAudioEngine.unlockAudio} onKeyDownCapture={splashAudioEngine.unlockAudio}>
     <header className="gate-topbar" inert={scene === 'blank' || opening}>
       <div className="ob-brand"><CubeIcon sizeClass="md" /><h1>Hello 3DNeko Studio</h1></div>

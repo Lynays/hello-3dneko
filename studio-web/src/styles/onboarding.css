@@ -290,19 +290,13 @@
 }
 .ob-orbit::before { left: -2px; } .ob-orbit::after { right: -2px; }
 .ob-status {
-  display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px; border-radius: 20px;
-  background: color-mix(in srgb,var(--panel) 60%,#45404a);
-  color: #d5d0d8;
-  box-shadow: inset 0 2px 5px #09041296, inset 0 -1px #fff1;
-  transform: translateY(2px) scale(.97);
-  transition: background 1s, color 1s, box-shadow 1s, transform 1s var(--ease);
-  font-size: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 84px; margin-top: 5px; padding: 0 12px;
+  border: 1px solid; border-radius: 20px; font-size: 12px;
 }
-.ob-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.ob-status[data-passed="true"] {
-  transform: translateY(-1px); background: #faf5ff; color: #241b2e;
-  box-shadow: 0 3px 9px #16092744,0 0 21px #fcf2ff55;
-}
+.ob-status > span { display: inline-flex; align-items: center; gap: 7px; }
+.ob-status > span::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.gate-screen .ob-status[data-passed="true"] { box-shadow: 0 0 18px #fcf2ff38; }
 .ob-readout { margin: 17px 0 6px; }
 .ob-readout > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ob-readout dt, .ob-select label { color: var(--muted); font-size: 13px; }
@@ -577,61 +571,52 @@
 .ob-picker .prism-custom-input { width: 0; flex: 1; background: var(--panel); color: var(--paper); border-color: var(--line); }
 .ob-picker :is(.prism-active-eff,.frame-tag) { background: transparent; border: none; color: var(--muted); padding: 0; }
 .ob-picker .prism-active-name { color: var(--paper) !important; }
-/* Leave the socket and hit target in place. The outgoing key drives the
-   first part of the stroke before the incoming key starts to lift. */
+/* One curved cap grows upward from a fixed socket, keeping the lower edge
+   anchored. Only the model keys wait for the previous key to descend. */
 .ob-picker .model-strip { padding: 11px 3px 6px; margin-block: -5px -3px; }
-.ob-picker .model-chip {
-  --stroke: .92s cubic-bezier(.38,.03,.48,1);
+.ob-picker .model-chip:hover { border-color: var(--trace); }
+.gate-screen :is(.model-chip,.ob-status) {
+  --stroke: 1.18s cubic-bezier(.38,.03,.48,1);
   --travel: 2px;
-  --light: .22s ease .46s;
+  --extension: 1;
+  --light: .24s ease .59s;
+  --cap: color-mix(in srgb,var(--night),var(--panel) 42%);
+  --shade: inset 0 3px 5px #09051870,inset 0 -1px #efe5ff18;
   position: relative;
   isolation: isolate;
+  height: 30px;
   transform: none;
   color: var(--muted);
   font-weight: 500;
   background: color-mix(in srgb,var(--night),#080514 36%);
   border-color: var(--line);
   box-shadow: inset 0 4px 7px #090518a6,0 1px #efe5ff26;
-  transition: color var(--light),border-color .3s;
+  transition: color var(--light),border-color .3s,box-shadow var(--stroke);
 }
-.ob-picker .model-chip:hover { border-color: var(--trace); }
-.ob-picker .model-chip.is-selected {
-  --stroke: .98s cubic-bezier(.44,.03,.27,1.18) .36s;
+.gate-screen .model-chip.is-selected { --lift-delay: .46s; }
+.gate-screen :is(.model-chip.is-selected,.ob-status[data-passed="true"]) {
+  --stroke: 1.28s cubic-bezier(.44,.03,.27,1.15) var(--lift-delay,0s);
   --travel: -8px;
-  --light: .22s ease .55s;
+  --extension: 1.41667;
+  --light: .24s ease calc(var(--lift-delay,0s) + .26s);
+  --cap: #faf8ff;
+  --shade: inset 0 1px 2px #fff,inset 0 -6px 7px #8875ac75;
   color: #261d37;
 }
-.ob-picker .model-chip::before, .ob-picker .model-chip > span {
+.gate-screen :is(.model-chip,.ob-status) > span {
   transform: translateY(var(--travel));
   transition: transform var(--stroke);
 }
-.ob-picker .model-chip::before {
+.gate-screen :is(.model-chip,.ob-status)::before {
   content: "";
-  position: absolute; z-index: -1; inset: 2px;
-  border-radius: 6px;
-  background: linear-gradient(165deg,#ffffff0f,transparent 55%,#150b310c),
-    color-mix(in srgb,var(--night),var(--panel) 42%);
-  box-shadow: inset 0 3px 5px #09051870,inset 0 -1px #efe5ff18;
+  position: absolute; z-index: -1; inset: 4px 2px 0;
+  border-radius: inherit;
+  background: var(--cap);
+  box-shadow: var(--shade);
+  transform-origin: center bottom;
+  transform: scaleY(var(--extension));
   transition: transform var(--stroke),background-color var(--light),box-shadow var(--stroke);
 }
-.ob-picker .model-chip.is-selected::before {
-  background-color: #f6f1ff;
-  box-shadow: inset 0 1px 1px white,inset 0 -1px #c5b4e7;
-}
-/* The bevel and guide grooves extend from the socket floor as the cap rises. */
-.ob-picker .model-chip::after {
-  content: "";
-  position: absolute; z-index: -2; inset: auto 2px 0; height: 15px;
-  border-radius: 0 0 6px 6px;
-  background:
-    linear-gradient(90deg,#392c53,transparent 6px,transparent calc(100% - 6px),#392c53),
-    linear-gradient(#675788 30%,#bba9dc 40%,#9984bf 64%,#5d4b80 66% 73%,#a391c5 75%,#544470 92%,#251c35);
-  transform-origin: center bottom;
-  transform: scaleY(0);
-  transition: transform var(--stroke);
-}
-.ob-picker .model-chip.is-selected::after { transform: scaleY(1); }
-
 .ob-picker .effort-inline {
   display: block; padding: 7px 10px 6px;
   background: #0b0a13db; border: 1px solid #d4c8ff1a; border-radius: 13px;
@@ -737,8 +722,8 @@
     animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .01ms !important; transition-delay: 0s !important;
   }
-  .ob-picker .model-chip, .ob-picker .model-chip::before, .ob-picker .model-chip::after,
-  .ob-picker .model-chip > span { transition: none; }
+  .gate-screen :is(.model-chip,.ob-status), .gate-screen :is(.model-chip,.ob-status)::before,
+  .gate-screen :is(.model-chip,.ob-status) > span { transition: none; }
   [data-focus] .ob-camera { transform: none; }
   .ob-corner-shade, .gate-screen::before, .gate-screen::after { transition: none; }
 }

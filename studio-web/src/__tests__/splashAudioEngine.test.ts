@@ -37,9 +37,10 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
     createBiquadFilter: vi.fn(() => mkNode()),
     createConvolver: vi.fn(() => mkNode()),
     createPeriodicWave: vi.fn(() => ({})),
-    createBuffer: vi.fn((_ch: number, len: number) => ({
-      getChannelData: () => new Float32Array(len),
-    })),
+    createBuffer: vi.fn((count: number, len: number) => {
+      const channels = Array.from({ length: count }, () => new Float32Array(len));
+      return { getChannelData: (channel: number) => channels[channel] };
+    }),
     createBufferSource: vi.fn(() => mkNode()),
   };
   return { ctx, resume };
@@ -85,6 +86,29 @@ describe('splashAudioEngine', () => {
     engine.setSoundMode('off');
     engine.playSplashSound();
     expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
+  });
+
+  it('synthesizes two quiet mechanical contacts and honors mute and audio unlock', () => {
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    const engine = createSplashAudioEngine();
+    engine.playKeySound('sink');
+    expect(ctx.createBufferSource).not.toHaveBeenCalled();
+    engine.unlockAudio();
+    engine.playKeySound('sink');
+    engine.playKeySound('lock');
+    engine.playKeySound('sink');
+    const buffers = ctx.createBufferSource.mock.results.map(r => r.value.buffer);
+    expect(buffers[0]).not.toBe(buffers[1]);
+    expect(buffers[2]).toBe(buffers[0]);
+    for (const buffer of buffers) {
+      const peak = Math.max(...buffer.getChannelData(0).map(Math.abs));
+      expect(peak).toBeGreaterThan(.005);
+      expect(peak).toBeLessThan(.09);
+    }
+    engine.setSoundMode('off');
+    engine.playKeySound('lock');
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
   });
 
   it('plays a single guide droplet and a double enter cue, respecting mute', () => {

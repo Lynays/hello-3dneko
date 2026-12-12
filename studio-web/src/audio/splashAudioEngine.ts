@@ -409,6 +409,46 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
+  // Short, damped contact sounds. The seat is muted and low, the latch
+  // has a lighter second contact. Both are dry to keep the splash bell distinct.
+  const keySounds = new Map<'sink' | 'lock', AudioBuffer>();
+  function playKeySound(action: 'sink' | 'lock'): void {
+    if (_soundMode === 'off') return;
+    const ctx = _audioCtx;
+    if (!ctx || ctx.state !== 'running') return;
+    let buffer = keySounds.get(action);
+    if (!buffer) {
+      const rate = ctx.sampleRate;
+      buffer = ctx.createBuffer(1, Math.ceil(rate * .13), rate);
+      const samples = buffer.getChannelData(0);
+      const contact = (delay: number, pitch: number, level: number) => {
+        const start = Math.round(delay * rate);
+        let noise = 0;
+        for (let i = start; i < samples.length; i++) {
+          const t = (i - start) / rate;
+          const phase = 2 * Math.PI * pitch * t;
+          noise += (Math.random() * 2 - 1 - noise) * (1 - Math.exp(-12500 / rate));
+          const body = Math.sin(phase) * Math.exp(-85 * t);
+          const rim = Math.sin(phase * 3.47) * Math.exp(-145 * t);
+          const attack = 1 - Math.exp(-1200 * t);
+          samples[i] += level * attack * (body + .32 * rim + 1.3 * noise * Math.exp(-210 * t));
+        }
+      };
+      if (action === 'sink') {
+        contact(0, 184, .034);
+      } else {
+        contact(0, 318, .026);
+        contact(.017, 512, .012);
+      }
+      keySounds.set(action, buffer);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => source.disconnect();
+    source.start();
+  }
+
   function playDropletSound(step: 'left' | 'right' | 'enter'): void {
     if (_soundMode === 'off') return;
     const ctx = ensureAudioEngine();
@@ -572,6 +612,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     stopActiveSound,
     playSplashSound,
     playDropletSound,
+    playKeySound,
     importAudioFile,
     applyCustomAudioDataUrl,
     clearCustomAudio,
