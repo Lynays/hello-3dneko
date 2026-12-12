@@ -1,5 +1,17 @@
 /* Hello 3DNeko Studio — Splash Module Styles (matches views/splash.html & js/modules/splash.js) */
 
+:root {
+  --splash-backdrop: linear-gradient(168deg, #070611 0%, #090815 52%, #06050e 100%);
+  --splash-aura: radial-gradient(
+    ellipse,
+    rgba(116, 96, 190, 0.34),
+    rgba(57, 48, 100, 0.12) 38%,
+    transparent 68%
+  );
+  --splash-line-stops: transparent, #c9bcff55, #f1eaff, #c9bcff55, transparent;
+  --splash-ink: #eeeaf9;
+}
+
 @font-face {
   font-family: "Orbitron";
   font-style: normal;
@@ -64,7 +76,7 @@
 .splash-backdrop {
   position: absolute;
   inset: 0;
-  background: linear-gradient(168deg, #070611 0%, #090815 52%, #06050e 100%);
+  background: var(--splash-backdrop);
   opacity: 1;
   transition: opacity 2.45s ease;
   will-change: opacity;
@@ -100,12 +112,7 @@
 .splash-aura-core {
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    ellipse,
-    rgba(116, 96, 190, 0.34),
-    rgba(57, 48, 100, 0.12) 38%,
-    transparent 68%
-  );
+  background: var(--splash-aura);
 }
 
 .splash-aura.is-lit {
@@ -191,7 +198,7 @@
   right: 0;
   height: 1px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #c9bcff55, #f1eaff, #c9bcff55, transparent);
+  background: linear-gradient(90deg, var(--splash-line-stops));
   box-shadow: 0 0 12px #ad9eff88;
   opacity: 0;
   transform: scaleX(0);
@@ -283,7 +290,7 @@
 
 .splash-word {
   display: inline-block;
-  color: #eeeaf9;
+  color: var(--splash-ink);
   text-shadow: 0 0 30px #ae9bf86b;
   opacity: 0;
   padding: 0.18em 0.16em;

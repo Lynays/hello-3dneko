@@ -16,14 +16,17 @@
   inherits: true;
 }
 
+.gate-screen, .ob-studio-reveal {
+  --ob-dolly: cubic-bezier(.38,.04,.18,1);
+}
 .gate-screen {
-  --night: #0a0813;
-  --field: #1b1529;
-  --panel: #282036;
-  --paper: #f4effb;
-  --muted: #c0b6cf;
-  --line: #d4b9ff26;
-  --trace: #b39ad8;
+  --night: #090815;
+  --backdrop: var(--splash-backdrop);
+  --panel: #211d38;
+  --paper: var(--splash-ink);
+  --muted: #c4bfdc;
+  --line: #c9bcff26;
+  --trace: #ad9eff;
   --ease: cubic-bezier(.22,.72,.14,1);
   --display: Orbitron, "Gate Display", sans-serif;
   position: fixed;
@@ -31,13 +34,12 @@
   z-index: 56;
   isolation: isolate;
   overflow: clip;
-  background: var(--night);
   color: var(--paper);
   font: 300 15px/1.55 "Gate Text", "Segoe UI Light", "Microsoft YaHei Light", sans-serif;
 }
 [data-theme="light"] .gate-screen {
   --night: #d8d0e2;
-  --field: #c6b9d8;
+  --backdrop: linear-gradient(168deg, #e5e2f1, #dad6eb 52%, #e6e4f2);
   --panel: #c3b4d6;
   --paper: #292135;
   --muted: #50445e;
@@ -54,12 +56,17 @@
   transition: opacity 1.6s ease;
 }
 .gate-screen::before {
-  background: radial-gradient(ellipse at 72% 52%, var(--field), transparent 59%),
-    radial-gradient(ellipse at 21% 5%, var(--field), transparent 43%), var(--night);
+  background: var(--backdrop);
+}
+/* Keep the same opaque base under the fading splash, including quick skip. */
+[data-theme="dark"] .gate-screen.splash-underlay-reveal {
+  animation: none;
+  will-change: auto;
 }
 .gate-screen::after {
   background: url("/assets/onboarding/interference.webp") center 72% / 115% auto no-repeat;
-  opacity: .34;
+  opacity: .28;
+  filter: hue-rotate(-12deg);
   mask-image: linear-gradient(90deg, transparent, #000 14%, #000 90%, transparent);
 }
 .gate-screen[data-scene="blank"]::after { opacity: 0; }
@@ -99,14 +106,29 @@
   inset: 0;
   display: flex;
   transform-origin: 50% 50%;
-  transition: transform 2.45s var(--ease);
+  transition: transform 2.35s var(--ob-dolly);
 }
+/* The splash halo follows the current subject, behind the doors. */
+.ob-camera::before {
+  content: "";
+  position: absolute;
+  inset: 7% 5%;
+  pointer-events: none;
+  background: var(--splash-aura);
+  opacity: .54;
+  transition: transform 2.35s var(--ob-dolly), opacity 1.9s ease;
+}
+[data-scene^="left-"] .ob-camera::before { transform: translateX(-22%); }
+[data-scene^="right-"] .ob-camera::before { transform: translateX(22%); }
+[data-scene="blank"] .ob-camera::before,
+[data-opening="true"] .ob-camera::before { opacity: 0; }
+[data-focus="enter"] .ob-camera::before { opacity: .25; }
 [data-focus="left"] .ob-camera { transform: translateX(4.4%) scale(1.055); }
 [data-focus="right"] .ob-camera { transform: translateX(-4.4%) scale(1.055); }
 [data-focus="enter"] .ob-camera {
   transform: translate3d(-9.5%, -7.2%, 0) scale(1.155);
   transition-duration: 2.55s;
-  transition-timing-function: cubic-bezier(.22,.88,.30,1);
+  transition-timing-function: var(--ob-dolly);
 }
 .ob-corner-shade {
   position: absolute;
@@ -114,7 +136,7 @@
   z-index: 3;
   opacity: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 53% 46% at 89% 90%, #c7b8e919, #15112066 37%, #090713aa 84%);
+  background: radial-gradient(ellipse 53% 46% at 89% 90%, #ad9eff24, #17142b66 37%, #0b0a19a6 84%);
   transition: opacity 1.75s ease;
 }
 [data-theme="light"] .ob-corner-shade {
@@ -138,11 +160,11 @@
   min-width: 0;
   display: flex;
   align-items: stretch;
-  transition: opacity 2.2s ease, filter 2.35s ease, transform 2.45s var(--ease), translate 2.45s var(--ease);
+  transition: opacity 2.2s ease, filter 2.35s ease, transform 2.4s var(--ease), translate 2.4s var(--ob-dolly);
   color: var(--paper);
   background:
-    radial-gradient(ellipse at 29% 20%, #cda9ff1e, transparent 48%),
-    radial-gradient(ellipse at 104% 70%, #bd94e51e, transparent 55%),
+    radial-gradient(ellipse at 29% 20%, #ad9eff1a, transparent 48%),
+    radial-gradient(ellipse at 104% 70%, #7460be20, transparent 55%),
     linear-gradient(105deg, color-mix(in srgb,var(--panel),var(--night) 20%), var(--panel) 50%, color-mix(in srgb,var(--panel),var(--night) 18%));
   box-shadow: inset 1px 0 var(--line), inset -1px 0 #e2d9ff0a, 10px 4px 40px #09031022;
 }
@@ -173,7 +195,7 @@
   content: "";
   padding: var(--rim-width);
   background: conic-gradient(from var(--ob-angle), transparent 0deg 218deg,
-    #cfc4ea12 257deg, #e6ddff88 316deg, #fff9ff 346deg, transparent 360deg);
+    #ad9eff12 257deg, #d4c6ff88 316deg, #f1eaff 346deg, transparent 360deg);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
 }
@@ -223,7 +245,7 @@
   width: 100%;
   height: clamp(115px,25vh,270px);
   margin-bottom: 7px;
-  background: radial-gradient(ellipse at 50% 51%,#c4a2f219,transparent 64%);
+  background: radial-gradient(ellipse at 50% 51%,#ad9eff1c,transparent 64%);
 }
 .ob-specimen img {
   position: absolute;
@@ -231,7 +253,7 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(2px 15px 14px #0c061f69);
+  filter: hue-rotate(-12deg) drop-shadow(2px 15px 14px #08061769);
   animation: ob-float 9s ease-in-out infinite;
 }
 .ob-specimen::before, .ob-specimen::after {
@@ -300,7 +322,8 @@
 @keyframes ob-caption-in { from { transform: translateX(12px); } }
 .ob-guide h2 {
   margin: 0 0 .35em; font: 700 clamp(32px,3.7vw,62px)/1.32 var(--display);
-  letter-spacing: -.055em; text-wrap: balance;
+  letter-spacing: -.035em; text-wrap: balance;
+  text-shadow: 0 0 30px #ae9bf839;
 }
 .ob-guide p {
   margin: 0; max-width: 26em; font-size: clamp(21px,1.85vw,32px); line-height: 1.72;
@@ -341,11 +364,11 @@
 }
 .ob-welcome {
   margin: 0;
-  color: #f2edf9;
+  color: var(--splash-ink);
   font-size: clamp(14px,1.18vw,18px);
   letter-spacing: .07em;
   white-space: pre;
-  text-shadow: 0 1px 10px #130e24, 0 0 23px #e6daff44;
+  text-shadow: 0 1px 10px #130e24, 0 0 23px #ae9bf86b;
   animation: ob-welcome-in 1.2s var(--welcome-at) var(--ease) both;
 }
 [data-theme="light"] .ob-welcome { color: #251d32; text-shadow: 0 0 12px #fff9; }
@@ -404,8 +427,11 @@
 }
 
 /* Broad opaque wings carry the edge shadow and reveal the live studio through the seam. */
-.gate-screen[data-opening="true"] { background: transparent; }
-[data-opening="true"].gate-screen::before, [data-opening="true"].gate-screen::after { opacity: 0; }
+[data-opening="true"].gate-screen::before {
+  opacity: 0;
+  transition: opacity .28s .72s;
+}
+[data-opening="true"].gate-screen::after { opacity: 0; transition-duration: .85s; }
 [data-opening="true"] .ob-enter-dock { filter: blur(7px); transform: translateY(8px); }
 [data-focus="enter"] .gate-topbar { opacity: .58; }
 [data-opening="true"] .ob-camera { transform: none; transition-duration: .95s; }
@@ -413,16 +439,36 @@
 [data-opening="true"] .ob-east { --direction: 1; }
 [data-opening="true"] .ob-wing::before {
   content: ""; position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 60% 50%,var(--field),var(--night) 80%);
-  box-shadow: 0 0 30px #1a0b2480,0 0 3px #fff; animation: ob-lock-light .92s ease both;
+  background: var(--backdrop);
+  box-shadow: 0 0 32px #080617a8;
+  animation: ob-wing-in .72s ease both;
 }
-@keyframes ob-lock-light { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ob-wing-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* The splash horizon turns upright along the two moving edges. */
+[data-opening="true"] .ob-wing::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: linear-gradient(180deg, var(--splash-line-stops));
+  filter: drop-shadow(0 0 4px #ad9eff) drop-shadow(0 0 13px #ad9eff);
+  animation: ob-unlock 2.65s ease both;
+}
+[data-opening="true"] .ob-west::after { right: 0; }
+[data-opening="true"] .ob-east::after { left: 0; }
+@keyframes ob-unlock {
+  0%, 10% { opacity: 0; transform: scaleY(.08); }
+  38% { opacity: .94; transform: scaleY(1); }
+  65% { opacity: .52; }
+  100% { opacity: 0; transform: scaleY(1.18); }
+}
 @keyframes ob-open {
-  0%,15% { transform: translateX(0); }
-  26% { transform: translateX(calc(var(--direction) * 10px)); animation-timing-function: cubic-bezier(.46,.01,.18,1); }
+  0%,23% { transform: translateX(0); }
+  33% { transform: translateX(calc(var(--direction) * 10px)); animation-timing-function: cubic-bezier(.46,.01,.18,1); }
   100% { transform: translateX(calc(var(--direction) * 106%)); }
 }
-.ob-studio-reveal { position: relative; z-index: 0; isolation: isolate; animation: ob-studio-in 3.8s var(--ease) both; }
+.ob-studio-reveal { position: relative; z-index: 0; isolation: isolate; animation: ob-studio-in 3.8s var(--ob-dolly) both; }
 @keyframes ob-studio-in {
   0%,23% { filter: blur(12px) brightness(.36); transform: scale(.966); }
   100% { filter: none; transform: none; }
@@ -526,5 +572,5 @@
     transition-duration: .01ms !important;
   }
   [data-focus] .ob-camera { transform: none; }
-  .ob-corner-shade { transition: none; }
+  .ob-corner-shade, .gate-screen::before, .gate-screen::after { transition: none; }
 }
