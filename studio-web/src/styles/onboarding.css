@@ -731,7 +731,7 @@
 @media (max-width: 760px) {
   .gate-topbar { padding: 14px 4vw; flex-wrap: wrap; }
   .ob-tools button { padding: 4px 8px; }
-  .ob-camera { inset: 0 4vw; display: grid; }
+  .ob-camera { inset: 0 4vw; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); }
   .ob-wing { width: 100%; grid-area: 1/1; pointer-events: none; transition: width 2.45s var(--ease); }
   .ob-west { justify-self: start; }
   .ob-east { justify-self: end; }
