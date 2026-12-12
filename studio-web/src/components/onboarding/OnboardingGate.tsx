@@ -22,14 +22,10 @@ function underlayClassName(phase: UnderlayPhase): string {
 }
 
 function syncMechanics(target: EventTarget, property: string) {
-  if (!(target instanceof Element)) return;
-  const slider = property === 'left' && target.matches('.ob-effort-thumb');
-  const cap = property === 'transform' && target.matches(':is(.model-chip,.ob-status) > span:first-child');
-  if (!slider && !cap) return;
+  if (property !== 'transform' || !(target instanceof Element) ||
+      !target.matches(':is(.model-chip,.ob-status) > span:first-child')) return;
   const stroke = target.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === property);
   if (!stroke?.effect) return;
-  void splashAudioEngine.followGear(stroke);
-  if (slider) return;
   const key = target.parentElement!;
   const { duration, delay = 0 } = stroke.effect.getComputedTiming();
   if (typeof duration !== 'number' || duration < 450) return;
@@ -95,7 +91,7 @@ function EnterDock({ lang, label, disabled, onEnter }: {
         disabled={disabled} onClick={onEnter}
         onAnimationStart={event => {
           if (event.target === event.currentTarget && event.animationName === 'ob-rebound' && !disabled) {
-            void splashAudioEngine.playButtonLift('enter');
+            void splashAudioEngine.playButtonLift();
           }
         }}>
         <MistRim lit />

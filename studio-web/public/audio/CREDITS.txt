@@ -13,25 +13,23 @@ https://freesound.org/people/Foxfire-/sounds/570754/
 Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
 The recordings were trimmed, filtered, speed-adjusted, faded and leveled.
 
-Mechanical door and controls
+Door and button recordings
 Creative Commons Zero 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 
 gate-unlock-rail.wav
-security_door_latch by T.I.B
-https://freesound.org/people/T.I.B/sounds/788709/
-Epic Metal Gate.flac by qubodup (buffered end stop)
-https://freesound.org/people/qubodup/sounds/184935/
-sliding large metal garage door - 1 by FOSSarts
-https://freesound.org/people/FOSSarts/sounds/761943/
+Dead bolt locking and unlocking by vintage2005
+https://freesound.org/people/vintage2005/sounds/444617/
+R18-37-Sliding Metal Door Closes.wav by craigsmith
+https://freesound.org/people/craigsmith/sounds/483225/
 
-Additional sources for both gate-unlock-rail.wav and gear-drive.wav
-sliding large metal garage door - 2 by FOSSarts
-https://freesound.org/people/FOSSarts/sounds/761944/
-Clockwork motor by robindouglasjohnson
-https://freesound.org/people/robindouglasjohnson/sounds/698991/
-Rachet_Joint by SoundsofTheMachine
-https://freesound.org/people/SoundsofTheMachine/sounds/789060/
+The latch and second catch come from a single deadbolt action. The rolling
+door and the impact are a continuous excerpt from the vintage effects
+recording digitized by Craig Smith. The excerpt was slowed at a fixed rate.
+
+button-release.wav
+Chunky Plastic Button being Pressed by Jeff.Sergeant
+https://freesound.org/people/Jeff.Sergeant/sounds/456505/
 
 Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
-Edited, filtered, time-scaled and mixed for the door travel and control loop.
+The excerpts were trimmed, equalized, faded and leveled.

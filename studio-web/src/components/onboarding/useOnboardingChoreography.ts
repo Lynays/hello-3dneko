@@ -64,7 +64,7 @@ export function useOnboardingChoreography(
 
   useEffect(() => {
     if (awake && (scene === 'left-cue' || scene === 'right-cue')) {
-      void splashAudioEngine.playButtonLift(scene === 'left-cue' ? 'left' : 'right');
+      void splashAudioEngine.playButtonLift();
     }
   }, [awake, scene]);
   return { scene, reduced };

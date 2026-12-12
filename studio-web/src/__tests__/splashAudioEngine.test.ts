@@ -114,7 +114,7 @@ describe('splashAudioEngine', () => {
     await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
     expect(fetchAudio.mock.calls).toEqual([
       ['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav'],
-      ['./audio/gate-unlock-rail.wav'], ['./audio/gear-drive.wav'],
+      ['./audio/gate-unlock-rail.wav'], ['./audio/button-release.wav'],
     ]);
     engine.playKeySound('sink', 95);
     engine.playKeySound('lock', 95);
@@ -134,7 +134,7 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
   });
 
-  it('shares a gear loop across moving controls and stops both loop and door on mute', async () => {
+  it('anchors the door on the latch and stops the recording on mute', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
     // A stronger stop at the end of the track must not shift the unlock cue.
@@ -142,51 +142,32 @@ describe('splashAudioEngine', () => {
     track[4410] = .15;
     track[ctx.sampleRate * 3] = .18;
     vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => track.buffer }));
-    vi.stubGlobal('requestAnimationFrame', vi.fn());
-    class Motion {
-      playState = 'running';
-      currentTime = 400;
-      effect = { getComputedTiming: () => ({ duration: 1000, delay: 0 }) };
-    }
-    vi.stubGlobal('CSSTransition', Motion);
     const engine = createSplashAudioEngine();
     engine.unlockAudio();
-    await engine.followGear(new Motion() as unknown as Animation);
-    await engine.followGear(new Motion() as unknown as Animation);
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
     engine.playDoorSound(500);
-    expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
-    const [drive, door] = ctx.createBufferSource.mock.results.map(r => r.value);
-    expect(drive.loop).toBe(true);
-    expect(drive.playbackRate.setTargetAtTime).toHaveBeenCalledOnce();
-    expect(drive.playbackRate.setTargetAtTime.mock.calls[0][0]).toBeLessThan(drive.playbackRate.value);
+    const door = ctx.createBufferSource.mock.results[0].value;
     expect(door.start.mock.calls[0][0]).toBeCloseTo(.383);
     engine.setSoundMode('off');
-    expect(drive.stop).toHaveBeenCalledOnce();
     expect(door.stop).toHaveBeenCalledOnce();
     engine.playDoorSound(500);
-    expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
+    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
   });
 
-  it('uses a softened release recording for lift and a quieter second enter accent', async () => {
+  it('plays one unpitched button release at lift-off and stays silent when muted', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
     vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
     const engine = createSplashAudioEngine();
-    await engine.playButtonLift('left');
-    await engine.playButtonLift('right');
-    await engine.playButtonLift('enter');
-    const sources = ctx.createBufferSource.mock.results.map(r => r.value);
-    expect(sources).toHaveLength(4);
+    await engine.playButtonLift();
+    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
+    const lift = ctx.createBufferSource.mock.results[0].value;
     expect(ctx.createOscillator).not.toHaveBeenCalled();
-    expect(sources.every(s => s.buffer === sources[0].buffer && s.playbackRate.value < .65)).toBe(true);
-    for (let i = 1; i < sources.length; i++) {
-      expect(sources[i].playbackRate.value).toBeLessThan(sources[i - 1].playbackRate.value);
-    }
-    expect(sources[0].start.mock.calls[0][0]).toBeCloseTo(.207);
-    expect(ctx.createGain.mock.results.at(-1)?.value.gain.value).toBeLessThan(.5);
+    expect(lift.playbackRate.value).toBe(1);
+    expect(lift.start.mock.calls[0][0]).toBeCloseTo(.207);
     engine.setSoundMode('off');
-    await engine.playButtonLift('enter');
-    expect(ctx.createBufferSource).toHaveBeenCalledTimes(4);
+    await engine.playButtonLift();
+    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
   });
 
   it('persists <= 2MB audio in localStorage and falls back to object URL above 2MB', async () => {

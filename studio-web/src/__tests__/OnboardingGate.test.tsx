@@ -60,6 +60,22 @@ describe('OnboardingGate component', () => {
     expect(sound).toHaveBeenCalledOnce();
   });
 
+  it('keeps the effort slider silent across detents', () => {
+    const key = vi.spyOn(splashAudioEngine, 'playKeySound');
+    const lift = vi.spyOn(splashAudioEngine, 'playButtonLift');
+    const { container } = render(<OnboardingGate />);
+    const thumb = container.querySelector('.ob-effort-thumb')!;
+    const animations = vi.fn(() => []);
+    Object.defineProperty(thumb, 'getAnimations', { value: animations });
+    for (const propertyName of ['left', 'transform', 'left']) {
+      fireEvent(thumb, Object.assign(new Event('transitionstart', { bubbles: true }), { propertyName }));
+    }
+    tick(100);
+    expect(animations).not.toHaveBeenCalled();
+    expect(key).not.toHaveBeenCalled();
+    expect(lift).not.toHaveBeenCalled();
+  });
+
   it('accepts an early probe, plays both guides, then waits for the doors after server confirmation', async () => {
     const passed = makeMockServerState({
       onboarding_completed: false,

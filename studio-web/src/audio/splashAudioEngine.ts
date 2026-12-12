@@ -170,8 +170,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       _reverbNode.connect(_audioCtx.destination);
       for (const name of Object.keys(clips) as Clip[]) {
         const ready = loadClip(_audioCtx, name);
-        if (name === 'gear') gearReady = ready;
-        if (name === 'sink') liftReady = ready;
+        if (name === 'lift') liftReady = ready;
       }
     }
     return _audioCtx;
@@ -417,7 +416,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   }
 
   const clips = {
-    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-unlock-rail', gear: 'gear-drive',
+    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-unlock-rail', lift: 'button-release',
   };
   type Clip = keyof typeof clips;
   const recordings = new Map<Clip, { buffer: AudioBuffer; peakTime: number }>();
@@ -449,7 +448,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     source.onended = () => { source.disconnect(); contacts.delete(source); };
   }
 
-  function playContact(action: Exclude<Clip, 'gear'>, msToImpact: number): void {
+  function playContact(action: Clip, msToImpact: number): void {
     const ctx = _audioCtx;
     const sound = recordings.get(action);
     if (_soundMode === 'off' || !ctx || ctx.state !== 'running' || !sound) return;
@@ -466,109 +465,26 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playContact(action, msToImpact);
   }
 
-  // The latch peak anchors a single stereo take including the rail movement.
+  // The latch peak anchors the entire door recording, including the buffered stop.
   function playDoorSound(msToUnlock: number): void {
     playContact('door', msToUnlock);
   }
 
-  // Overlapping keys and rapid slider detents drive the same continuous loop.
-  let gearReady: Promise<void> | undefined;
-  let drive: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
-  const strokes = new Set<Animation>();
-
-  function stopDrive(): void {
-    if (!drive) return;
-    const { source, gain } = drive;
-    drive = null;
-    strokes.clear();
-    document.removeEventListener('visibilitychange', stopDrive);
-    const now = gain.context.currentTime;
-    gain.gain.setTargetAtTime(0, now, .022);
-    source.stop(now + .12);
-  }
-
-  async function followGear(stroke: Animation): Promise<void> {
-    await gearReady;
-    const ctx = _audioCtx;
-    const sound = recordings.get('gear');
-    if (!ctx || ctx.state !== 'running' || !sound || _soundMode === 'off' || stroke.playState !== 'running') return;
-    strokes.add(stroke);
-    if (drive) return;
-    const source = ctx.createBufferSource();
-    const gain = ctx.createGain();
-    source.buffer = sound.buffer;
-    source.loop = true;
-    // Let the shared train coast down without pitching up on each new detent.
-    source.playbackRate.value = .94;
-    source.playbackRate.setTargetAtTime(.51, ctx.currentTime, .76);
-    gain.gain.value = 0;
-    source.connect(gain);
-    gain.connect(ctx.destination);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
-    drive = { source, gain };
-    document.addEventListener('visibilitychange', stopDrive);
-    let lastMotion = ctx.currentTime;
-    source.start();
-    const update = () => {
-      if (drive?.source !== source) return;
-      let speed = 0;
-      for (const motion of strokes) {
-        const timing = motion.effect?.getComputedTiming();
-        if (motion.playState !== 'running' || !timing || typeof timing.duration !== 'number' || !timing.duration) {
-          strokes.delete(motion);
-          continue;
-        }
-        // Use elapsed time. Eased CSS progress reaches the end before the catch engages.
-        const fraction = (Number(motion.currentTime) - (timing.delay ?? 0)) / timing.duration;
-        const progress = Math.max(0, Math.min(1, fraction));
-        const slider = motion instanceof CSSTransition && motion.transitionProperty === 'left';
-        const travel = slider ? 1 - progress * .72 : .26 + .74 * Math.sin(Math.PI * Math.min(1, progress / .86));
-        speed = Math.max(speed, travel);
-      }
-      const now = ctx.currentTime;
-      if (strokes.size) lastMotion = now;
-      // Keep the flywheel turning across detents and direction reversals.
-      if (now - lastMotion > .21 || document.hidden) return stopDrive();
-      gain.gain.setTargetAtTime(.76 * speed, now, strokes.size ? .028 : .058);
-      requestAnimationFrame(update);
-    };
-    update();
-  }
-
   function stopMechanics(): void {
-    stopDrive();
     for (const source of contacts) source.stop();
     contacts.clear();
   }
 
   let liftReady: Promise<void> | undefined;
-  async function playButtonLift(step: 'left' | 'right' | 'enter'): Promise<void> {
+  async function playButtonLift(): Promise<void> {
     const ctx = ensureAudioEngine();
     if (!ctx || ctx.state !== 'running') return;
     // The button releases after the first 16% of its 1.4 s rebound.
-    const launch = ctx.currentTime + .224 - Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
+    const launch = ctx.currentTime + .224;
     await liftReady;
-    const sound = recordings.get('sink');
-    if (!sound || _soundMode === 'off' || ctx !== _audioCtx || ctx.currentTime > launch) return;
-    const rate = { left: .55, right: .51, enter: .46 }[step];
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 530;
-    filter.Q.value = -3;
-    filter.connect(ctx.destination);
-    const play = (offset: number, level: number, speed: number) => {
-      const source = ctx.createBufferSource();
-      const gain = ctx.createGain();
-      source.buffer = sound.buffer;
-      source.playbackRate.value = speed;
-      gain.gain.value = level;
-      source.connect(gain);
-      gain.connect(filter);
-      trackContact(source);
-      source.start(Math.max(ctx.currentTime, launch + offset - sound.peakTime / speed));
-    };
-    play(0, 1, rate);
-    if (step === 'enter') play(.2, .26, rate * .82);
+    if (ctx === _audioCtx && ctx.currentTime <= launch) {
+      playContact('lift', (launch - ctx.currentTime) * 1000);
+    }
   }
 
   function playSplashSound(modeOverride?: SplashSoundMode): void {
@@ -711,7 +627,6 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playButtonLift,
     playKeySound,
     playDoorSound,
-    followGear,
     stopMechanics,
     importAudioFile,
     applyCustomAudioDataUrl,
