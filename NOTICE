@@ -33,3 +33,6 @@ Additional Component Licenses:
 - Bundled offline Orbitron font (`frontend/fonts/orbitron-600.woff2` and
   `website/assets/fonts/orbitron-600.woff2`) is licensed under SIL OFL 1.1
   (see `frontend/fonts/OFL.txt`).
+- Offline subsets of Glow Sans SC Extended Bold and Normal Light by the Glow Sans
+  project (https://github.com/welai/glow-sans) are licensed under SIL OFL 1.1.
+  See studio-web/public/fonts/OFL-GlowSans.txt for attribution and terms.

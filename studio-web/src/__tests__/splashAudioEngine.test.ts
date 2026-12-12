@@ -10,9 +10,12 @@ import {
 function makeMockAudioContext(state: AudioContextState = 'running') {
   const mkNode = () => ({
     type: 'sine',
+    context: { currentTime: 0 },
+    playbackRate: { value: 1, setTargetAtTime: vi.fn() },
     frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), value: 0 },
     Q: { value: 0 },
     gain: {
+      setTargetAtTime: vi.fn(),
       value: 0,
       setValueAtTime: vi.fn(),
       linearRampToValueAtTime: vi.fn(),
@@ -29,6 +32,8 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
   const ctx = {
     state,
     currentTime: 0,
+    baseLatency: .005,
+    outputLatency: .012,
     sampleRate: 44100,
     destination: {},
     resume,
@@ -37,8 +42,13 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
     createBiquadFilter: vi.fn(() => mkNode()),
     createConvolver: vi.fn(() => mkNode()),
     createPeriodicWave: vi.fn(() => ({})),
-    createBuffer: vi.fn((_ch: number, len: number) => ({
-      getChannelData: () => new Float32Array(len),
+    createBuffer: vi.fn((count: number, len: number) => {
+      const channels = Array.from({ length: count }, () => new Float32Array(len));
+      return { getChannelData: (channel: number) => channels[channel] };
+    }),
+    decodeAudioData: vi.fn(async (input: ArrayBuffer) => ({
+      sampleRate: 44100,
+      getChannelData: () => new Float32Array(input),
     })),
     createBufferSource: vi.fn(() => mkNode()),
   };
@@ -85,6 +95,74 @@ describe('splashAudioEngine', () => {
     engine.setSoundMode('off');
     engine.playSplashSound();
     expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
+  });
+
+  it('loads local recordings once and aligns their individual peaks with contact', async () => {
+    const fetchAudio = vi.fn(async (url: string) => {
+      const samples = new Float32Array(2000);
+      samples[url.endsWith('sink.wav') ? 560 : 415] = -.1;
+      return { ok: true, arrayBuffer: async () => samples.buffer };
+    });
+    vi.stubGlobal('fetch', fetchAudio);
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    const engine = createSplashAudioEngine();
+    engine.playKeySound('sink');
+    expect(ctx.createBufferSource).not.toHaveBeenCalled();
+    engine.unlockAudio();
+    engine.unlockAudio();
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(3));
+    expect(fetchAudio.mock.calls).toEqual([
+      ['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav'],
+      ['./audio/water-drop.wav'],
+    ]);
+    engine.playKeySound('sink', 95);
+    engine.playKeySound('lock', 95);
+    engine.playKeySound('sink');
+    const buffers = ctx.createBufferSource.mock.results.map(r => r.value.buffer);
+    expect(buffers[0]).not.toBe(buffers[1]);
+    expect(buffers[2]).toBe(buffers[0]);
+    for (const [index, buffer] of buffers.slice(0, 2).entries()) {
+      const samples = buffer.getChannelData(0).map(Math.abs);
+      const peak = Math.max(...samples);
+      const start = ctx.createBufferSource.mock.results[index].value.start.mock.calls[0][0];
+      const heard = start + samples.indexOf(peak) / ctx.sampleRate + ctx.baseLatency + ctx.outputLatency;
+      expect(heard).toBeCloseTo(.095, 5);
+    }
+    engine.setSoundMode('off');
+    engine.playKeySound('lock');
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
+  });
+
+  it('cancels a pending drop if the doors open before decoding completes', async () => {
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
+    const engine = createSplashAudioEngine();
+    const pending = engine.playButtonLift();
+    engine.stopMechanics();
+    await pending;
+    expect(ctx.createBufferSource).not.toHaveBeenCalled();
+    await engine.playButtonLift();
+    const drop = ctx.createBufferSource.mock.results[0].value;
+    engine.stopMechanics();
+    expect(drop.stop).toHaveBeenCalledOnce();
+  });
+
+  it('plays a single water drop at lift-off and stays silent when muted', async () => {
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
+    const engine = createSplashAudioEngine();
+    await engine.playButtonLift();
+    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
+    const lift = ctx.createBufferSource.mock.results[0].value;
+    expect(ctx.createOscillator).not.toHaveBeenCalled();
+    expect(lift.playbackRate.value).toBe(1);
+    expect(lift.start.mock.calls[0][0]).toBeCloseTo(.207);
+    engine.setSoundMode('off');
+    await engine.playButtonLift();
+    expect(ctx.createBufferSource).toHaveBeenCalledOnce();
   });
 
   it('persists <= 2MB audio in localStorage and falls back to object URL above 2MB', async () => {

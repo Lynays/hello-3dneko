@@ -49,12 +49,13 @@ export function resolveModelMeta(modelId: string): ModelMeta {
 }
 
 export interface ModelPickerProps {
+  variant?: 'default' | 'onboarding';
   agent: StudioAgent | null;
   activeModel: string;
   activeEffort: string;
 }
 
-export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerProps) {
+export function ModelPicker({ variant = 'default', agent, activeModel, activeEffort }: ModelPickerProps) {
   const { lang, t } = useI18n();
   const setServerState = useServerStore((s) => s.setServerState);
   const showToast = useUiStore((s) => s.showToast);
@@ -62,11 +63,13 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
   const [customInput, setCustomInput] = useState('');
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [probing, setProbing] = useState(false);
+  const effortRequest = useRef(0);
   const isPointerDraggingRef = useRef(false);
   const draggingIdxRef = useRef<number | null>(null);
 
   useEffect(() => {
     // Reset local drag state when switching active agent
+    effortRequest.current++;
     isPointerDraggingRef.current = false;
     draggingIdxRef.current = null;
     setDraggingIdx(null);
@@ -101,12 +104,17 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
   const probeLbl = t('probeModelsBtn');
 
   const commitEffort = async (idx: number) => {
+    const request = ++effortRequest.current;
+    // Keep the thumb at the released detent while the preference is saved.
+    setDraggingIdx(idx);
     const lv = EFFORT_LEVELS[idx] || EFFORT_LEVELS[0];
     try {
       const updated = await StudioAPI.setPreferences({ agent_id: agent.id, effort: lv.id });
-      setServerState(updated);
+      if (request === effortRequest.current) setServerState(updated);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      if (request === effortRequest.current && draggingIdxRef.current === null) setDraggingIdx(null);
     }
   };
 
@@ -144,14 +152,13 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
     isPointerDraggingRef.current = false;
     const finalIdx = draggingIdxRef.current;
     draggingIdxRef.current = null;
-    setDraggingIdx(null);
     if (finalIdx !== null) {
       void commitEffort(finalIdx);
     }
   };
 
   return (
-    <div className="prism-panel" style={{ '--prism-rgb': meta.rgb } as CSSProperties}>
+    <div className={`prism-panel ${variant === 'onboarding' ? 'ob-picker' : ''}`} style={{ '--fill': `${displayIdx * 25}%`, '--prism-rgb': meta.rgb } as CSSProperties}>
       <div className="prism-top-row">
         <div className="row" style={{ gap: 6, minWidth: 0 }}>
           <span className="frame-tag">{modelTitle}</span>
@@ -211,6 +218,7 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
                 key={m || '__default__'}
                 type="button"
                 data-pm={m}
+                aria-pressed={sel}
                 className={`model-chip ${sel ? 'is-selected' : ''}`.trim()}
                 style={{ '--tile-rgb': tm.rgb } as CSSProperties}
                 title={label}
@@ -228,6 +236,13 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
       <div className="effort-inline">
         <span className="frame-tag">{effTitle}</span>
         <div className="effort-slider-col">
+          {variant === 'onboarding' && (
+            <div className="ob-effort" aria-hidden="true"
+              style={{ '--effort-ratio': displayIdx / (EFFORT_LEVELS.length - 1) } as CSSProperties}>
+              <div className="ob-effort-track"><div className="ob-effort-fill" /></div>
+              <div className="ob-effort-thumb" />
+            </div>
+          )}
           <input
             type="range"
             className="effort-slider"
@@ -235,6 +250,7 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
             max={EFFORT_LEVELS.length - 1}
             step={1}
             value={displayIdx}
+            aria-valuetext={effortLabel(displayEffort.id, lang)}
             aria-label={effTitle}
             onPointerDown={() => {
               isPointerDraggingRef.current = true;
@@ -247,14 +263,14 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
             }}
             onChange={(e) => {
               const idx = Number(e.target.value);
-              draggingIdxRef.current = idx;
-              setDraggingIdx(idx);
-              if (!isPointerDraggingRef.current) {
-                draggingIdxRef.current = null;
-                setDraggingIdx(null);
+              if (isPointerDraggingRef.current) {
+                draggingIdxRef.current = idx;
+                setDraggingIdx(idx);
+              } else {
                 void commitEffort(idx);
               }
             }}
+            onPointerCancel={releasePointerDrag}
             onPointerUp={releasePointerDrag}
             onMouseUp={releasePointerDrag}
             onTouchEnd={releasePointerDrag}
@@ -269,7 +285,6 @@ export function ModelPicker({ agent, activeModel, activeEffort }: ModelPickerPro
                 className={`effort-tick-btn ${i === displayIdx ? 'is-active' : ''}`.trim()}
                 onClick={() => {
                   draggingIdxRef.current = null;
-                  setDraggingIdx(null);
                   void commitEffort(i);
                 }}
               >

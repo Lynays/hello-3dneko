@@ -118,6 +118,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   function setSoundMode(mode: SplashSoundMode): void {
     if (mode === 'custom' && !_customAudioEl) return;
     _soundMode = VALID_MODES.has(mode) ? mode : config.DEFAULT_SOUND_MODE;
+    if (_soundMode === 'off') stopMechanics();
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(STORAGE_MODE_KEY, _soundMode);
@@ -167,6 +168,10 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       _reverbNode = _audioCtx.createConvolver();
       _reverbNode.buffer = irBuf;
       _reverbNode.connect(_audioCtx.destination);
+      for (const name of Object.keys(clips) as Clip[]) {
+        const ready = loadClip(_audioCtx, name);
+        if (name === 'lift') liftReady = ready;
+      }
     }
     return _audioCtx;
   }
@@ -179,6 +184,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   }
 
   function stopActiveSound(): void {
+    stopMechanics();
     for (const n of _activeNodes) {
       try {
         n.stop();
@@ -409,6 +415,74 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
+  const clips = {
+    sink: 'mx-brown-sink', lock: 'mx-brown-lock', lift: 'water-drop',
+  };
+  type Clip = keyof typeof clips;
+  const recordings = new Map<Clip, { buffer: AudioBuffer; peakTime: number }>();
+  const contacts = new Set<AudioBufferSourceNode>();
+
+  async function loadClip(ctx: AudioContext, action: Clip): Promise<void> {
+    try {
+      const response = await fetch(`./audio/${clips[action]}.wav`);
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (ctx !== _audioCtx) return;
+      // Align the contact itself, including after the device resamples the recording.
+      const samples = buffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 1; i < samples.length; i++) {
+        if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
+      }
+      recordings.set(action, { buffer, peakTime: peak / buffer.sampleRate });
+    } catch {
+      // Missing or unsupported local audio must never interrupt onboarding.
+    }
+  }
+
+  function trackContact(source: AudioBufferSourceNode): void {
+    contacts.add(source);
+    source.onended = () => { source.disconnect(); contacts.delete(source); };
+  }
+
+  function playContact(action: Clip, msToImpact: number): void {
+    const ctx = _audioCtx;
+    const sound = recordings.get(action);
+    if (_soundMode === 'off' || !ctx || ctx.state !== 'running' || !sound) return;
+    const latency = Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
+    const impact = ctx.currentTime + msToImpact / 1000 - latency;
+    const source = ctx.createBufferSource();
+    source.buffer = sound.buffer;
+    source.connect(ctx.destination);
+    trackContact(source);
+    source.start(Math.max(ctx.currentTime, impact - sound.peakTime));
+  }
+
+  function playKeySound(action: 'sink' | 'lock', msToImpact = 0): void {
+    playContact(action, msToImpact);
+  }
+
+  let liftSequence = 0;
+  function stopMechanics(): void {
+    // Invalidate a drop that is still decoding when the doors start moving.
+    liftSequence++;
+    for (const source of contacts) source.stop();
+    contacts.clear();
+  }
+
+  let liftReady: Promise<void> | undefined;
+  async function playButtonLift(): Promise<void> {
+    const ctx = ensureAudioEngine();
+    if (!ctx || ctx.state !== 'running') return;
+    // The button releases after the first 16% of its 1.4 s rebound.
+    const launch = ctx.currentTime + .224;
+    const sequence = ++liftSequence;
+    await liftReady;
+    if (sequence === liftSequence && ctx === _audioCtx && ctx.currentTime <= launch) {
+      playContact('lift', (launch - ctx.currentTime) * 1000);
+    }
+  }
+
   function playSplashSound(modeOverride?: SplashSoundMode): void {
     const mode = modeOverride || _soundMode;
     if (mode === 'off') return;
@@ -529,6 +603,8 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   function configureForTest(nextConfig: Partial<MaintainerAudioConfig>): void {
     config = { ...MAINTAINER_AUDIO_CONFIG, ...nextConfig };
     _audioCtx = null;
+    stopMechanics();
+    recordings.clear();
     _reverbNode = null;
     _glottalWave = null;
     _noiseBuffer = null;
@@ -544,6 +620,9 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     unlockAudio,
     stopActiveSound,
     playSplashSound,
+    playButtonLift,
+    playKeySound,
+    stopMechanics,
     importAudioFile,
     applyCustomAudioDataUrl,
     clearCustomAudio,

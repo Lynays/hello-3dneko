@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 import { useI18n } from '../../i18n/useI18n';
 import { desktopBridge } from '../../platform/desktopBridge';
@@ -6,10 +6,13 @@ import { selectActiveAgent, useServerStore } from '../../stores/serverStore';
 import { useSplashStore, type UnderlayPhase } from '../../stores/splashStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
-import type { BackendInfo, Lang, StudioServerState } from '../../types/studio';
 import { fmtMs } from '../../utils/studioFormat';
-import { CopyIcon, CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
+import { CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
 import { ModelPicker } from '../shared/ModelPicker';
+
+import { useOnboardingChoreography, DOOR_OPEN_MS, doorTiming } from './useOnboardingChoreography';
+import { GuideText, guideDuration } from './GuideText';
+import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
 function underlayClassName(phase: UnderlayPhase): string {
   if (phase === 'pre') return 'splash-underlay-pre';
@@ -18,55 +21,84 @@ function underlayClassName(phase: UnderlayPhase): string {
   return '';
 }
 
-function buildOnboardingPrompt(S: StudioServerState | null, backendInfo: BackendInfo, lang: Lang): string {
-  const chk = S?.onboarding_checks || { blender_ok: false, agent_ok: false, ready: false };
-  const bl = S?.blender;
-  const ag = selectActiveAgent(S);
-  const studioUrl = backendInfo.displayUrl || (typeof window !== 'undefined' ? window.location.origin : '');
-  const mcpUrl = backendInfo.mcpUrl || `${studioUrl}/mcp`;
-  const activeModel = (ag && S?.active_models?.[ag.id]) || '';
+function syncMechanics(target: EventTarget, property: string) {
+  if (property !== 'transform' || !(target instanceof Element) ||
+      !target.matches(':is(.model-chip,.ob-status) > span:first-child')) return;
+  const stroke = target.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === property);
+  if (!stroke?.effect) return;
+  const key = target.parentElement!;
+  const { duration, delay = 0 } = stroke.effect.getComputedTiming();
+  if (typeof duration !== 'number' || duration < 450) return;
+  const impact = delay + duration * .8;
+  const action = key.matches('.is-selected,[data-passed="true"]') ? 'lock' : 'sink';
+  const cue = () => {
+    if (stroke.playState !== 'running' || !key.isConnected || document.hidden ||
+        key.closest('[data-opening="true"]')) return;
+    const ms = impact - Number(stroke.currentTime);
+    if (ms > 100) requestAnimationFrame(cue);
+    else if (ms > -25) splashAudioEngine.playKeySound(action, ms);
+  };
+  requestAnimationFrame(cue);
+}
 
-  if (lang === 'en') {
-    return [
-      'If you are an AI Agent, please complete the deployment of this Hello 3DNeko Studio:',
-      `- Studio URL: ${studioUrl}  |  MCP Endpoint: ${mcpUrl}`,
-      `- Check 1 [Headless Blender]: ${
-        chk.blender_ok && bl
-          ? `PASS (v${bl.version}, ${bl.cycles_device})`
-          : 'INCOMPLETE — ensure Blender 4.x/5.x is installed and HELLO_3DNEKO_BLENDER_EXE is exported, then call POST /api/blender/probe.'
-      }`,
-      `- Check 2 [Agent / MCP Handshake]: ${
-        chk.agent_ok && S?.last_handshake
-          ? `PASS (${S.last_handshake.agent_name}, ${fmtMs(S.last_handshake.latency_ms)})`
-          : 'INCOMPLETE — select an installed CLI (codex/claude/gemini) or connect via MCP (python run_pipeline.py studio-mcp), then verify POST /api/agents/ping.'
-      }`,
-      `- Active Agent: ${ag ? `${ag.name} (${ag.protocol})` : '-'}  |  Selected Model: ${activeModel || 'default'}`,
-      'Once both checks return PASS, the Studio unlocks automatically.',
-    ].join('\n');
+function bounceOnClick(target: EventTarget) {
+  const button = target instanceof Element ? target.closest('button') : null;
+  if (!button || button.disabled || !button.animate || button.matches('.model-chip, .effort-tick-btn, [role="combobox"]')) return;
+
+  // Pick up an in-flight cue or a rapid second click without snapping to rest.
+  const start = getComputedStyle(button).transform;
+  for (const motion of button.getAnimations()) {
+    if (motion.id === 'ob-click' || (motion instanceof CSSAnimation && motion.animationName === 'ob-rebound')) {
+      motion.cancel();
+    }
   }
+  const lift = button.matches('.ob-action, .ob-actions button, .ob-enter') ? 11 : 5;
+  button.animate([
+    { transform: start, offset: 0, easing: 'ease-out' },
+    { transform: 'translateY(3px) scale(1.04,.87)', offset: .13, easing: 'cubic-bezier(.27,0,.5,.74)' },
+    { transform: `translateY(-${lift * .42}px) scale(.975,1.075)`, offset: .23, easing: 'cubic-bezier(.24,.68,.52,1)' },
+    { transform: `translateY(-${lift}px) scale(.995,1.01)`, offset: .42, easing: 'cubic-bezier(.44,0,.81,.54)' },
+    { transform: 'translateY(1.8px) scale(1.02,.94)', offset: .66, easing: 'ease-out' },
+    { transform: `translateY(-${lift * .24}px) scale(.994,1.016)`, offset: .81, easing: 'ease-in' },
+    { transform: 'translateY(.5px) scale(1.005,.99)', offset: .93, easing: 'ease-out' },
+    { offset: 1 },
+  ], { id: 'ob-click', duration: 740 });
+}
 
-  return [
-    '如果你是 AI Agent，请协助用户完成此 Hello 3DNeko Studio 的本地部署与联调：',
-    `- Studio 地址：${studioUrl}  |  MCP 端点：${mcpUrl}`,
-    `- 检验 1 [无头 Blender]：${
-      chk.blender_ok && bl
-        ? `已通过（v${bl.version} · ${bl.cycles_device}）`
-        : '未通过 — 请确认本机已安装 Blender 4.x/5.x 并设置环境变量 HELLO_3DNEKO_BLENDER_EXE，然后调用 POST /api/blender/probe 验证。'
-    }`,
-    `- 检验 2 [Agent / MCP 握手]：${
-      chk.agent_ok && S?.last_handshake
-        ? `已通过（${S.last_handshake.agent_name} · ${fmtMs(S.last_handshake.latency_ms)}）`
-        : '未通过 — 请确认已安装可用 CLI（codex / claude / gemini）或通过 MCP 接入（python run_pipeline.py studio-mcp），并完成 POST /api/agents/ping 握手。'
-    }`,
-    `- 当前选中 Agent：${ag ? `${ag.name}（${ag.protocol}）` : '-'} |  当前模型：${activeModel || '默认配置'}`,
-    '两项检验全部亮绿灯后，点击「进入工作台」即可解锁使用。',
-  ].join('\n');
+function MistRim({ lit }: { lit: boolean }) {
+  return <span className="ob-halo" data-lit={lit} aria-hidden="true">
+    <i className="ob-ray" />
+  </span>;
+}
+
+function EnterDock({ lang, label, disabled, onEnter }: {
+  lang: 'zh' | 'en'; label: string; disabled: boolean; onEnter: () => void;
+}) {
+  const prefix = lang === 'en' ? 'Now, welcome to ' : '现在，欢迎来到 ';
+  const brand = 'Hello Neko';
+  const pace = lang === 'en' ? 56 : 86;
+  const glyphs = (words: string, start: number) => Array.from(words, (ch, i) =>
+    <span key={i} style={{ '--glyph-offset': `${(start + i) * pace}ms` } as CSSProperties}>{ch}</span>);
+  return <div className="ob-enter-dock" style={{
+    '--welcome-duration': `${(Array.from(prefix + brand).length - 1) * pace + 680}ms`,
+  } as CSSProperties}>
+    <p className="ob-welcome" id="ob-welcome" key={lang}>
+      <span className="ob-welcome-accessible">{prefix}{brand}</span>
+      <span aria-hidden="true">{glyphs(prefix, 0)}<b>{glyphs(brand, Array.from(prefix).length)}</b></span>
+    </p>
+    <div className="ob-enter-stage">
+      <button className="ob-enter" type="button" id="ob-btn-enter" aria-describedby="ob-welcome"
+        disabled={disabled} onClick={onEnter}>
+        <MistRim lit />
+        {label} <span aria-hidden="true">↗</span>
+      </button>
+    </div>
+  </div>;
 }
 
 export function OnboardingGate() {
   const { lang, t } = useI18n();
   const serverState = useServerStore((s) => s.serverState);
-  const backendInfo = useServerStore((s) => s.backendInfo);
   const setServerState = useServerStore((s) => s.setServerState);
 
   const underlayPhase = useSplashStore((s) => s.underlayPhase);
@@ -77,21 +109,14 @@ export function OnboardingGate() {
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [copiedGuide, setCopiedGuide] = useState(false);
   const [probingBlender, setProbingBlender] = useState(false);
   const [browsingBlender, setBrowsingBlender] = useState(false);
+  const [manualPath, setManualPath] = useState('');
   const [testingHello, setTestingHello] = useState(false);
   const [testingMcp, setTestingMcp] = useState(false);
-  const [entering, setEntering] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
-  const showGate = !serverState?.onboarding_completed;
+  const door = useUiStore(s => s.onboardingDoor);
+  const setDoor = useUiStore(s => s.setOnboardingDoor);
+  const splashHidden = useSplashStore(s => s.phase === 'hidden');
   const underlayCls = underlayClassName(underlayPhase);
   const showSoundPicker = splashAudioEngine.getSnapshot().showSoundPicker;
   const isDesktop = desktopBridge.isDesktop();
@@ -102,8 +127,27 @@ export function OnboardingGate() {
   const hs = serverState?.last_handshake;
   const activeModel = (ag && serverState?.active_models?.[ag.id]) || '';
   const activeEffort = (ag && serverState?.active_efforts?.[ag.id]) || '';
-  const passCount = (chk.blender_ok ? 1 : 0) + (chk.agent_ok ? 1 : 0);
-  const promptText = buildOnboardingPrompt(serverState, backendInfo, lang);
+  const leftTitle = t('obGuideLeftTitle'), rightTitle = t('obGuideRightTitle');
+  const leftText = t('obGuideLeft'), rightText = t('obGuideRight');
+  const pace = lang === 'zh' ? 82 : 43;
+  const { scene, reduced, skipCaption, welcomeSkipped, finishWelcome } = useOnboardingChoreography(
+    splashHidden && !!serverState, chk.blender_ok, chk.ready,
+    guideDuration(leftTitle, leftText, pace), guideDuration(rightTitle, rightText, pace),
+  );
+  const left = scene.startsWith('left');
+  const right = scene.startsWith('right');
+  const entering = scene === 'enter';
+  const doorsAtRest = scene === 'settle' || entering;
+  const opening = door === 'opening';
+  const focus = opening ? 'wide' : scene.includes('rise') ? 'rising' : left ? 'left' : right ? 'right' : scene;
+
+  useEffect(() => {
+    if (!opening) return;
+    // A quick entry can interrupt the button's scheduled water drop.
+    splashAudioEngine.stopMechanics();
+    const timer = setTimeout(() => setDoor('idle'), reduced ? 80 : DOOR_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [opening, reduced, setDoor]);
 
   const blVerDisplay = bl?.probed
     ? `v${bl.version} · ${bl.cycles_device}`
@@ -121,13 +165,6 @@ export function OnboardingGate() {
     }
   };
 
-  const handleCopyGuide = async () => {
-    await desktopBridge.copyText(promptText);
-    setCopiedGuide(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedGuide(false), 1800);
-  };
-
   const handleProbeBlender = async () => {
     setProbingBlender(true);
     try {
@@ -142,21 +179,29 @@ export function OnboardingGate() {
     }
   };
 
-  const handleBrowseBlender = async () => {
+  const applyBlenderPath = async (path: string) => {
+    if (!path.trim()) return;
+    setBrowsingBlender(true);
     try {
-      const picked = await desktopBridge.pickFile({
-        title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
-        filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
-      });
-      if (!picked) return;
-      setBrowsingBlender(true);
-      const res = await StudioAPI.setBlenderPath(picked);
+      const res = await StudioAPI.setBlenderPath(path.trim());
       if (res.state) setServerState(res.state);
       showToast(`Blender v${res.blender.version} (${res.blender.cycles_device})`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
     } finally {
       setBrowsingBlender(false);
+    }
+  };
+
+  const handleBrowseBlender = async () => {
+    try {
+      const picked = await desktopBridge.pickFile({
+        title: lang === 'en' ? 'Select Blender Executable' : '选择 Blender 可执行文件',
+        filters: [{ name: 'Blender', extensions: ['exe', 'app', '*'] }],
+      });
+      if (picked) await applyBlenderPath(picked);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
     }
   };
 
@@ -190,242 +235,147 @@ export function OnboardingGate() {
   };
 
   const handleEnterStudio = async () => {
-    setEntering(true);
+    if (!chk.ready || door !== 'idle') return;
+    setDoor('requesting');
     try {
       const updated = await StudioAPI.completeOnboarding();
       setServerState(updated);
+      setDoor('opening');
     } catch (err) {
+      setDoor('idle');
       showToast(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      setEntering(false);
     }
   };
 
-  return (
-    <div id="onboarding-view" className={`gate-screen ${showGate ? '' : 'hidden'} ${underlayCls}`.trim()}>
-      <div className="gate-topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <CubeIcon sizeClass="md" />
-          </div>
-          <div>
-            <div className="row" style={{ gap: 6 }}>
-              <h1 className="brand-title">Hello 3DNeko Studio</h1>
-              <span className="frame-tag frame-tag-accent">v0.2.1 · BY GuanXuanCS</span>
-            </div>
-            <div id="ob-subtitle" className="brand-sub">
-              {t('obSubtitle')}
-            </div>
-          </div>
-        </div>
-        <div className="row">
-          <button id="ob-btn-replay" type="button" className="btn" onClick={() => playSplash(true)}>
-            Hello Neko
-          </button>
-          {showSoundPicker && (
-            <button
-              id="ob-btn-splash-sound"
-              type="button"
-              className="btn"
-              aria-expanded={soundPopoverOpen}
-              aria-controls="splash-sound-popover"
-              onClick={(e) => {
-                e.stopPropagation();
-                splashAudioEngine.unlockAudio();
-                toggleSoundPopover();
-              }}
-            >
-              {t('splashSoundBtn')}
-            </button>
-          )}
-          <button id="ob-btn-lang" type="button" className="btn mono" onClick={() => void handleToggleLang()}>
-            {t('langBtn')}
-          </button>
-          <button id="ob-btn-theme" type="button" className="btn" onClick={() => toggleTheme()}>
-            {t('themeBtn')}
-          </button>
-        </div>
+  const selectAgent = async (id: string) => {
+    try {
+      await StudioAPI.selectAgent(id);
+      setServerState(await StudioAPI.getState());
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const guideSide = (left && scene !== 'left-rise') || scene === 'right-rise' ? 'left'
+    : right || doorsAtRest ? 'right' : null;
+  const guide = guideSide && <GuideText key={guideSide + lang}
+    title={guideSide === 'left' ? leftTitle : rightTitle}
+    body={guideSide === 'left' ? leftText : rightText} pace={pace} />;
+
+  const titleBlock = (side: 'left' | 'right', passed: boolean) => {
+    const blender = side === 'left';
+    const n = blender ? '1' : '2';
+    return <header className="ob-panel-head">
+      <div className="ob-specimen" aria-hidden="true">
+        <div className="ob-orbit" />
+        <img src={`/assets/onboarding/${blender ? 'torus' : 'link'}.webp`} alt="" />
       </div>
+      <h2 id={`ob-chk${n}-title`}>{t(blender ? 'obChk1' : 'obChk2')}</h2>
+      <span id={`ob-chk${n}-badge`} className="ob-status" data-passed={passed}>
+        <span>{passed ? t('obPassed') : t(blender ? 'obUnchecked' : 'obNotHandshaked')}</span>
+      </span>
+    </header>;
+  };
 
-      <main className="gate-main">
-        <section className="agent-prompt-box">
-          <div className="between" style={{ flexWrap: 'wrap' }}>
-            <h2 id="ob-ai-headline" className="agent-prompt-headline">
-              {t('obHeadline')}
-            </h2>
-            <button id="ob-btn-copy-guide" type="button" className="btn" onClick={() => void handleCopyGuide()}>
-              <CopyIcon />
-              <span id="ob-copy-guide-text">{copiedGuide ? t('obCopied') : t('obCopyGuide')}</span>
+  return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
+    data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
+    data-welcome-skipped={welcomeSkipped}
+    onClick={event => {
+      if (!skipCaption || door !== 'idle' || !(event.target instanceof Element)) return;
+      if (event.target.closest('button, a, input, select, textarea, label, .ob-path, .ob-select, .ob-picker')) return;
+      skipCaption();
+    }}
+    style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
+    onAnimationStart={event => {
+      if (!reduced && door === 'idle' && event.animationName === 'ob-rebound' &&
+          event.target instanceof HTMLButtonElement && !event.target.disabled) {
+        if (event.target.id === 'ob-btn-enter') finishWelcome();
+        void splashAudioEngine.playButtonLift();
+      }
+    }}
+    onTransitionStart={event => {
+      if (!reduced && !opening) syncMechanics(event.target, event.nativeEvent.propertyName);
+    }}
+    onPointerDownCapture={splashAudioEngine.unlockAudio} onKeyDownCapture={splashAudioEngine.unlockAudio}>
+    <header className="gate-topbar" inert={scene === 'blank' || opening}>
+      <div className="ob-brand"><CubeIcon sizeClass="md" /><h1>Hello 3DNeko Studio</h1></div>
+      <div className="ob-tools">
+        <button id="ob-btn-replay" type="button" onClick={() => playSplash(true)}>Hello Neko</button>
+        {showSoundPicker && <button id="ob-btn-splash-sound" type="button" aria-expanded={soundPopoverOpen}
+          aria-controls="splash-sound-popover" onClick={e => { e.stopPropagation(); toggleSoundPopover(); }}>
+          {t('splashSoundBtn').replace(/^🔔\s*/, '')}
+        </button>}
+        <button id="ob-btn-lang" type="button" onClick={() => void handleToggleLang()}>{t('langBtn')}</button>
+        <button id="ob-btn-theme" type="button" onClick={toggleTheme}>{t('themeBtn')}</button>
+      </div>
+    </header>
+
+    <div className="ob-corner-shade" aria-hidden="true" />
+    <main className="ob-camera">
+      <div className="ob-wing ob-west">
+        <section id="ob-card-blender" aria-labelledby="ob-chk1-title" className="ob-panel"
+          data-visible={scene !== 'blank'} inert={scene === 'blank' || right || scene === 'settle' || opening}>
+          <MistRim lit={focus === 'left'} />
+          <div className="ob-interior">
+            {titleBlock('left', chk.blender_ok && (!left || scene === 'left-cue'))}
+            {guideSide === 'left' && <div className="ob-mobile-guide">{guide}</div>}
+            <dl className="ob-readout">
+              <div><dt>{t('obBlExe')}</dt><dd id="ob-bl-exe">{bl?.executable_label || '—'}</dd></div>
+              <div><dt>{t('obBlVer')}</dt><dd id="ob-bl-ver">{blVerDisplay}</dd></div>
+            </dl>
+            <button id="ob-btn-probe" className="ob-action" type="button" disabled={probingBlender}
+              onClick={() => void handleProbeBlender()}>
+              <PlayIcon /> {probingBlender ? t('obProbing') : t('obProbeBtn')}
             </button>
+            {!isDesktop && <details className="ob-path">
+              <summary>{lang === 'en' ? 'Specify a path' : '手动指定路径'}</summary>
+              <form onSubmit={e => { e.preventDefault(); void applyBlenderPath(manualPath); }}>
+                <input value={manualPath} onChange={e => setManualPath(e.target.value)} aria-label={t('obBlExe')} placeholder="…/blender" />
+                <button type="submit" disabled={browsingBlender || !manualPath.trim()}>{lang === 'en' ? 'Apply' : '应用'}</button>
+              </form>
+            </details>}
+            {isDesktop && <div className="ob-actions">
+              <button id="ob-btn-browse-blender" type="button" disabled={browsingBlender} onClick={() => void handleBrowseBlender()}>
+                {lang === 'en' ? 'Browse blender.exe' : '浏览选择 blender.exe'}
+              </button>
+              <button id="ob-btn-download-blender" type="button" onClick={() => void desktopBridge.openExternalUrl('https://www.blender.org/download/')}>
+                {lang === 'en' ? 'Download Blender' : '前往官网下载'}
+              </button>
+            </div>}
           </div>
-
-          <div className="howto-strip">
-            <span id="ob-howto-line">{t('obHowTo')}</span>
-            <span id="ob-gate-summary" className={`badge mono ${chk.ready ? 'badge-ok' : 'badge-warn'}`}>
-              {passCount} / 2 {lang === 'en' ? 'Passed' : '通过'}
-            </span>
-          </div>
-
-          <pre id="ob-agent-instructions" className="prompt-code">
-            {promptText}
-          </pre>
         </section>
-
-        <section className="check-grid">
-          <div id="ob-card-blender" className={`check-card ${chk.blender_ok ? 'ok' : ''}`.trim()}>
-            <div className="between">
-              <div style={{ fontSize: 14, fontWeight: 600 }} id="ob-chk1-title">
-                {t('obChk1')}
-              </div>
-              <span id="ob-chk1-badge" className={`badge ${chk.blender_ok ? 'badge-ok' : 'badge-warn'}`}>
-                {chk.blender_ok ? t('obPassed') : t('obUnchecked')}
-              </span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--fg-secondary)', display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <div className="between">
-                <span id="ob-lbl-blexe">{t('obBlExe')}</span>
-                <span id="ob-bl-exe" className="mono">
-                  {bl?.executable_label || '-'}
-                </span>
-              </div>
-              <div className="between">
-                <span id="ob-lbl-blver">{t('obBlVer')}</span>
-                <span id="ob-bl-ver" className="mono">
-                  {blVerDisplay}
-                </span>
-              </div>
-            </div>
-            <div className="stack" style={{ marginTop: 'auto', gap: 6 }}>
-              <button
-                id="ob-btn-probe"
-                type="button"
-                className="btn btn-primary btn-full"
-                disabled={probingBlender}
-                onClick={() => void handleProbeBlender()}
-              >
-                <PlayIcon />
-                <span id="ob-btn-probe-text">{probingBlender ? t('obProbing') : t('obProbeBtn')}</span>
+      </div>
+      <div className="ob-wing ob-east">
+        <section id="ob-card-agent" aria-labelledby="ob-chk2-title" className="ob-panel"
+          data-visible={right || doorsAtRest} inert={!right && !entering || opening}>
+          <MistRim lit={focus === 'right'} />
+          <div className="ob-interior">
+            {titleBlock('right', chk.agent_ok && (scene === 'right-cue' || doorsAtRest))}
+            {guideSide === 'right' && <div className="ob-mobile-guide">{guide}</div>}
+            <OnboardingAgentSelect agents={serverState?.agents || []} value={ag?.id || ''} onSelect={selectAgent} />
+            <ModelPicker variant="onboarding" agent={ag} activeModel={activeModel} activeEffort={activeEffort} />
+            {hs && <output className="ob-reply">[{hs.agent_name} · {fmtMs(hs.latency_ms)}] {hs.reply}</output>}
+            <div className="ob-actions">
+              <button className="ob-action" id="ob-btn-hello" type="button" disabled={testingHello || !ag} onClick={() => void handleHelloPing()}>
+                <SendIcon /> {testingHello ? t('obTesting') : t('obHelloBtn')}
               </button>
-              {isDesktop && (
-                <div className="grid-2" style={{ gap: 6 }}>
-                  <button
-                    id="ob-btn-browse-blender"
-                    type="button"
-                    className="btn"
-                    disabled={browsingBlender}
-                    onClick={() => void handleBrowseBlender()}
-                  >
-                    {lang === 'en' ? 'Browse blender.exe' : '浏览选择 blender.exe'}
-                  </button>
-                  <button
-                    id="ob-btn-download-blender"
-                    type="button"
-                    className="btn"
-                    onClick={() => void desktopBridge.openExternalUrl('https://www.blender.org/download/')}
-                  >
-                    {lang === 'en' ? 'Download Blender' : '前往官网下载'}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div id="ob-card-agent" className={`check-card ${chk.agent_ok ? 'ok' : ''}`.trim()}>
-            <div className="between">
-              <div style={{ fontSize: 14, fontWeight: 600 }} id="ob-chk2-title">
-                {t('obChk2')}
-              </div>
-              <span id="ob-chk2-badge" className={`badge mono ${chk.agent_ok ? 'badge-ok' : 'badge-warn'}`}>
-                {chk.agent_ok && hs ? `${t('obPassed')} · ${fmtMs(hs.latency_ms)}` : t('obNotHandshaked')}
-              </span>
-            </div>
-            <div>
-              <label
-                htmlFor="ob-agent-select"
-                id="ob-lbl-agent"
-                style={{ display: 'block', fontSize: 12, color: 'var(--fg-secondary)', marginBottom: 4 }}
-              >
-                {t('obAgentLbl')}
-              </label>
-              <select
-                id="ob-agent-select"
-                className="select"
-                value={ag?.id || ''}
-                onChange={(e) => {
-                  const agentId = e.target.value;
-                  void StudioAPI.selectAgent(agentId)
-                    .then(() => StudioAPI.getState())
-                    .then(setServerState)
-                    .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
-                }}
-              >
-                {(serverState?.agents || []).map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.available ? t('avail') : t('unavail')})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div id="ob-prism-mount">
-              <ModelPicker agent={ag} activeModel={activeModel} activeEffort={activeEffort} />
-            </div>
-            <div
-              id="ob-hs-reply"
-              className={hs ? '' : 'hidden'}
-              style={{
-                fontSize: 12,
-                padding: '8px 10px',
-                borderRadius: 8,
-                background: 'var(--code-bg)',
-                border: '1px solid var(--border)',
-                color: 'var(--fg-secondary)',
-              }}
-            >
-              {hs ? `[${hs.agent_name} · ${fmtMs(hs.latency_ms)}] ${hs.reply}` : ''}
-            </div>
-            <div className="grid-2" style={{ marginTop: 'auto' }}>
-              <button
-                id="ob-btn-hello"
-                type="button"
-                className="btn btn-primary"
-                disabled={testingHello || !ag}
-                onClick={() => void handleHelloPing()}
-              >
-                <SendIcon />
-                <span id="ob-btn-hello-text">{testingHello ? t('obTesting') : t('obHelloBtn')}</span>
-              </button>
-              <button
-                id="ob-btn-mcp"
-                type="button"
-                className="btn"
-                disabled={testingMcp}
-                onClick={() => void handleMcpPing()}
-              >
-                <span id="ob-btn-mcp-text">{t('obMcpBtn')}</span>
+              <button id="ob-btn-mcp" type="button" disabled={testingMcp} onClick={() => void handleMcpPing()}>
+                {testingMcp ? t('obTesting') : t('obMcpBtn')}
               </button>
             </div>
           </div>
         </section>
+      </div>
+    </main>
 
-        <div className="gate-footer">
-          <span id="ob-lock-hint" className="sec-text" style={{ fontSize: 13 }}>
-            {chk.ready ? t('obLockHintReady') : t('obLockHintLocked')}
-          </span>
-          <button
-            id="ob-btn-enter"
-            type="button"
-            className="btn btn-primary btn-lg"
-            disabled={!chk.ready || entering}
-            onClick={() => void handleEnterStudio()}
-          >
-            <span id="ob-btn-enter-text">{chk.ready ? t('obEnterReady') : t('obEnterLocked')}</span>
-            <svg className="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 12h14" />
-              <path d="m12 5 7 7-7 7" />
-            </svg>
-          </button>
-        </div>
-      </main>
-    </div>
-  );
+    {guideSide && <div className={`ob-caption ob-caption-${guideSide}`}>{guide}</div>}
+    <footer className="ob-progress" aria-label={t('obSubtitle')}>
+      <span>{t('obSubtitle')}</span>
+      <i data-on={scene !== 'blank'} /><i data-on={right || doorsAtRest} /><i data-on={entering} />
+      {skipCaption && door === 'idle' &&
+        <button className="ob-skip" type="button" onClick={skipCaption}>{t('obSkipCaption')}</button>}
+    </footer>
+    {entering && <EnterDock lang={lang} label={t('obEnterReady')} disabled={!chk.ready || door !== 'idle'}
+      onEnter={() => void handleEnterStudio()} />}
+  </div>;
 }

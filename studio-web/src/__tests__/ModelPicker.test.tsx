@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModelPicker } from '../components/shared/ModelPicker';
 import { useServerStore } from '../stores/serverStore';
@@ -16,13 +16,13 @@ describe('ModelPicker component', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders prism palette and isolates effort-slider dragging from SSE updates until release', async () => {
+  it.each(['default', 'onboarding'] as const)('isolates %s slider dragging from SSE updates until release', async (variant) => {
     const baseState = makeMockServerState();
     const agent = baseState.agents[0];
     const setPrefSpy = vi.spyOn(StudioAPI, 'setPreferences').mockResolvedValue(baseState);
 
     const { container, rerender } = render(
-      <ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="" />,
+      <ModelPicker variant={variant} agent={agent} activeModel="gpt-6.2-astra" activeEffort="" />,
     );
 
     const panel = container.querySelector('.prism-panel') as HTMLElement;
@@ -39,14 +39,39 @@ describe('ModelPicker component', () => {
     expect(setPrefSpy).not.toHaveBeenCalled();
 
     // Incoming SSE prop update while still dragging must NOT clobber local draggingIdx
-    rerender(<ModelPicker agent={agent} activeModel="gpt-6.2-astra" activeEffort="low" />);
+    rerender(<ModelPicker variant={variant} agent={agent} activeModel="gpt-6.2-astra" activeEffort="low" />);
     expect(slider.value).toBe('3');
     expect(container.querySelector('.effort-val-badge')).toHaveTextContent('高思考');
 
     // Releasing pointer commits preference once
-    fireEvent.pointerUp(slider);
+    await act(async () => {
+      fireEvent.pointerUp(slider);
+      expect(slider.value).toBe('3');
+    });
     expect(setPrefSpy).toHaveBeenCalledTimes(1);
     expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', effort: 'high' });
+  });
+
+  it('keeps the latest onboarding detent while overlapping saves finish', async () => {
+    const state = makeMockServerState();
+    let release!: (result: typeof state) => void;
+    let fail!: (error: Error) => void;
+    vi.spyOn(StudioAPI, 'setPreferences')
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const { container } = render(
+      <ModelPicker variant="onboarding" agent={state.agents[0]} activeModel="" activeEffort="low" />,
+    );
+    const thumb = container.querySelector('.ob-effort') as HTMLElement;
+    fireEvent.click(container.querySelector('[data-pe="high"]')!);
+    expect(thumb.style.getPropertyValue('--effort-ratio')).toBe('0.75');
+    fireEvent.click(container.querySelector('[data-pe="medium"]')!);
+    expect(thumb.style.getPropertyValue('--effort-ratio')).toBe('0.5');
+    await act(async () => release(state));
+    expect(thumb.style.getPropertyValue('--effort-ratio')).toBe('0.5');
+    await act(async () => fail(new Error('offline')));
+    expect(thumb.style.getPropertyValue('--effort-ratio')).toBe('0.25');
+    useUiStore.getState().clearToast();
   });
 
   it('selects model chip and submits custom model input', () => {

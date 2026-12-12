@@ -29,7 +29,7 @@ describe('transport layer (browser vs desktop auth & urlResolver)', () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, status: 'ok', service: 'hello-3dneko-studio', version: '0.2.1' }),
+      json: async () => ({ ok: true, status: 'ok', service: 'hello-3dneko-studio', version: '0.3.2' }),
     });
     vi.stubGlobal('fetch', fetchMock);
 

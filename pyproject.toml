@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hello-3dneko"
-version = "0.3.1"
+version = "0.3.2"
 description = "Agent-driven stylized 3D character production, geometry validation, and closed-loop refinement."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -40,4 +40,4 @@ include = ["pipeline*", "gre*", "frontend*", "frontend_dist*"]
 
 [tool.setuptools.package-data]
 frontend = ["*.html", "views/*.html", "css/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/*.ogg", "audio/*.mp3", "audio/*.wav", "js/*.js", "js/core/*.js", "js/modules/*.js"]
-frontend_dist = ["index.html", "assets/*.js", "assets/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/.gitkeep", "audio/*.ogg", "audio/*.mp3", "audio/*.wav"]
+frontend_dist = ["index.html", "assets/*.js", "assets/*.css", "assets/onboarding/*.webp", "audio/*.txt", "fonts/*.woff2", "fonts/*.txt", "audio/.gitkeep", "audio/*.ogg", "audio/*.mp3", "audio/*.wav"]

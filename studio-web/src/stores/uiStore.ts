@@ -18,6 +18,8 @@ export interface PendingPinCoord {
 }
 
 interface UiStoreState {
+  onboardingDoor: 'idle' | 'requesting' | 'opening';
+  setOnboardingDoor: (state: UiStoreState['onboardingDoor']) => void;
   theme: ThemeMode;
   lang: Lang;
   centerMode: CenterMode;
@@ -120,6 +122,8 @@ const initialTheme = loadSavedTheme();
 applyThemeToDocument(initialTheme);
 
 export const useUiStore = create<UiStoreState>((set, get) => ({
+  onboardingDoor: 'idle',
+  setOnboardingDoor: (onboardingDoor) => set({ onboardingDoor }),
   theme: initialTheme,
   lang: 'zh',
   centerMode: 'nodegraph',

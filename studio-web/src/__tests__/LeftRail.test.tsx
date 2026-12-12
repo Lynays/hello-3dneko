@@ -237,7 +237,7 @@ describe('LeftRail and all 5 functional cards (N2, N3, N4, FLOW, SNAP)', () => {
       const url = String(input);
       const headers = new Headers(init?.headers);
       if (url.endsWith('/api/health')) {
-        return new Response(JSON.stringify({ ok: true, version: '0.2.1' }), {
+        return new Response(JSON.stringify({ ok: true, version: '0.3.2' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });

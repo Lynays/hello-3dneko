@@ -3,6 +3,7 @@ import { splashAudioEngine } from './audio/splashAudioEngine';
 import { CenterStage } from './components/center-stage/CenterStage';
 import { LeftRail } from './components/left-rail/LeftRail';
 import { OnboardingGate } from './components/onboarding/OnboardingGate';
+import { doorTiming } from './components/onboarding/useOnboardingChoreography';
 import { RightRail } from './components/right-rail/RightRail';
 import { BootDiagnosticOverlay } from './components/shared/BootDiagnosticOverlay';
 import { ToastBanner } from './components/shared/ToastBanner';
@@ -165,16 +166,22 @@ export function App() {
     setSseStatus,
   ]);
 
-  const showGate = !serverState?.onboarding_completed;
+  const door = useUiStore((s) => s.onboardingDoor);
+  const showGate = !serverState?.onboarding_completed || door !== 'idle';
   const underlayCls = underlayClassName(underlayPhase);
 
   return (
     <>
       <SplashStage />
       <SplashSoundPopover />
-      <OnboardingGate />
+      {showGate && <OnboardingGate />}
 
-      <div id="studio-view" className={`shell ${showGate ? 'hidden' : ''} ${underlayCls}`.trim()}>
+      <div
+        id="studio-view"
+        inert={showGate}
+        style={door === 'opening' ? doorTiming : undefined}
+        className={`shell ${door === 'opening' ? 'ob-studio-reveal' : showGate ? 'hidden' : ''} ${underlayCls}`.trim()}
+      >
         <Topbar />
         <main className="workspace">
           <LeftRail />
