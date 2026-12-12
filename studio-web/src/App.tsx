@@ -3,6 +3,7 @@ import { splashAudioEngine } from './audio/splashAudioEngine';
 import { CenterStage } from './components/center-stage/CenterStage';
 import { LeftRail } from './components/left-rail/LeftRail';
 import { OnboardingGate } from './components/onboarding/OnboardingGate';
+import { doorTiming } from './components/onboarding/useOnboardingChoreography';
 import { RightRail } from './components/right-rail/RightRail';
 import { BootDiagnosticOverlay } from './components/shared/BootDiagnosticOverlay';
 import { ToastBanner } from './components/shared/ToastBanner';
@@ -175,7 +176,12 @@ export function App() {
       <SplashSoundPopover />
       {showGate && <OnboardingGate />}
 
-      <div id="studio-view" inert={showGate} className={`shell ${door === 'opening' ? 'ob-studio-reveal' : showGate ? 'hidden' : ''} ${underlayCls}`.trim()}>
+      <div
+        id="studio-view"
+        inert={showGate}
+        style={door === 'opening' ? doorTiming : undefined}
+        className={`shell ${door === 'opening' ? 'ob-studio-reveal' : showGate ? 'hidden' : ''} ${underlayCls}`.trim()}
+      >
         <Topbar />
         <main className="workspace">
           <LeftRail />

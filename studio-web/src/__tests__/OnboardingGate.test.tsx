@@ -70,7 +70,8 @@ describe('OnboardingGate component', () => {
     await act(async () => { fireEvent.click(enter()!); });
     expect(complete).toHaveBeenCalledOnce();
     expect(gate).toHaveAttribute('data-opening', 'true');
-    tick(3799);
+    expect(gate).toHaveStyle({ '--ob-door-time': '7000ms' });
+    tick(6999);
     expect(useUiStore.getState().onboardingDoor).toBe('opening');
     tick(1);
     expect(useUiStore.getState().onboardingDoor).toBe('idle');

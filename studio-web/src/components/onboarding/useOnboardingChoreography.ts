@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 
 type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'settle' | 'enter';
 export const GLYPH_FADE_MS = 680;
-export const DOOR_OPEN_MS = 3800;
+export const DOOR_OPEN_MS = 7000;
+export const doorTiming = { '--ob-door-time': `${DOOR_OPEN_MS}ms` } as CSSProperties;
 
 export function useOnboardingChoreography(
   awake: boolean, blenderOk: boolean, ready: boolean, leftMs: number, rightMs: number,

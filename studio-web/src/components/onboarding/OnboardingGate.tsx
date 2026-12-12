@@ -10,7 +10,7 @@ import { fmtMs } from '../../utils/studioFormat';
 import { CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
 import { ModelPicker } from '../shared/ModelPicker';
 
-import { useOnboardingChoreography, DOOR_OPEN_MS } from './useOnboardingChoreography';
+import { useOnboardingChoreography, DOOR_OPEN_MS, doorTiming } from './useOnboardingChoreography';
 import { GuideText, guideDuration } from './GuideText';
 import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
@@ -21,9 +21,31 @@ function underlayClassName(phase: UnderlayPhase): string {
   return '';
 }
 
+function bounceOnClick(target: EventTarget) {
+  const button = target instanceof Element ? target.closest('button') : null;
+  if (!button || button.disabled || !button.animate) return;
+
+  // Pick up an in-flight cue or a rapid second click without snapping to rest.
+  const start = getComputedStyle(button).transform;
+  for (const motion of button.getAnimations()) {
+    if (motion.id === 'ob-click' || (motion instanceof CSSAnimation && motion.animationName === 'ob-rebound')) {
+      motion.cancel();
+    }
+  }
+  const lift = button.matches('.ob-action, .ob-actions button, .ob-enter') ? 9 : 4;
+  button.animate([
+    { transform: start, offset: 0, easing: 'ease-out' },
+    { transform: 'translateY(3px) scale(1.035,.88)', offset: .14, easing: 'cubic-bezier(.16,.64,.36,1)' },
+    { transform: `translateY(-${lift}px) scale(.985,1.045)`, offset: .43, easing: 'ease-in' },
+    { transform: 'translateY(1.5px) scale(1.013,.955)', offset: .68, easing: 'ease-out' },
+    { transform: 'translateY(-1.8px) scale(.995,1.012)', offset: .84, easing: 'ease-in-out' },
+    { offset: 1 },
+  ], { id: 'ob-click', duration: 560 });
+}
+
 function MistRim({ lit }: { lit: boolean }) {
   return <span className="ob-halo" data-lit={lit} aria-hidden="true">
-    <i className="ob-ray" /><i className="ob-mist" /><i className="ob-bloom" />
+    <i className="ob-ray" />
   </span>;
 }
 
@@ -238,6 +260,7 @@ export function OnboardingGate() {
 
   return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
+    style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
     onPointerDownCapture={splashAudioEngine.unlockAudio} onKeyDownCapture={splashAudioEngine.unlockAudio}>
     <header className="gate-topbar" inert={scene === 'blank' || opening}>
       <div className="ob-brand"><CubeIcon sizeClass="md" /><h1>Hello 3DNeko Studio</h1></div>
