@@ -12,3 +12,24 @@ https://freesound.org/people/Foxfire-/sounds/570754/
 
 Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
 The recordings were trimmed, filtered, speed-adjusted, faded and leveled.
+
+Mechanical door and controls
+Creative Commons Zero 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+
+gate-unlock-rail.wav
+security_door_latch by T.I.B
+https://freesound.org/people/T.I.B/sounds/788709/
+sliding large metal garage door - 1 by FOSSarts
+https://freesound.org/people/FOSSarts/sounds/761943/
+
+Additional sources for both gate-unlock-rail.wav and gear-drive.wav
+sliding large metal garage door - 2 by FOSSarts
+https://freesound.org/people/FOSSarts/sounds/761944/
+Clockwork motor by robindouglasjohnson
+https://freesound.org/people/robindouglasjohnson/sounds/698991/
+Rachet_Joint by SoundsofTheMachine
+https://freesound.org/people/SoundsofTheMachine/sounds/789060/
+
+Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
+Edited, filtered, time-scaled and mixed for the door travel and control loop.

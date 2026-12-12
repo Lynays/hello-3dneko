@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { splashAudioEngine } from '../../audio/splashAudioEngine';
 import { useI18n } from '../../i18n/useI18n';
 import { desktopBridge } from '../../platform/desktopBridge';
@@ -10,7 +10,7 @@ import { fmtMs } from '../../utils/studioFormat';
 import { CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
 import { ModelPicker } from '../shared/ModelPicker';
 
-import { useOnboardingChoreography, DOOR_OPEN_MS, doorTiming } from './useOnboardingChoreography';
+import { useOnboardingChoreography, DOOR_OPEN_MS, UNLOCK_MS, doorTiming } from './useOnboardingChoreography';
 import { GuideText, guideDuration } from './GuideText';
 import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
@@ -21,12 +21,16 @@ function underlayClassName(phase: UnderlayPhase): string {
   return '';
 }
 
-function syncKeySound(target: EventTarget) {
-  // The first moving child follows the cap, with no pseudo-element or shadow events.
-  if (!(target instanceof Element) || !target.matches(':is(.model-chip,.ob-status) > span:first-child')) return;
-  const key = target.parentElement!;
-  const stroke = target.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'transform');
+function syncMechanics(target: EventTarget, property: string) {
+  if (!(target instanceof Element)) return;
+  const slider = property === 'left' && target.matches('.ob-effort-thumb');
+  const cap = property === 'transform' && target.matches(':is(.model-chip,.ob-status) > span:first-child');
+  if (!slider && !cap) return;
+  const stroke = target.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === property);
   if (!stroke?.effect) return;
+  void splashAudioEngine.followGear(stroke);
+  if (slider) return;
+  const key = target.parentElement!;
   const { duration, delay = 0 } = stroke.effect.getComputedTiming();
   if (typeof duration !== 'number' || duration < 450) return;
   const impact = delay + duration * .8;
@@ -119,6 +123,7 @@ export function OnboardingGate() {
   const [manualPath, setManualPath] = useState('');
   const [testingHello, setTestingHello] = useState(false);
   const [testingMcp, setTestingMcp] = useState(false);
+  const westWing = useRef<HTMLDivElement>(null);
   const door = useUiStore(s => s.onboardingDoor);
   const setDoor = useUiStore(s => s.setOnboardingDoor);
   const splashHidden = useSplashStore(s => s.phase === 'hidden');
@@ -149,7 +154,19 @@ export function OnboardingGate() {
   useEffect(() => {
     if (!opening) return;
     const timer = setTimeout(() => setDoor('idle'), reduced ? 80 : DOOR_OPEN_MS);
-    return () => clearTimeout(timer);
+    // Allow time for a first-gesture audio unlock, then schedule on the audio clock.
+    const unlockAt = performance.now() + UNLOCK_MS;
+    const cue = reduced ? undefined : setTimeout(() => {
+      if (document.hidden) return;
+      const light = westWing.current?.getAnimations?.().find(a => a instanceof CSSAnimation && a.animationName === 'ob-unlock');
+      const remaining = light?.currentTime == null ? unlockAt - performance.now() : UNLOCK_MS - Number(light.currentTime);
+      if (remaining > 0) splashAudioEngine.playDoorSound(remaining);
+    }, UNLOCK_MS - 500);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(cue);
+      splashAudioEngine.stopMechanics();
+    };
   }, [opening, reduced, setDoor]);
 
   const blVerDisplay = bl?.probed
@@ -284,7 +301,7 @@ export function OnboardingGate() {
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
     style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
     onTransitionStart={event => {
-      if (!reduced && event.nativeEvent.propertyName === 'transform') syncKeySound(event.target);
+      if (!reduced && !opening) syncMechanics(event.target, event.nativeEvent.propertyName);
     }}
     onPointerDownCapture={splashAudioEngine.unlockAudio} onKeyDownCapture={splashAudioEngine.unlockAudio}>
     <header className="gate-topbar" inert={scene === 'blank' || opening}>
@@ -302,7 +319,7 @@ export function OnboardingGate() {
 
     <div className="ob-corner-shade" aria-hidden="true" />
     <main className="ob-camera">
-      <div className="ob-wing ob-west">
+      <div ref={westWing} className="ob-wing ob-west">
         <section id="ob-card-blender" aria-labelledby="ob-chk1-title" className="ob-panel"
           data-visible={scene !== 'blank'} inert={scene === 'blank' || right || scene === 'settle' || opening}>
           <MistRim lit={focus === 'left'} />

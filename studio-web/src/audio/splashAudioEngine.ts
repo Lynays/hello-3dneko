@@ -118,6 +118,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   function setSoundMode(mode: SplashSoundMode): void {
     if (mode === 'custom' && !_customAudioEl) return;
     _soundMode = VALID_MODES.has(mode) ? mode : config.DEFAULT_SOUND_MODE;
+    if (_soundMode === 'off') stopMechanics();
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(STORAGE_MODE_KEY, _soundMode);
@@ -167,8 +168,10 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       _reverbNode = _audioCtx.createConvolver();
       _reverbNode.buffer = irBuf;
       _reverbNode.connect(_audioCtx.destination);
-      void loadKeySound(_audioCtx, 'sink');
-      void loadKeySound(_audioCtx, 'lock');
+      for (const name of Object.keys(clips) as Clip[]) {
+        const ready = loadClip(_audioCtx, name);
+        if (name === 'gear') gearReady = ready;
+      }
     }
     return _audioCtx;
   }
@@ -181,6 +184,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   }
 
   function stopActiveSound(): void {
+    stopMechanics();
     for (const n of _activeNodes) {
       try {
         n.stop();
@@ -411,12 +415,16 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
-  type KeyAction = 'sink' | 'lock';
-  const keySounds = new Map<KeyAction, { buffer: AudioBuffer; peakTime: number }>();
+  const clips = {
+    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-unlock-rail', gear: 'gear-drive',
+  };
+  type Clip = keyof typeof clips;
+  const recordings = new Map<Clip, { buffer: AudioBuffer; peakTime: number }>();
+  const contacts = new Set<AudioBufferSourceNode>();
 
-  async function loadKeySound(ctx: AudioContext, action: KeyAction): Promise<void> {
+  async function loadClip(ctx: AudioContext, action: Clip): Promise<void> {
     try {
-      const response = await fetch(`./audio/mx-brown-${action}.wav`);
+      const response = await fetch(`./audio/${clips[action]}.wav`);
       if (!response.ok) return;
       const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
       if (ctx !== _audioCtx) return;
@@ -426,23 +434,101 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       for (let i = 1; i < samples.length; i++) {
         if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
       }
-      keySounds.set(action, { buffer, peakTime: peak / buffer.sampleRate });
+      recordings.set(action, { buffer, peakTime: peak / buffer.sampleRate });
     } catch {
       // Missing or unsupported local audio must never interrupt onboarding.
     }
   }
 
-  function playKeySound(action: KeyAction, msToImpact = 0): void {
+  function playContact(action: Exclude<Clip, 'gear'>, msToImpact: number): void {
     const ctx = _audioCtx;
-    const sound = keySounds.get(action);
+    const sound = recordings.get(action);
     if (_soundMode === 'off' || !ctx || ctx.state !== 'running' || !sound) return;
     const latency = Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
     const impact = ctx.currentTime + msToImpact / 1000 - latency;
     const source = ctx.createBufferSource();
     source.buffer = sound.buffer;
     source.connect(ctx.destination);
-    source.onended = () => source.disconnect();
+    contacts.add(source);
+    source.onended = () => { source.disconnect(); contacts.delete(source); };
     source.start(Math.max(ctx.currentTime, impact - sound.peakTime));
+  }
+
+  function playKeySound(action: 'sink' | 'lock', msToImpact = 0): void {
+    playContact(action, msToImpact);
+  }
+
+  // The latch peak anchors a single stereo take including the rail movement.
+  function playDoorSound(msToUnlock: number): void {
+    playContact('door', msToUnlock);
+  }
+
+  // Overlapping keys and rapid slider detents drive the same continuous loop.
+  let gearReady: Promise<void> | undefined;
+  let drive: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  const strokes = new Set<Animation>();
+
+  function stopDrive(): void {
+    if (!drive) return;
+    const { source, gain } = drive;
+    drive = null;
+    strokes.clear();
+    document.removeEventListener('visibilitychange', stopDrive);
+    const now = gain.context.currentTime;
+    gain.gain.setTargetAtTime(0, now, .022);
+    source.stop(now + .12);
+  }
+
+  async function followGear(stroke: Animation): Promise<void> {
+    await gearReady;
+    const ctx = _audioCtx;
+    const sound = recordings.get('gear');
+    if (!ctx || ctx.state !== 'running' || !sound || _soundMode === 'off' || stroke.playState !== 'running') return;
+    strokes.add(stroke);
+    if (drive) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = sound.buffer;
+    source.loop = true;
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    drive = { source, gain };
+    document.addEventListener('visibilitychange', stopDrive);
+    let lastMotion = ctx.currentTime;
+    source.start();
+    const update = () => {
+      if (drive?.source !== source) return;
+      let speed = 0;
+      for (const motion of strokes) {
+        const timing = motion.effect?.getComputedTiming();
+        if (motion.playState !== 'running' || !timing || typeof timing.duration !== 'number' || !timing.duration) {
+          strokes.delete(motion);
+          continue;
+        }
+        // Use elapsed time. Eased CSS progress reaches the end before the catch engages.
+        const fraction = (Number(motion.currentTime) - (timing.delay ?? 0)) / timing.duration;
+        const progress = Math.max(0, Math.min(1, fraction));
+        const slider = motion instanceof CSSTransition && motion.transitionProperty === 'left';
+        const travel = slider ? 1 - progress * .72 : .26 + .74 * Math.sin(Math.PI * Math.min(1, progress / .86));
+        speed = Math.max(speed, travel);
+      }
+      const now = ctx.currentTime;
+      if (strokes.size) lastMotion = now;
+      // Keep the flywheel turning across detents and direction reversals.
+      if (now - lastMotion > .21 || document.hidden) return stopDrive();
+      gain.gain.setTargetAtTime(.76 * speed, now, strokes.size ? .028 : .058);
+      source.playbackRate.setTargetAtTime(.65 + speed * .39, ctx.currentTime, .06);
+      requestAnimationFrame(update);
+    };
+    update();
+  }
+
+  function stopMechanics(): void {
+    stopDrive();
+    for (const source of contacts) source.stop();
+    contacts.clear();
   }
 
   function playDropletSound(step: 'left' | 'right' | 'enter'): void {
@@ -592,7 +678,8 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   function configureForTest(nextConfig: Partial<MaintainerAudioConfig>): void {
     config = { ...MAINTAINER_AUDIO_CONFIG, ...nextConfig };
     _audioCtx = null;
-    keySounds.clear();
+    stopMechanics();
+    recordings.clear();
     _reverbNode = null;
     _glottalWave = null;
     _noiseBuffer = null;
@@ -610,6 +697,9 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playSplashSound,
     playDropletSound,
     playKeySound,
+    playDoorSound,
+    followGear,
+    stopMechanics,
     importAudioFile,
     applyCustomAudioDataUrl,
     clearCustomAudio,

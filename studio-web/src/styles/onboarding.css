@@ -492,13 +492,13 @@
     #e8dbff4a 14px, #d2bfff26 26px, #ad9eff0c 50px, transparent;
   background: linear-gradient(to left, var(--ob-mist));
   mask-image: linear-gradient(180deg, transparent, #0009 25%, black 48% 52%, #0009 75%, transparent);
-  animation: ob-unlock var(--ob-pre-open) ease-in-out both,
+  animation: ob-unlock var(--ob-unlock) ease-in-out both,
     ob-dissipate var(--ob-pull) var(--ob-pre-open) linear forwards;
 }
 [data-opening="true"] .ob-east::after { left: 0; right: auto; transform-origin: left center; background: linear-gradient(to right, var(--ob-mist)); }
 @keyframes ob-unlock {
-  0%,54.17% { opacity: 0; transform: scale(.35,.04); }
-  85.42%,100% { opacity: 1; transform: scale(1,1.06); }
+  0%,63.42% { opacity: 0; transform: scale(.35,.04); }
+  100% { opacity: 1; transform: scale(1,1.06); }
 }
 @keyframes ob-dissipate {
   0% { opacity: 1; transform: scale(1,1.06); animation-timing-function: ease-in-out; }

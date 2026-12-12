@@ -10,9 +10,12 @@ import {
 function makeMockAudioContext(state: AudioContextState = 'running') {
   const mkNode = () => ({
     type: 'sine',
+    context: { currentTime: 0 },
+    playbackRate: { setTargetAtTime: vi.fn() },
     frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), value: 0 },
     Q: { value: 0 },
     gain: {
+      setTargetAtTime: vi.fn(),
       value: 0,
       setValueAtTime: vi.fn(),
       linearRampToValueAtTime: vi.fn(),
@@ -108,8 +111,11 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
     engine.unlockAudio();
     engine.unlockAudio();
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(2));
-    expect(fetchAudio.mock.calls).toEqual([['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav']]);
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
+    expect(fetchAudio.mock.calls).toEqual([
+      ['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav'],
+      ['./audio/gate-unlock-rail.wav'], ['./audio/gear-drive.wav'],
+    ]);
     engine.playKeySound('sink', 95);
     engine.playKeySound('lock', 95);
     engine.playKeySound('sink');
@@ -126,6 +132,33 @@ describe('splashAudioEngine', () => {
     engine.setSoundMode('off');
     engine.playKeySound('lock');
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares a gear loop across moving controls and stops both loop and door on mute', async () => {
+    const { ctx } = makeMockAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    class Motion {
+      playState = 'running';
+      currentTime = 400;
+      effect = { getComputedTiming: () => ({ duration: 1000, delay: 0 }) };
+    }
+    vi.stubGlobal('CSSTransition', Motion);
+    const engine = createSplashAudioEngine();
+    engine.unlockAudio();
+    await engine.followGear(new Motion() as unknown as Animation);
+    await engine.followGear(new Motion() as unknown as Animation);
+    engine.playDoorSound(500);
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
+    const [drive, door] = ctx.createBufferSource.mock.results.map(r => r.value);
+    expect(drive.loop).toBe(true);
+    expect(door.start.mock.calls[0][0]).toBeCloseTo(.483);
+    engine.setSoundMode('off');
+    expect(drive.stop).toHaveBeenCalledOnce();
+    expect(door.stop).toHaveBeenCalledOnce();
+    engine.playDoorSound(500);
+    expect(ctx.createBufferSource).toHaveBeenCalledTimes(2);
   });
 
   it('plays a single guide droplet and a double enter cue, respecting mute', () => {

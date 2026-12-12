@@ -67,6 +67,7 @@ describe('OnboardingGate component', () => {
     });
     const probe = vi.spyOn(StudioAPI, 'probeBlender').mockResolvedValue(passed.blender);
     vi.spyOn(StudioAPI, 'getState').mockResolvedValue(passed);
+    const unlock = vi.spyOn(splashAudioEngine, 'playDoorSound');
     const complete = vi.spyOn(StudioAPI, 'completeOnboarding')
       .mockResolvedValue({ ...passed, onboarding_completed: true });
 
@@ -98,7 +99,11 @@ describe('OnboardingGate component', () => {
     expect(complete).toHaveBeenCalledOnce();
     expect(gate).toHaveAttribute('data-opening', 'true');
     expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-pull': '3640ms' });
-    tick(6562);
+    tick(1996);
+    expect(unlock).not.toHaveBeenCalled();
+    tick(1);
+    expect(unlock).toHaveBeenCalledWith(500);
+    tick(4565);
     expect(useUiStore.getState().onboardingDoor).toBe('opening');
     tick(1);
     expect(useUiStore.getState().onboardingDoor).toBe('idle');
