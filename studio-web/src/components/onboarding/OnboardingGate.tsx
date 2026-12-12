@@ -10,7 +10,7 @@ import { fmtMs } from '../../utils/studioFormat';
 import { CubeIcon, PlayIcon, SendIcon } from '../icons/StudioIcons';
 import { ModelPicker } from '../shared/ModelPicker';
 
-import { useOnboardingChoreography, DOOR_OPEN_MS, UNLOCK_MS, doorTiming } from './useOnboardingChoreography';
+import { useOnboardingChoreography, DOOR_OPEN_MS, IMPACT_MS, doorTiming } from './useOnboardingChoreography';
 import { GuideText, guideDuration } from './GuideText';
 import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
@@ -88,12 +88,7 @@ function EnterDock({ lang, label, disabled, onEnter }: {
     </p>
     <div className="ob-enter-stage">
       <button className="ob-enter" type="button" id="ob-btn-enter" aria-describedby="ob-welcome"
-        disabled={disabled} onClick={onEnter}
-        onAnimationStart={event => {
-          if (event.target === event.currentTarget && event.animationName === 'ob-rebound' && !disabled) {
-            void splashAudioEngine.playButtonLift();
-          }
-        }}>
+        disabled={disabled} onClick={onEnter}>
         <MistRim lit />
         {label} <span aria-hidden="true">↗</span>
       </button>
@@ -149,15 +144,19 @@ export function OnboardingGate() {
 
   useEffect(() => {
     if (!opening) return;
+    // A quick entry can interrupt the button's scheduled water drop.
+    splashAudioEngine.stopMechanics();
     const timer = setTimeout(() => setDoor('idle'), reduced ? 80 : DOOR_OPEN_MS);
-    // Allow time for a first-gesture audio unlock, then schedule on the audio clock.
-    const unlockAt = performance.now() + UNLOCK_MS;
+    const openingAt = performance.now();
     const cue = reduced ? undefined : setTimeout(() => {
       if (document.hidden) return;
-      const light = westWing.current?.getAnimations?.().find(a => a instanceof CSSAnimation && a.animationName === 'ob-unlock');
-      const remaining = light?.currentTime == null ? unlockAt - performance.now() : UNLOCK_MS - Number(light.currentTime);
-      if (remaining > 0) splashAudioEngine.playDoorSound(remaining);
-    }, UNLOCK_MS - 500);
+      const recoil = westWing.current?.getAnimations?.().find(a => a instanceof CSSAnimation && a.animationName === 'ob-recoil');
+      // CSS currentTime can be a frame behind during a stall. The document
+      // timeline and performance.now() share an origin, including between frames.
+      const start = recoil?.startTime == null ? openingAt : Number(recoil.startTime);
+      const remaining = start + IMPACT_MS - performance.now();
+      if (remaining > 0) splashAudioEngine.playDoorStop(remaining);
+    }, IMPACT_MS - 500);
     return () => {
       clearTimeout(timer);
       clearTimeout(cue);
@@ -296,6 +295,12 @@ export function OnboardingGate() {
   return <div id="onboarding-view" className={`gate-screen ${underlayCls}`}
     data-scene={scene} data-focus={focus} data-opening={opening} lang={lang}
     style={doorTiming} onClickCapture={reduced ? undefined : event => bounceOnClick(event.target)}
+    onAnimationStart={event => {
+      if (!reduced && door === 'idle' && event.animationName === 'ob-rebound' &&
+          event.target instanceof HTMLButtonElement && !event.target.disabled) {
+        void splashAudioEngine.playButtonLift();
+      }
+    }}
     onTransitionStart={event => {
       if (!reduced && !opening) syncMechanics(event.target, event.nativeEvent.propertyName);
     }}

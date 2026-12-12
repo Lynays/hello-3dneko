@@ -83,7 +83,10 @@ describe('OnboardingGate component', () => {
     });
     const probe = vi.spyOn(StudioAPI, 'probeBlender').mockResolvedValue(passed.blender);
     vi.spyOn(StudioAPI, 'getState').mockResolvedValue(passed);
-    const unlock = vi.spyOn(splashAudioEngine, 'playDoorSound');
+    const stop = vi.spyOn(splashAudioEngine, 'playDoorStop');
+    const water = vi.spyOn(splashAudioEngine, 'playButtonLift').mockResolvedValue();
+    const animate = (button: Element, animationName = 'ob-rebound') =>
+      fireEvent(button, Object.assign(new Event('animationstart', { bubbles: true }), { animationName }));
     const complete = vi.spyOn(StudioAPI, 'completeOnboarding')
       .mockResolvedValue({ ...passed, onboarding_completed: true });
 
@@ -101,25 +104,46 @@ describe('OnboardingGate component', () => {
     expect(enter()).toBeNull();
     tick(15000);
     expect(gate).toHaveAttribute('data-scene', 'left-cue');
+    const probeButton = container.querySelector('#ob-btn-probe')!;
+    animate(probeButton, 'ob-button-wave');
+    expect(water).not.toHaveBeenCalled();
+    animate(probeButton);
+    expect(water).toHaveBeenCalledOnce();
     tick(1500);
     tick(2400);
     expect(gate).toHaveAttribute('data-scene', 'right-guide');
     tick(15000);
+    animate(container.querySelector('#ob-btn-hello')!);
+    expect(water).toHaveBeenCalledTimes(2);
     tick(1500);
     expect(gate).toHaveAttribute('data-scene', 'settle');
     expect(container.querySelector('#ob-card-agent')).toHaveAttribute('data-visible', 'true');
     expect(enter()).toBeNull();
     tick(2500);
     expect(enter()).toHaveAccessibleDescription('现在，欢迎来到 Hello Neko');
+    animate(enter()!);
+    expect(water).toHaveBeenCalledTimes(3);
     await act(async () => { fireEvent.click(enter()!); });
     expect(complete).toHaveBeenCalledOnce();
     expect(gate).toHaveAttribute('data-opening', 'true');
     expect(gate).toHaveStyle({ '--ob-pre-open': '2923ms', '--ob-impact': '5773ms', '--ob-pull': '3640ms' });
-    tick(1996);
-    expect(unlock).not.toHaveBeenCalled();
+    animate(enter()!);
+    expect(water).toHaveBeenCalledTimes(3);
+    // CSS started 12 ms after the render, and the last frame timestamp is stale.
+    class Recoil {
+      animationName = 'ob-recoil';
+      startTime = performance.now() + 12;
+      currentTime = 5200;
+    }
+    vi.stubGlobal('CSSAnimation', Recoil);
+    const recoil = new Recoil();
+    Object.defineProperty(container.querySelector('.ob-west')!, 'getAnimations', { value: () => [recoil] });
+    tick(5272);
+    expect(stop).not.toHaveBeenCalled();
     tick(1);
-    expect(unlock).toHaveBeenCalledWith(500);
-    tick(4565);
+    expect(stop).toHaveBeenCalledWith(512);
+    tick(1289);
+    expect(stop).toHaveBeenCalledOnce();
     expect(useUiStore.getState().onboardingDoor).toBe('opening');
     tick(1);
     expect(useUiStore.getState().onboardingDoor).toBe('idle');

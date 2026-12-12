@@ -114,7 +114,7 @@ describe('splashAudioEngine', () => {
     await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
     expect(fetchAudio.mock.calls).toEqual([
       ['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav'],
-      ['./audio/gate-unlock-rail.wav'], ['./audio/button-release.wav'],
+      ['./audio/gate-stop.wav'], ['./audio/water-drop.wav'],
     ]);
     engine.playKeySound('sink', 95);
     engine.playKeySound('lock', 95);
@@ -134,27 +134,25 @@ describe('splashAudioEngine', () => {
     expect(ctx.createBufferSource).toHaveBeenCalledTimes(3);
   });
 
-  it('anchors the door on the latch and stops the recording on mute', async () => {
+  it('aligns the buffered stop with recoil and cancels it on mute', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
-    // A stronger stop at the end of the track must not shift the unlock cue.
-    const track = new Float32Array(ctx.sampleRate * 4);
-    track[4410] = .15;
-    track[ctx.sampleRate * 3] = .18;
+    const track = new Float32Array(ctx.sampleRate / 2);
+    track[1323] = -.09;
     vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => track.buffer }));
     const engine = createSplashAudioEngine();
     engine.unlockAudio();
     await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(4));
-    engine.playDoorSound(500);
+    engine.playDoorStop(500);
     const door = ctx.createBufferSource.mock.results[0].value;
-    expect(door.start.mock.calls[0][0]).toBeCloseTo(.383);
+    expect(door.start.mock.calls[0][0]).toBeCloseTo(.453);
     engine.setSoundMode('off');
     expect(door.stop).toHaveBeenCalledOnce();
-    engine.playDoorSound(500);
+    engine.playDoorStop(500);
     expect(ctx.createBufferSource).toHaveBeenCalledOnce();
   });
 
-  it('plays one unpitched button release at lift-off and stays silent when muted', async () => {
+  it('plays a single water drop at lift-off and stays silent when muted', async () => {
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
     vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new Float32Array([1]).buffer }));

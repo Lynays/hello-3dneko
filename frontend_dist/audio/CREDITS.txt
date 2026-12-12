@@ -13,23 +13,23 @@ https://freesound.org/people/Foxfire-/sounds/570754/
 Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
 The recordings were trimmed, filtered, speed-adjusted, faded and leveled.
 
-Door and button recordings
+Door stop and water recordings
 Creative Commons Zero 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 
-gate-unlock-rail.wav
-Dead bolt locking and unlocking by vintage2005
-https://freesound.org/people/vintage2005/sounds/444617/
+gate-stop.wav
 R18-37-Sliding Metal Door Closes.wav by craigsmith
 https://freesound.org/people/craigsmith/sounds/483225/
 
-The latch and second catch come from a single deadbolt action. The rolling
-door and the impact are a continuous excerpt from the vintage effects
-recording digitized by Craig Smith. The excerpt was slowed at a fixed rate.
+Only the final impact is used. The excerpt was slowed, filtered and faded
+to soften the contact and damp the tail.
 
-button-release.wav
-Chunky Plastic Button being Pressed by Jeff.Sergeant
-https://freesound.org/people/Jeff.Sergeant/sounds/456505/
+water-drop.wav
+Slow Single Water Drop Splash by qubodup
+https://freesound.org/people/qubodup/sounds/792932/
+Water Drop by Mafon2
+https://freesound.org/people/Mafon2/sounds/371266/
 
-Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
-The excerpts were trimmed, equalized, faded and leveled.
+The two liquid recordings were trimmed, speed-adjusted, equalized and
+mixed to follow the button rebound. All clips use the high-quality
+Freesound previews and are bundled locally.

@@ -1,13 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { splashAudioEngine } from '../../audio/splashAudioEngine';
 
 type Scene = 'blank' | 'left-rise' | 'left-guide' | 'left-cue' | 'right-rise' | 'right-guide' | 'right-cue' | 'settle' | 'enter';
 export const GLYPH_FADE_MS = 680;
 const PRE_OPEN_MS = Math.round(3360 * .87);
 const PULL_MS = 3640;
-export const UNLOCK_MS = Math.round(PRE_OPEN_MS * .8542);
-// The rail recording has 3.276 s between the latch and the buffered stop.
-const IMPACT_MS = UNLOCK_MS + 3276;
+const UNLOCK_MS = Math.round(PRE_OPEN_MS * .8542);
+// The last 790 ms are the rebound and settle, after both wings reach the edge.
+export const IMPACT_MS = PRE_OPEN_MS + PULL_MS - 790;
 export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
 export const doorTiming = {
   '--ob-pre-open': `${PRE_OPEN_MS}ms`,
@@ -62,10 +61,5 @@ export function useOnboardingChoreography(
     return () => window.clearTimeout(timer);
   }, [awake, blenderOk, ready, scene, reduced, leftMs, rightMs]);
 
-  useEffect(() => {
-    if (awake && (scene === 'left-cue' || scene === 'right-cue')) {
-      void splashAudioEngine.playButtonLift();
-    }
-  }, [awake, scene]);
   return { scene, reduced };
 }

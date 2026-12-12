@@ -416,7 +416,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
   }
 
   const clips = {
-    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-unlock-rail', lift: 'button-release',
+    sink: 'mx-brown-sink', lock: 'mx-brown-lock', door: 'gate-stop', lift: 'water-drop',
   };
   type Clip = keyof typeof clips;
   const recordings = new Map<Clip, { buffer: AudioBuffer; peakTime: number }>();
@@ -430,11 +430,8 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       if (ctx !== _audioCtx) return;
       // Align the contact itself, including after the device resamples the recording.
       const samples = buffer.getChannelData(0);
-      // The door's louder end stop is 3.276 s after the latch. Only the
-      // opening quarter-second contains the transient tied to the seam.
-      const limit = action === 'door' ? Math.min(samples.length, buffer.sampleRate * .25) : samples.length;
       let peak = 0;
-      for (let i = 1; i < limit; i++) {
+      for (let i = 1; i < samples.length; i++) {
         if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
       }
       recordings.set(action, { buffer, peakTime: peak / buffer.sampleRate });
@@ -465,9 +462,8 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playContact(action, msToImpact);
   }
 
-  // The latch peak anchors the entire door recording, including the buffered stop.
-  function playDoorSound(msToUnlock: number): void {
-    playContact('door', msToUnlock);
+  function playDoorStop(msToImpact: number): void {
+    playContact('door', msToImpact);
   }
 
   function stopMechanics(): void {
@@ -626,7 +622,7 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     playSplashSound,
     playButtonLift,
     playKeySound,
-    playDoorSound,
+    playDoorStop,
     stopMechanics,
     importAudioFile,
     applyCustomAudioDataUrl,
