@@ -1,0 +1,14 @@
+Mechanical key sounds by Foxfire- (Cherry MX Brown)
+Creative Commons Zero 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+
+mx-brown-sink.wav
+Keyboard - Key release
+https://freesound.org/people/Foxfire-/sounds/570755/
+
+mx-brown-lock.wav
+Keyboard - Press down
+https://freesound.org/people/Foxfire-/sounds/570754/
+
+Adapted from the high-quality Freesound previews for Hello 3DNeko Studio.
+The recordings were trimmed, filtered, speed-adjusted, faded and leveled.

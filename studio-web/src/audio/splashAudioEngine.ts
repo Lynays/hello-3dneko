@@ -167,6 +167,8 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
       _reverbNode = _audioCtx.createConvolver();
       _reverbNode.buffer = irBuf;
       _reverbNode.connect(_audioCtx.destination);
+      void loadKeySound(_audioCtx, 'sink');
+      void loadKeySound(_audioCtx, 'lock');
     }
     return _audioCtx;
   }
@@ -409,59 +411,38 @@ export function createSplashAudioEngine(configOverride?: Partial<MaintainerAudio
     _activeNodes.push(osc, vib, breath);
   }
 
-  const keySounds = new Map<'sink' | 'lock', AudioBuffer>();
-  const latchLead = .024;
+  type KeyAction = 'sink' | 'lock';
+  const keySounds = new Map<KeyAction, { buffer: AudioBuffer; peakTime: number }>();
 
-  function makeKeySound(ctx: AudioContext, action: 'sink' | 'lock'): AudioBuffer {
-    const rate = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, Math.ceil(rate * .13), rate);
-    const samples = buffer.getChannelData(0);
-    // Each strike excites a handful of short, inharmonic metal resonances.
-    // Frequency in Hz, relative strength and decay in milliseconds.
-    type Mode = [number, number, number];
-    const housing: Mode[] = [
-      [286, .76, 13], [473, .52, 10], [817, .48, 8], [1463, .32, 5], [2561, .18, 3],
-    ];
-    const pawl: Mode[] = [
-      [641, .46, 9], [1217, .55, 11], [1931, .62, 7], [3127, .36, 5], [4381, .16, 3],
-    ];
-    const strike = (offset: number, level: number, modes: Mode[]) => {
-      const start = Math.round(offset * rate);
-      for (const [hz, weight, decay] of modes) {
-        for (let i = start; i < samples.length; i++) {
-          const t = (i - start) / rate;
-          const envelope = (1 - Math.exp(-3700 * t)) * Math.exp(-1000 * t / decay);
-          samples[i] += level * weight * envelope * Math.sin(2 * Math.PI * hz * t);
-        }
+  async function loadKeySound(ctx: AudioContext, action: KeyAction): Promise<void> {
+    try {
+      const response = await fetch(`./audio/mx-brown-${action}.wav`);
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (ctx !== _audioCtx) return;
+      // Align the contact itself, including after the device resamples the recording.
+      const samples = buffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 1; i < samples.length; i++) {
+        if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
       }
-    };
-    if (action === 'sink') {
-      strike(0, 1, housing);
-      strike(.009, .23, pawl);
-    } else {
-      // The pawl brushes the catch before it snaps home.
-      strike(0, .32, pawl);
-      strike(latchLead, 1, pawl);
-      strike(latchLead + .001, .48, housing);
+      keySounds.set(action, { buffer, peakTime: peak / buffer.sampleRate });
+    } catch {
+      // Missing or unsupported local audio must never interrupt onboarding.
     }
-    let peak = 0;
-    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-    const gain = (action === 'sink' ? .082 : .078) / peak;
-    for (let i = 0; i < samples.length; i++) samples[i] *= gain;
-    return buffer;
   }
 
-  function playKeySound(action: 'sink' | 'lock', msToImpact = 0): void {
+  function playKeySound(action: KeyAction, msToImpact = 0): void {
     const ctx = _audioCtx;
-    if (_soundMode === 'off' || !ctx || ctx.state !== 'running') return;
+    const sound = keySounds.get(action);
+    if (_soundMode === 'off' || !ctx || ctx.state !== 'running' || !sound) return;
     const latency = Math.min(.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
     const impact = ctx.currentTime + msToImpact / 1000 - latency;
     const source = ctx.createBufferSource();
-    if (!keySounds.has(action)) keySounds.set(action, makeKeySound(ctx, action));
-    source.buffer = keySounds.get(action)!;
+    source.buffer = sound.buffer;
     source.connect(ctx.destination);
     source.onended = () => source.disconnect();
-    source.start(Math.max(ctx.currentTime, impact - (action === 'lock' ? latchLead : 0)));
+    source.start(Math.max(ctx.currentTime, impact - sound.peakTime));
   }
 
   function playDropletSound(step: 'left' | 'right' | 'enter'): void {

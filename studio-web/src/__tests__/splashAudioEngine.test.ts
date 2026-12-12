@@ -43,6 +43,10 @@ function makeMockAudioContext(state: AudioContextState = 'running') {
       const channels = Array.from({ length: count }, () => new Float32Array(len));
       return { getChannelData: (channel: number) => channels[channel] };
     }),
+    decodeAudioData: vi.fn(async (input: ArrayBuffer) => ({
+      sampleRate: 44100,
+      getChannelData: () => new Float32Array(input),
+    })),
     createBufferSource: vi.fn(() => mkNode()),
   };
   return { ctx, resume };
@@ -90,13 +94,22 @@ describe('splashAudioEngine', () => {
     expect(ctx.createOscillator.mock.calls.length).toBe(callsBeforeOff);
   });
 
-  it('aligns the main strikes with contact and honors mute and audio unlock', () => {
+  it('loads local recordings once and aligns their individual peaks with contact', async () => {
+    const fetchAudio = vi.fn(async (url: string) => {
+      const samples = new Float32Array(2000);
+      samples[url.endsWith('sink.wav') ? 560 : 415] = -.1;
+      return { ok: true, arrayBuffer: async () => samples.buffer };
+    });
+    vi.stubGlobal('fetch', fetchAudio);
     const { ctx } = makeMockAudioContext();
     vi.stubGlobal('AudioContext', vi.fn(() => ctx));
     const engine = createSplashAudioEngine();
     engine.playKeySound('sink');
     expect(ctx.createBufferSource).not.toHaveBeenCalled();
     engine.unlockAudio();
+    engine.unlockAudio();
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(2));
+    expect(fetchAudio.mock.calls).toEqual([['./audio/mx-brown-sink.wav'], ['./audio/mx-brown-lock.wav']]);
     engine.playKeySound('sink', 95);
     engine.playKeySound('lock', 95);
     engine.playKeySound('sink');
@@ -106,11 +119,9 @@ describe('splashAudioEngine', () => {
     for (const [index, buffer] of buffers.slice(0, 2).entries()) {
       const samples = buffer.getChannelData(0).map(Math.abs);
       const peak = Math.max(...samples);
-      expect(peak).toBeGreaterThan(.075);
-      expect(peak).toBeLessThan(.09);
       const start = ctx.createBufferSource.mock.results[index].value.start.mock.calls[0][0];
       const heard = start + samples.indexOf(peak) / ctx.sampleRate + ctx.baseLatency + ctx.outputLatency;
-      expect(heard).toBeCloseTo(.095, 2);
+      expect(heard).toBeCloseTo(.095, 5);
     }
     engine.setSoundMode('off');
     engine.playKeySound('lock');
