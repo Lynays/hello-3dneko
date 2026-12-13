@@ -33,3 +33,10 @@ Additional Component Licenses:
 - Bundled offline Orbitron font (`frontend/fonts/orbitron-600.woff2` and
   `website/assets/fonts/orbitron-600.woff2`) is licensed under SIL OFL 1.1
   (see `frontend/fonts/OFL.txt`).
+- Offline subsets of Glow Sans SC Extended Bold and Normal Light by the Glow Sans
+  project (`frontend/fonts/glow-sans-sc-title-700.woff2` and
+  `frontend/fonts/glow-sans-sc-body-300.woff2`, https://github.com/welai/glow-sans)
+  are licensed under SIL OFL 1.1 (see `frontend/fonts/OFL-GlowSans.txt`).
+- Onboarding tactile audio clips (`frontend/audio/mx-brown-lock.wav`,
+  `frontend/audio/mx-brown-sink.wav`, `frontend/audio/water-drop.wav`) are
+  adapted from CC0 1.0 recordings (see `frontend/audio/CREDITS.txt`).

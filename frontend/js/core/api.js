@@ -42,6 +42,7 @@ export const StudioAPI = {
 
   // Headless Blender worker
   probeBlender: () => post('/api/blender/probe', {}),
+  setBlenderPath: (path) => post('/api/blender/set-path', { path }),
   renderBlender: (payload) => post('/api/blender/render', payload),
 
   // 2D Turnaround workbench

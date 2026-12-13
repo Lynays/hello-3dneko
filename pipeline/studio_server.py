@@ -291,6 +291,8 @@ class StudioStateManager(StudioJobs):
         self._vault_keys: set[str] = set()
         self.breaker = CircuitBreaker(self.workspace_dir / ".circuit_breaker.json")
         self.blender_exe = blender_exe
+        self.custom_blender_exe: str = ""
+        self._explicit_blender_override: bool = blender_exe != DEFAULT_BLENDER_EXE
 
         self._lock = threading.RLock()
         self._sse_clients: list[queue.Queue[dict[str, Any]]] = []
@@ -347,6 +349,40 @@ class StudioStateManager(StudioJobs):
                 "probed": False,
                 "last_probe_at": None,
             }
+
+    def set_blender_path(self, raw_path: Any) -> dict[str, Any]:
+        """Validate a Blender executable path, persist it, and run a headless probe."""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError("Blender executable path is required")
+        cleaned = raw_path.strip()
+        candidate = Path(cleaned).expanduser()
+        if not candidate.exists():
+            raise ValueError(f"Blender executable not found: {cleaned}")
+        if candidate.is_dir() or not candidate.is_file():
+            raise ValueError(f"Blender path is not a file: {cleaned}")
+        resolved = str(candidate.resolve())
+
+        with self._lock:
+            prev_exe = self.blender_exe
+            prev_custom = self.custom_blender_exe
+            prev_override = self._explicit_blender_override
+            prev_info = copy.deepcopy(self.blender_info)
+            self.blender_exe = resolved
+            self.custom_blender_exe = resolved
+            self._explicit_blender_override = False
+        try:
+            info = self.run_blender_probe()
+        except Exception:
+            with self._lock:
+                self.blender_exe = prev_exe
+                self.custom_blender_exe = prev_custom
+                self._explicit_blender_override = prev_override
+                self.blender_info = prev_info
+            self.broadcast("state", self.snapshot_state())
+            raise
+        with self._lock:
+            self._save_persisted()
+        return {"ok": True, **info, "blender": info, "state": self.snapshot_state()}
 
     def _load_persisted(self) -> None:
         if not self.state_file.is_file():
@@ -439,6 +475,11 @@ class StudioStateManager(StudioJobs):
                 self.graph_layout = self._sanitize_graph_layout(raw["graph_layout"], merge_existing=False)
             if isinstance(raw.get("custom_agents"), list):
                 self.custom_agents = raw["custom_agents"]
+            if isinstance(raw.get("custom_blender_exe"), str) and raw["custom_blender_exe"].strip():
+                self.custom_blender_exe = raw["custom_blender_exe"].strip()
+                if not self._explicit_blender_override:
+                    self.blender_exe = self.custom_blender_exe
+                    self.blender_info = self._initial_blender_status()
         except Exception:
             pass
 
@@ -456,6 +497,7 @@ class StudioStateManager(StudioJobs):
             "mcp_dispatch_hold": self.mcp_dispatch_hold,
             "graph_layout": self.graph_layout,
             "custom_agents": self.custom_agents,
+            "custom_blender_exe": self.custom_blender_exe,
             "stages": self.stages,
         }
         tmp = self.state_file.with_suffix(".tmp")

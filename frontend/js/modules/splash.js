@@ -33,6 +33,34 @@ let _customAudioEl = null;
 let _customObjectUrl = null;
 let _soundMode = DEFAULT_SOUND_MODE;
 let _customName = '';
+let _splashHidden = true;
+const _splashListeners = new Set();
+
+const _clips = {
+  sink: 'mx-brown-sink',
+  lock: 'mx-brown-lock',
+  lift: 'water-drop',
+};
+const _recordings = new Map();
+const _contacts = new Set();
+let _liftSequence = 0;
+let _liftReady;
+
+export function isSplashHidden() {
+  return _splashHidden;
+}
+
+export function onSplashStateChange(fn) {
+  _splashListeners.add(fn);
+  return () => _splashListeners.delete(fn);
+}
+
+function notifySplashState(hidden) {
+  _splashHidden = hidden;
+  for (const fn of _splashListeners) {
+    try { fn(hidden); } catch (err) { console.error('[Studio splash]', err); }
+  }
+}
 
 function clearTimers() {
   _timers.forEach((id) => clearTimeout(id));
@@ -70,12 +98,77 @@ function loadSavedSoundPrefs() {
 
 function saveSoundMode(mode) {
   _soundMode = mode;
+  if (_soundMode === 'off') stopMechanics();
   try {
     localStorage.setItem(STORAGE_MODE_KEY, mode);
   } catch {
     // Ignore storage quota / privacy mode errors
   }
   syncSoundUI();
+}
+
+async function loadClip(ctx, action) {
+  try {
+    const response = await fetch(`/static/audio/${_clips[action]}.wav`);
+    if (!response.ok) return;
+    const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    if (ctx !== _audioCtx) return;
+    // Align the contact itself, including after the device resamples the recording.
+    const samples = buffer.getChannelData(0);
+    let peak = 0;
+    for (let i = 1; i < samples.length; i++) {
+      if (Math.abs(samples[i]) > Math.abs(samples[peak])) peak = i;
+    }
+    _recordings.set(action, { buffer, peakTime: peak / buffer.sampleRate });
+  } catch {
+    // Missing or unsupported local audio must never interrupt onboarding.
+  }
+}
+
+function trackContact(source) {
+  _contacts.add(source);
+  source.onended = () => {
+    try { source.disconnect(); } catch {}
+    _contacts.delete(source);
+  };
+}
+
+function playContact(action, msToImpact) {
+  const ctx = _audioCtx;
+  const sound = _recordings.get(action);
+  if (_soundMode === 'off' || !ctx || ctx.state !== 'running' || !sound) return;
+  const latency = Math.min(0.075, (ctx.baseLatency || 0) + (ctx.outputLatency || 0));
+  const impact = ctx.currentTime + msToImpact / 1000 - latency;
+  const source = ctx.createBufferSource();
+  source.buffer = sound.buffer;
+  source.connect(ctx.destination);
+  trackContact(source);
+  source.start(Math.max(ctx.currentTime, impact - sound.peakTime));
+}
+
+export function playKeySound(action, msToImpact = 0) {
+  playContact(action, msToImpact);
+}
+
+export function stopMechanics() {
+  // Invalidate a drop that is still decoding when the doors start moving.
+  _liftSequence++;
+  for (const source of _contacts) {
+    try { source.stop(); } catch {}
+  }
+  _contacts.clear();
+}
+
+export async function playButtonLift() {
+  const ctx = ensureAudioEngine();
+  if (!ctx || ctx.state !== 'running') return;
+  // The button releases after the first 16% of its 1.4 s rebound.
+  const launch = ctx.currentTime + 0.224;
+  const sequence = ++_liftSequence;
+  await _liftReady;
+  if (sequence === _liftSequence && ctx === _audioCtx && ctx.currentTime <= launch) {
+    playContact('lift', (launch - ctx.currentTime) * 1000);
+  }
 }
 
 function ensureAudioEngine() {
@@ -114,11 +207,15 @@ function ensureAudioEngine() {
     _reverbNode = _audioCtx.createConvolver();
     _reverbNode.buffer = irBuf;
     _reverbNode.connect(_audioCtx.destination);
+    for (const name of Object.keys(_clips)) {
+      const ready = loadClip(_audioCtx, name);
+      if (name === 'lift') _liftReady = ready;
+    }
   }
   return _audioCtx;
 }
 
-function unlockAudio() {
+export function unlockAudio() {
   const ctx = ensureAudioEngine();
   if (ctx && ctx.state === 'suspended') {
     ctx.resume().catch(() => {});
@@ -126,6 +223,7 @@ function unlockAudio() {
 }
 
 function stopActiveSound() {
+  stopMechanics();
   _activeNodes.forEach((n) => {
     try { n.stop(); } catch {}
     try { n.disconnect(); } catch {}
@@ -541,6 +639,7 @@ export function playHelloNekoSplash(force = false) {
   if (force) unlockAudio();
 
   // Reset all stages cleanly for deterministic frame-0 replay
+  notifySplashState(false);
   el.classList.remove('hidden', 'is-exiting', 'is-quick-skip');
   aura?.classList.remove('is-lit', 'is-parting');
   horizon?.classList.remove('is-expanding', 'is-vanishing');
@@ -564,6 +663,7 @@ export function playHelloNekoSplash(force = false) {
     el.classList.add('hidden');
     el.classList.remove('is-exiting', 'is-quick-skip');
     cleanupUnderlays();
+    notifySplashState(true);
   };
 
   const triggerExit = (immediateSkip = false) => {

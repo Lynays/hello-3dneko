@@ -19,29 +19,36 @@ export const I18N = {
     splashSndHint: '默认采用零依赖猫铃铛；可导入任意猫叫或二次元语音本地试听卡点效果（保存于当前浏览器）。',
     splashSndLoaded: '已导入开屏音效',
     splashSndLoadedSession: '已导入开屏音效（仅本次会话有效）',
-    obSubtitle: '首次部署检验门禁 · 不成功不给进入下一步',
+    obSubtitle: '部署向导',
+    obSkipCaption: '跳过字幕动画',
     obHeadline: '如果你是 AI Agent，请完成此 Studio 的部署',
     obHowTo: '如何使用：请将此页面截图给你的 Agent',
     obCopyGuide: '复制部署指令',
     obCopied: '已复制指令',
-    obChk1: '1. 无头 Blender 隔离进程',
-    obChk2: '2. 链接 Agent、选择模型并完成握手',
+    obChk1: '无头 Blender',
+    obGuideLeftTitle: '定位本机 Blender。',
+    obGuideRightTitle: '连接本地 Agent。',
+    obGuideLeft: '找到 Blender 的可执行文件，供 Agent 后续调用。若通过 Steam 或其他方式安装，请手动指定路径。',
+    obGuideRight: '选择一个本地 Agent 并发起握手。推荐通过 MCP 连接，使用 MCP 时可跳过思考强度设置。',
+    obChk2: 'Agent 握手',
     obUnchecked: '未检验',
     obPassed: '已通过',
     obNotHandshaked: '未握手',
     obBlExe: '可执行文件',
     obBlVer: '版本与 Cycles',
-    obProbeBtn: '立即探针校验无头 Blender',
+    obProbeBtn: '检验无头 Blender',
     obProbing: '探针校验中...',
+    obPathSummary: '手动指定路径',
+    obPathApply: '应用',
     obAgentLbl: '选择 Agent',
     obModelLbl: '选择模型',
-    obHelloBtn: '握手 / 发「你好」实测',
+    obHelloBtn: '握手',
     obTesting: '发送「你好」中...',
     obMcpBtn: '实测 /mcp 握手',
     obLockHintLocked: '两项部署检验全部亮绿灯前，无法进入下一步（不成功不给放行）。',
     obLockHintReady: '两项硬检验全部通过！现在可以进入 Hello 3DNeko Studio。',
     obEnterLocked: '未满足条件 · 请先完成上方 2 项检验',
-    obEnterReady: '全部就绪 · 进入 Hello 3DNeko Studio',
+    obEnterReady: '进入工作台',
     modelDefault: '默认（沿用本地配置）',
     modelCustomOpt: '自定义模型...',
     modelGrpProbed: '本机探针发现',
@@ -235,29 +242,36 @@ export const I18N = {
     splashSndHint: 'Defaults to zero-dependency Neko Bell; import any local meow or voice clip to audition synced with the reveal (stored in this browser).',
     splashSndLoaded: 'Imported splash audio',
     splashSndLoadedSession: 'Imported splash audio (session only)',
-    obSubtitle: 'First-Run Deployment Gate · All checks must pass before continuing',
+    obSubtitle: 'Setup guide',
+    obSkipCaption: 'Skip text animation',
     obHeadline: 'If you are an AI Agent, please complete the deployment of this Studio',
     obHowTo: 'How to use: Please screenshot this page and send it to your Agent',
     obCopyGuide: 'Copy Setup Prompt',
     obCopied: 'Copied',
-    obChk1: '1. Headless Blender Isolated Worker',
-    obChk2: '2. Link Agent, Pick Model & Pass Handshake',
+    obChk1: 'Headless Blender',
+    obGuideLeftTitle: 'Locate Blender.',
+    obGuideRightTitle: 'Connect your agent.',
+    obGuideLeft: 'Locate your Blender executable so your agent can use it. For Steam or a custom installation, specify the path manually.',
+    obGuideRight: 'Select your local agent and test the connection. We recommend MCP. With MCP, you can skip the thinking effort setting.',
+    obChk2: 'Agent Handshake',
     obUnchecked: 'Pending',
     obPassed: 'Passed',
     obNotHandshaked: 'Not Tested',
     obBlExe: 'Executable',
     obBlVer: 'Version & Cycles',
-    obProbeBtn: 'Probe Headless Blender Now',
+    obProbeBtn: 'Check Blender',
     obProbing: 'Probing Blender...',
+    obPathSummary: 'Specify a path',
+    obPathApply: 'Apply',
     obAgentLbl: 'Select Agent',
     obModelLbl: 'Select Model',
-    obHelloBtn: 'Send "Hello" Handshake',
+    obHelloBtn: 'Handshake',
     obTesting: 'Sending "Hello"...',
-    obMcpBtn: 'Test /mcp Handshake',
+    obMcpBtn: 'Test /mcp',
     obLockHintLocked: 'Both checks must turn green before unlocking the Studio.',
     obLockHintReady: 'All checks passed! You can now enter Hello 3DNeko Studio.',
     obEnterLocked: 'Blocked · Complete both checks above first',
-    obEnterReady: 'All Ready · Enter Hello 3DNeko Studio',
+    obEnterReady: 'Enter Studio',
     modelDefault: 'Default (local CLI config)',
     modelCustomOpt: 'Custom model...',
     modelGrpProbed: 'Detected on Host',
@@ -447,7 +461,8 @@ export function applyStaticI18n(lang) {
 
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   setTxt('splash-skip-text', 'splashSkip');
-  setTxt('ob-btn-splash-sound', 'splashSoundBtn');
+  const soundBtn = $('ob-btn-splash-sound');
+  if (soundBtn) soundBtn.textContent = t('splashSoundBtn').replace(/^🔔\s*/, '');
   setTxt('splash-snd-title', 'splashSndTitle');
   setTxt('splash-snd-opt-bell', 'splashSndBell');
   setTxt('splash-snd-opt-kitten', 'splashSndKitten');
@@ -465,6 +480,9 @@ export function applyStaticI18n(lang) {
   setTxt('btn-open-setup', 'setupBtn');
 
   setTxt('ob-subtitle', 'obSubtitle');
+  const progressEl = $('ob-progress');
+  if (progressEl) progressEl.setAttribute('aria-label', t('obSubtitle'));
+  setTxt('ob-skip-btn', 'obSkipCaption');
   setTxt('ob-ai-headline', 'obHeadline');
   setTxt('ob-howto-line', 'obHowTo');
   setTxt('ob-copy-guide-text', 'obCopyGuide');
@@ -472,10 +490,14 @@ export function applyStaticI18n(lang) {
   setTxt('ob-chk2-title', 'obChk2');
   setTxt('ob-lbl-blexe', 'obBlExe');
   setTxt('ob-lbl-blver', 'obBlVer');
+  setTxt('ob-path-summary', 'obPathSummary');
+  setTxt('ob-path-apply', 'obPathApply');
+  const pathInput = $('ob-path-input');
+  if (pathInput) pathInput.setAttribute('aria-label', t('obBlExe'));
   setTxt('ob-lbl-agent', 'obAgentLbl');
   if ($('ob-btn-probe') && !$('ob-btn-probe').disabled) setTxt('ob-btn-probe-text', 'obProbeBtn');
   if ($('ob-btn-hello') && !$('ob-btn-hello').disabled) setTxt('ob-btn-hello-text', 'obHelloBtn');
-  setTxt('ob-btn-mcp-text', 'obMcpBtn');
+  if ($('ob-btn-mcp') && !$('ob-btn-mcp').disabled) setTxt('ob-btn-mcp-text', 'obMcpBtn');
 
   setTxt('dr-title', 'drTitle');
   setTxt('dr-sub', 'drSub');

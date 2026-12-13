@@ -31,6 +31,7 @@ _STATIC_CONTENT_TYPES = {
     ".svg": "image/svg+xml; charset=utf-8",
     ".json": "application/json; charset=utf-8",
     ".woff2": "font/woff2",
+    ".webp": "image/webp",
     ".ogg": "audio/ogg",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
@@ -423,6 +424,11 @@ def make_handler(
 
                 if path == "/api/blender/probe":
                     self._send_json(HTTPStatus.OK, manager.run_blender_probe())
+                    return
+
+                if path == "/api/blender/set-path":
+                    raw_path = body.get("path") if body.get("path") is not None else body.get("blender_path", "")
+                    self._send_json(HTTPStatus.OK, manager.set_blender_path(raw_path))
                     return
 
                 if path == "/api/blender/render":

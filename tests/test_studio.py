@@ -1933,11 +1933,16 @@ class StudioServerTests(unittest.TestCase):
         for url_path in (
             "/",
             "/static/css/left_rail.css",
+            "/static/css/onboarding.css",
+            "/static/css/splash.css",
             "/static/css/topbar.css",
             "/static/js/core/api.js",
             "/static/js/core/i18n.js",
             "/static/js/core/store.js",
             "/static/js/modules/left_rail.js",
+            "/static/js/modules/model_picker.js",
+            "/static/js/modules/onboarding.js",
+            "/static/js/modules/splash.js",
             "/static/js/modules/topbar.js",
         ):
             with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
@@ -1976,6 +1981,89 @@ class StudioServerTests(unittest.TestCase):
             <= keys[0]
         )
         self.assertEqual(*keys)
+
+    def test_onboarding_redesign_assets_and_blender_set_path(self) -> None:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+            root_html = resp.read().decode("utf-8")
+            self.assertEqual(resp.status, 200)
+            for marker in (
+                'id="ob-card-blender"',
+                'id="ob-card-agent"',
+                'id="ob-agent-select"',
+                'id="ob-options"',
+                'id="ob-path-form"',
+                'id="ob-progress"',
+                'id="ob-btn-splash-sound"',
+                "/static/assets/onboarding/torus.webp",
+                "/static/assets/onboarding/link.webp",
+            ):
+                self.assertIn(marker, root_html)
+
+        for url_path, expected_ctype, magic in (
+            ("/static/fonts/glow-sans-sc-title-700.woff2", "font/woff2", b"wOF2"),
+            ("/static/fonts/glow-sans-sc-body-300.woff2", "font/woff2", b"wOF2"),
+            ("/static/assets/onboarding/torus.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/link.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/interference.webp", "image/webp", b"RIFF"),
+            ("/static/audio/mx-brown-lock.wav", "audio/wav", b"RIFF"),
+            ("/static/audio/mx-brown-sink.wav", "audio/wav", b"RIFF"),
+            ("/static/audio/water-drop.wav", "audio/wav", b"RIFF"),
+        ):
+            with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as resp:
+                self.assertEqual(resp.status, 200, msg=url_path)
+                self.assertEqual(resp.headers.get("Content-Type"), expected_ctype, msg=url_path)
+                self.assertTrue(resp.read().startswith(magic), msg=url_path)
+
+        # POST /api/blender/set-path rejects empty, missing, and directory paths
+        for bad_path in ("", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
+            code, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": bad_path}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400, msg=f"path={bad_path!r}")
+
+        fake_blender = Path(self._tmp.name) / "fake_blender.exe"
+        fake_blender.write_text("stub", encoding="utf-8")
+
+        # Probe failure rolls back previous blender_exe cleanly
+        prev_exe = self.manager.blender_exe
+        with patch.object(self.manager, "run_blender_probe", side_effect=RuntimeError("bad binary")):
+            code, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": str(fake_blender)}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400)
+        self.assertEqual(self.manager.blender_exe, prev_exe)
+        self.assertEqual(self.manager.custom_blender_exe, "")
+
+        # Successful set-path updates state and persists custom_blender_exe
+        probed_info = {
+            "available": True,
+            "probed": True,
+            "executable_label": "fake_blender.exe",
+            "version": "4.3.2",
+            "cycles_device": "CPU",
+            "last_probe_at": "2026-01-01T00:00:00Z",
+        }
+
+        def fake_probe() -> dict:
+            self.manager.blender_info = dict(probed_info)
+            return dict(probed_info)
+
+        with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
+            code, res = _req(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                body={"path": str(fake_blender)},
+            )
+        self.assertEqual(code, 200)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["blender"]["version"], "4.3.2")
+        self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
+        persisted = json.loads((Path(self._tmp.name) / "studio_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(persisted["custom_blender_exe"], str(fake_blender.resolve()))
 
 
 if __name__ == "__main__":

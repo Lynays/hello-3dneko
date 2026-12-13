@@ -28,7 +28,37 @@ export const ui = {
   dragMoved: false,
   time: 0,
   lastRenderedStage: null,
+  onboardingDoor: 'idle',
 };
+
+export const PRE_OPEN_MS = Math.round(3360 * 0.87);
+export const PULL_MS = 3640;
+export const UNLOCK_MS = Math.round(PRE_OPEN_MS * 0.8542);
+// The last 790 ms are the rebound and settle, after both wings reach the edge.
+export const IMPACT_MS = PRE_OPEN_MS + PULL_MS - 790;
+export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
+
+export function applyDoorTiming(el) {
+  if (!el) return;
+  el.style.setProperty('--ob-pre-open', `${PRE_OPEN_MS}ms`);
+  el.style.setProperty('--ob-unlock', `${UNLOCK_MS}ms`);
+  el.style.setProperty('--ob-impact', `${IMPACT_MS}ms`);
+  el.style.setProperty('--ob-pull', `${PULL_MS}ms`);
+}
+
+function clearDoorTiming(el) {
+  if (!el) return;
+  el.style.removeProperty('--ob-pre-open');
+  el.style.removeProperty('--ob-unlock');
+  el.style.removeProperty('--ob-impact');
+  el.style.removeProperty('--ob-pull');
+}
+
+export function setOnboardingDoor(door) {
+  if (ui.onboardingDoor === door) return;
+  ui.onboardingDoor = door;
+  renderAll();
+}
 
 const PRESET_DEFAULT_TITLES = {
   s1: 'S1',
@@ -192,9 +222,19 @@ export function renderAll() {
   ui.lang = S.lang === 'en' ? 'en' : 'zh';
   applyStaticI18n(ui.lang);
 
-  const showGate = !S.onboarding_completed;
-  $('onboarding-view')?.classList.toggle('hidden', !showGate);
-  $('studio-view')?.classList.toggle('hidden', showGate);
+  const door = ui.onboardingDoor;
+  const showGate = !S.onboarding_completed || door !== 'idle';
+  const isOpening = door === 'opening';
+  const obEl = $('onboarding-view');
+  const stEl = $('studio-view');
+  obEl?.classList.toggle('hidden', !showGate);
+  if (stEl) {
+    stEl.inert = showGate;
+    stEl.classList.toggle('hidden', showGate && !isOpening);
+    stEl.classList.toggle('ob-studio-reveal', isOpening);
+    if (isOpening) applyDoorTiming(stEl);
+    else clearDoorTiming(stEl);
+  }
 
   const st = getStage();
   for (const fn of _renderListeners) {

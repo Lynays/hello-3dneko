@@ -20,6 +20,9 @@ mcp-test/
 *.jpg
 *.jpeg
 *.webp
+!frontend/assets/
+!frontend/assets/onboarding/
+!frontend/assets/onboarding/*.webp
 *.exr
 *.tga
 
