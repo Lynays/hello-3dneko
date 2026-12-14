@@ -2018,14 +2018,26 @@ class StudioServerTests(unittest.TestCase):
                 self.assertEqual(resp.headers.get("Content-Type"), expected_ctype, msg=url_path)
                 self.assertTrue(resp.read().startswith(magic), msg=url_path)
 
-        # POST /api/blender/set-path rejects empty, missing, and directory paths
-        for bad_path in ("", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
+        # POST /api/blender/set-path rejects empty, quoted-empty, missing, directory, and non-blender paths
+        for bad_path in ("", '""', "''", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
             code, _ = _req_raw(
                 f"{self.base_url}/api/blender/set-path",
                 method="POST",
                 raw_body=json.dumps({"path": bad_path}).encode("utf-8"),
             )
             self.assertEqual(code, 400, msg=f"path={bad_path!r}")
+
+        non_blender = Path(self._tmp.name) / "notepad.exe"
+        non_blender.write_text("stub", encoding="utf-8")
+        with patch.object(self.manager, "run_blender_probe") as mock_probe:
+            code, raw_err = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": str(non_blender)}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400)
+            self.assertIn("blender", json.loads(raw_err.decode("utf-8"))["error"].lower())
+            mock_probe.assert_not_called()
 
         fake_blender = Path(self._tmp.name) / "fake_blender.exe"
         fake_blender.write_text("stub", encoding="utf-8")
@@ -2042,7 +2054,7 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(self.manager.blender_exe, prev_exe)
         self.assertEqual(self.manager.custom_blender_exe, "")
 
-        # Successful set-path updates state and persists custom_blender_exe
+        # Successful set-path updates state and persists custom_blender_exe (including Windows copied-path quotes)
         probed_info = {
             "available": True,
             "probed": True,
@@ -2056,16 +2068,17 @@ class StudioServerTests(unittest.TestCase):
             self.manager.blender_info = dict(probed_info)
             return dict(probed_info)
 
-        with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
-            code, res = _req(
-                f"{self.base_url}/api/blender/set-path",
-                method="POST",
-                body={"path": str(fake_blender)},
-            )
-        self.assertEqual(code, 200)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["blender"]["version"], "4.3.2")
-        self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
+        for raw_candidate in (f'  "{fake_blender}"  ', f"'{fake_blender}'", str(fake_blender)):
+            with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
+                code, res = _req(
+                    f"{self.base_url}/api/blender/set-path",
+                    method="POST",
+                    body={"path": raw_candidate},
+                )
+            self.assertEqual(code, 200, msg=f"raw_candidate={raw_candidate!r}")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["blender"]["version"], "4.3.2")
+            self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
         persisted = json.loads((Path(self._tmp.name) / "studio_state.json").read_text(encoding="utf-8"))
         self.assertEqual(persisted["custom_blender_exe"], str(fake_blender.resolve()))
 

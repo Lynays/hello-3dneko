@@ -352,14 +352,20 @@ class StudioStateManager(StudioJobs):
 
     def set_blender_path(self, raw_path: Any) -> dict[str, Any]:
         """Validate a Blender executable path, persist it, and run a headless probe."""
-        if not isinstance(raw_path, str) or not raw_path.strip():
+        if not isinstance(raw_path, str):
             raise ValueError("Blender executable path is required")
         cleaned = raw_path.strip()
+        while len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
+            cleaned = cleaned[1:-1].strip()
+        if not cleaned:
+            raise ValueError("Blender executable path is required")
         candidate = Path(cleaned).expanduser()
         if not candidate.exists():
             raise ValueError(f"Blender executable not found: {cleaned}")
         if candidate.is_dir() or not candidate.is_file():
             raise ValueError(f"Blender path is not a file: {cleaned}")
+        if "blender" not in candidate.stem.lower():
+            raise ValueError(f"Blender executable filename must contain 'blender': {candidate.name}")
         resolved = str(candidate.resolve())
 
         with self._lock:
