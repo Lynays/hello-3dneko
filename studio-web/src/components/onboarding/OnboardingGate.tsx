@@ -12,6 +12,7 @@ import { ModelPicker } from '../shared/ModelPicker';
 
 import { useOnboardingChoreography, DOOR_OPEN_MS, doorTiming } from './useOnboardingChoreography';
 import { GuideText, guideDuration } from './GuideText';
+import { BlenderMark } from './BlenderMark';
 import { OnboardingAgentSelect } from './OnboardingAgentSelect';
 
 function underlayClassName(phase: UnderlayPhase): string {
@@ -268,7 +269,8 @@ export function OnboardingGate() {
     return <header className="ob-panel-head">
       <div className="ob-specimen" aria-hidden="true">
         <div className="ob-orbit" />
-        <img src={`/assets/onboarding/${blender ? 'torus' : 'link'}.webp`} alt="" />
+        {blender ? <BlenderMark animate={!reduced && scene !== 'blank'} />
+          : <img src="/assets/onboarding/link.webp" alt="" />}
       </div>
       <h2 id={`ob-chk${n}-title`}>{t(blender ? 'obChk1' : 'obChk2')}</h2>
       <span id={`ob-chk${n}-badge`} className="ob-status" data-passed={passed}>

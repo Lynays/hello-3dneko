@@ -253,7 +253,7 @@
   margin-bottom: 7px;
   background: radial-gradient(ellipse at 50% 51%,#ad9eff1c,transparent 64%);
 }
-.ob-specimen img {
+.ob-east .ob-specimen img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -289,6 +289,33 @@
   background: var(--trace); box-shadow: 0 0 8px var(--trace);
 }
 .ob-orbit::before { left: -2px; } .ob-orbit::after { right: -2px; }
+.ob-blender-mark {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 13px 12px #09061d66) drop-shadow(0 0 14px #b597ff26);
+  animation: ob-blender-float 7s ease-in-out infinite;
+}
+.ob-blender-mark > * {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+@keyframes ob-blender-float {
+  0%, 100% { transform: translateY(2%); }
+  50% { transform: translateY(-3%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ob-west .ob-orbit::before, .ob-west .ob-orbit::after {
+    inset: 0 auto auto 0;
+    offset-path: ellipse(50% 50% at 50% 50%);
+    background: white;
+    box-shadow: 0 0 4px 1px var(--trace), 0 0 12px 3px var(--trace);
+    animation: ob-blender-orbit 6s linear infinite;
+  }
+  .ob-west .ob-orbit::after { animation-delay: -3s; opacity: .55; }
+  @keyframes ob-blender-orbit { to { offset-distance: 100%; } }
+}
 .ob-status {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 84px; margin-top: 5px; padding: 0 12px;
