@@ -15,6 +15,7 @@ import {
   toggleTheme,
   ui,
 } from '../core/store.js';
+import { createBlenderMarkController } from './blender_glass.js';
 import { renderModelPicker } from './model_picker.js';
 import {
   isSplashHidden,
@@ -42,6 +43,7 @@ let lastChoreoDepsKey = '';
 let lastGuideKey = '';
 let enterDockEl = null;
 let lastWelcomeLang = '';
+let blenderMark = null;
 
 // Action busy state
 let probingBlender = false;
@@ -419,6 +421,7 @@ function resetOnboardingRuntime() {
   lastChoreoDepsKey = '';
   lastGuideKey = '';
   blenderError = '';
+  blenderMark?.setAnimate(false);
   syncEnterDock(false, ui.lang, false, 'idle');
 }
 
@@ -581,6 +584,7 @@ function syncOnboardingUI() {
   }
   const leftHalo = $('ob-halo-left');
   if (leftHalo) leftHalo.dataset.lit = String(focus === 'left');
+  blenderMark?.setAnimate(!reduced && scene !== 'blank');
 
   const leftPassed = Boolean(chk.blender_ok && (!left || scene === 'left-cue'));
   const badge1 = $('ob-chk1-badge');
@@ -857,6 +861,7 @@ async function handleEnterStudio() {
    ===================================================================== */
 
 export function initOnboarding() {
+  blenderMark = createBlenderMarkController($('ob-blender-canvas'), $('ob-blender-fallback'));
   const view = $('onboarding-view');
   if (view) {
     applyDoorTiming(view);

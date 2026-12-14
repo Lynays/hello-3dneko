@@ -1939,6 +1939,7 @@ class StudioServerTests(unittest.TestCase):
             "/static/js/core/api.js",
             "/static/js/core/i18n.js",
             "/static/js/core/store.js",
+            "/static/js/modules/blender_glass.js",
             "/static/js/modules/left_rail.js",
             "/static/js/modules/model_picker.js",
             "/static/js/modules/onboarding.js",
@@ -1994,7 +1995,9 @@ class StudioServerTests(unittest.TestCase):
                 'id="ob-path-form"',
                 'id="ob-progress"',
                 'id="ob-btn-splash-sound"',
-                "/static/assets/onboarding/torus.webp",
+                'id="ob-blender-mark"',
+                'id="ob-blender-canvas"',
+                "/static/assets/onboarding/blender-glass.webp",
                 "/static/assets/onboarding/link.webp",
             ):
                 self.assertIn(marker, root_html)
@@ -2002,7 +2005,8 @@ class StudioServerTests(unittest.TestCase):
         for url_path, expected_ctype, magic in (
             ("/static/fonts/glow-sans-sc-title-700.woff2", "font/woff2", b"wOF2"),
             ("/static/fonts/glow-sans-sc-body-300.woff2", "font/woff2", b"wOF2"),
-            ("/static/assets/onboarding/torus.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/blender-glass.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/blender.svg", "image/svg+xml; charset=utf-8", b"<svg"),
             ("/static/assets/onboarding/link.webp", "image/webp", b"RIFF"),
             ("/static/assets/onboarding/interference.webp", "image/webp", b"RIFF"),
             ("/static/audio/mx-brown-lock.wav", "audio/wav", b"RIFF"),

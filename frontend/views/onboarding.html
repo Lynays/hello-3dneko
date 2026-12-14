@@ -25,7 +25,10 @@
           <header class="ob-panel-head">
             <div class="ob-specimen" aria-hidden="true">
               <div class="ob-orbit"></div>
-              <img src="/static/assets/onboarding/torus.webp" alt="" />
+              <div id="ob-blender-mark" class="ob-blender-mark">
+                <canvas id="ob-blender-canvas" width="512" height="512" hidden></canvas>
+                <img id="ob-blender-fallback" src="/static/assets/onboarding/blender-glass.webp" alt="" />
+              </div>
             </div>
             <h2 id="ob-chk1-title">无头 Blender</h2>
             <span id="ob-chk1-badge" class="ob-status" data-passed="false"><span id="ob-chk1-badge-text">未检验</span></span>
