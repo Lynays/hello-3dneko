@@ -491,6 +491,44 @@
 [data-scene="blank"] :is(.gate-topbar,.ob-progress), [data-opening="true"] :is(.gate-topbar,.ob-progress,.ob-enter-dock) {
   opacity: 0; pointer-events: none;
 }
+.gate-screen[data-opening="true"] {
+  cursor: pointer;
+}
+.gate-screen[data-door-skipping="true"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .26s ease;
+}
+.ob-door-skip {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 24px;
+  z-index: 7;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--paper) 64%, transparent);
+  cursor: pointer;
+  opacity: 0;
+  animation: ob-door-skip-in .6s .55s ease forwards;
+  transition: color .2s ease, opacity .2s ease;
+}
+.ob-door-skip:hover { color: var(--paper); }
+.gate-screen[data-door-skipping="true"] .ob-door-skip {
+  animation: none;
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes ob-door-skip-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 /* Broad opaque wings carry the edge shadow and reveal the live studio through the seam. */
 [data-opening="true"].gate-screen::before {

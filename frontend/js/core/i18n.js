@@ -21,6 +21,8 @@ export const I18N = {
     splashSndLoadedSession: '已导入开屏音效（仅本次会话有效）',
     obSubtitle: '部署向导',
     obSkipCaption: '跳过字幕动画',
+    obSkipAnim: '跳过动画',
+    obSkipDoor: '点击任意处跳过',
     obChk1: '无头 Blender',
     obGuideLeftTitle: '定位本机 Blender。',
     obGuideRightTitle: '连接本地 Agent。',
@@ -236,6 +238,8 @@ export const I18N = {
     splashSndLoadedSession: 'Imported splash audio (session only)',
     obSubtitle: 'Setup guide',
     obSkipCaption: 'Skip text animation',
+    obSkipAnim: 'Skip animation',
+    obSkipDoor: 'Click anywhere to skip',
     obChk1: 'Headless Blender',
     obGuideLeftTitle: 'Locate Blender.',
     obGuideRightTitle: 'Connect your agent.',
@@ -467,6 +471,7 @@ export function applyStaticI18n(lang) {
   const progressEl = $('ob-progress');
   if (progressEl) progressEl.setAttribute('aria-label', t('obSubtitle'));
   setTxt('ob-skip-btn', 'obSkipCaption');
+  setTxt('ob-door-skip', 'obSkipDoor');
   setTxt('ob-chk1-title', 'obChk1');
   setTxt('ob-chk2-title', 'obChk2');
   setTxt('ob-lbl-blexe', 'obBlExe');

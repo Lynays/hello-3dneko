@@ -1994,6 +1994,7 @@ class StudioServerTests(unittest.TestCase):
                 'id="ob-options"',
                 'id="ob-path-form"',
                 'id="ob-progress"',
+                'id="ob-door-skip"',
                 'id="ob-btn-splash-sound"',
                 'id="ob-blender-mark"',
                 'id="ob-blender-canvas"',
