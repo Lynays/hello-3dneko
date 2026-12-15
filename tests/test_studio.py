@@ -6,6 +6,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -2190,6 +2191,105 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(sc_st["workflow_preset"], "agent_scratch")
         self.assertEqual(len(sc_st["stages"]), 7)
         self.assertEqual(sc_st["modular_units"], [])
+
+    def test_node_graph_derives_status_from_verified_stage_state(self) -> None:
+        node_graph_js = (
+            Path(__file__).resolve().parents[1] / "frontend" / "js" / "modules" / "node_graph.js"
+        ).read_text(encoding="utf-8")
+        # Never fabricate passing audit measurements or done/PASS states on unverified stages
+        for hardcoded in ("'1.14× OK'", "'Open · 0 Clip'", "'0.0 mm'", "'32 seg matched'"):
+            self.assertNotIn(hardcoded, node_graph_js)
+        self.assertIn("deriveStageNodeStatus", node_graph_js)
+        self.assertIn("getStageMetricValue", node_graph_js)
+
+        node_exe = shutil.which("node")
+        if not node_exe:
+            return
+        # Execute buildNodeModels directly in Node against real fresh/verified/alert server states
+        _, fresh_modular = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "agent_scratch"})
+        _, fresh_gs = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "gaussian_van"})
+        harness = r"""
+const fs = require('fs');
+const vm = require('vm');
+let src = fs.readFileSync(process.argv[1], 'utf8');
+src = src.replace(/^\s*import\s+.*$/gm, '');
+src = src.replace(/^\s*export\s+/gm, '');
+src += '\n;globalThis.__buildNodeModels = buildNodeModels;\n';
+const sandbox = {
+  console,
+  StudioAPI: {},
+  app: { getLang: () => 'en' },
+  onRender: () => {},
+  ui: {},
+  document: { getElementById: () => null },
+  window: { addEventListener: () => {} },
+  setTimeout: () => 0,
+  clearTimeout: () => {},
+  requestAnimationFrame: () => 0,
+};
+vm.runInNewContext(src, sandbox);
+const build = sandbox.__buildNodeModels;
+
+const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+const freshMod = payload.modular;
+const mFresh = build(freshMod, freshMod.stages.m1_turnaround);
+if (mFresh.length !== 7) throw new Error('Expected 7 modular nodes');
+if (mFresh[0].status !== 'running') throw new Error('Expected active M1 running, got ' + mFresh[0].status);
+for (const n of mFresh.slice(1)) {
+  if (n.status !== 'idle') throw new Error(`Expected ${n.id} idle in fresh workspace, got ${n.status}`);
+  if (n.statusText === 'PASS') throw new Error(`Unexpected PASS on unverified ${n.id}`);
+}
+const m6Fresh = mFresh.find((n) => n.id === 'm6_heatmap');
+if (m6Fresh.rows[1][1] !== 'Pending') throw new Error('Unexpected M6 peak stretch: ' + m6Fresh.rows[1][1]);
+
+// Verified passed M6 + real measurement
+const verified = JSON.parse(JSON.stringify(freshMod));
+verified.stages.m6_heatmap.status = 'passed';
+verified.stages.m6_heatmap.metrics = [
+  { label: 'Critical Frame', val: 'F37 · 90°', ref: 'ROM Audit', ok: true },
+  { label: 'Peak Stretch', val: '1.12x', ref: '<= 1.25x', ok: true },
+];
+const mVer = build(verified, verified.stages.m1_turnaround);
+const m6Ver = mVer.find((n) => n.id === 'm6_heatmap');
+if (m6Ver.status !== 'done' || m6Ver.statusText !== 'PASS' || m6Ver.rows[1][1] !== '1.12x') {
+  throw new Error('Verified M6 mismatch: ' + JSON.stringify(m6Ver));
+}
+
+// Alert modular unit forces review
+verified.modular_units = [{ id: 'u1', name: 'Sleeve', status: 'alert', stretch: 1.42, seam_loops: 32 }];
+const mAlert = build(verified, verified.stages.m1_turnaround);
+const m6Alert = mAlert.find((n) => n.id === 'm6_heatmap');
+if (m6Alert.status !== 'review' || m6Alert.rows[1][1] !== '1.42× (!)') {
+  throw new Error('Alert M6 mismatch: ' + JSON.stringify(m6Alert));
+}
+
+// gaussian_van reflects persisted passed / rejected stages
+const gs = payload.gaussian;
+gs.stages.g1_capture.status = 'passed';
+gs.stages.g4_extract.status = 'rejected';
+gs.active_stage = 'g2_sfm';
+const gsNodes = build(gs, gs.stages.g2_sfm);
+const gsStatuses = gsNodes.map((n) => n.status).join(',');
+if (gsStatuses !== 'done,running,idle,review,idle') {
+  throw new Error('Unexpected gaussian_van statuses: ' + gsStatuses);
+}
+console.log('NODE_GRAPH_VERIFIED_OK');
+"""
+        proc = subprocess.run(
+            [
+                node_exe,
+                "-e",
+                harness,
+                str(Path(__file__).resolve().parents[1] / "frontend" / "js" / "modules" / "node_graph.js"),
+            ],
+            input=json.dumps({"modular": fresh_modular, "gaussian": fresh_gs}),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"Node harness failed: {proc.stdout}\n{proc.stderr}")
+        self.assertIn("NODE_GRAPH_VERIFIED_OK", proc.stdout)
 
 
 if __name__ == "__main__":
