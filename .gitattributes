@@ -1,5 +1,8 @@
-# Keep Vite HTML/bundle artifacts in LF so Windows builds match Linux CI parity checks
+# Keep Vite HTML/bundle artifacts and ?raw shader sources in LF so Windows builds match Linux CI parity checks
 studio-web/index.html text eol=lf
+studio-web/src/**/*.frag text eol=lf
+studio-web/src/**/*.vert text eol=lf
+studio-web/src/**/*.glsl text eol=lf
 frontend_dist/*.html text eol=lf
 frontend_dist/assets/*.js text eol=lf
 frontend_dist/assets/*.css text eol=lf
