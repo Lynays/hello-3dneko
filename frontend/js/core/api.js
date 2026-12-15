@@ -66,6 +66,7 @@ export const StudioAPI = {
   dispatchToAgent: (payload) => post('/api/dispatch', payload),
   updateGate: (payload) => post('/api/gate', payload),
   cancelJob: (jobId) => post(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
+  startPipelineAction: (payload) => post('/api/pipeline/actions', payload),
   setMcpHold: (hold) => post('/api/mcp/hold', { hold: Boolean(hold) }),
   resetCircuitBreaker: () => post('/api/circuit-breaker/reset', {}),
 

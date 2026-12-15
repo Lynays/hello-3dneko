@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import inspect
 import json
 import os
@@ -146,11 +147,7 @@ class StudioCliTests(unittest.TestCase):
         self.assertEqual(args, [r"tools\example cli\agent.exe", "{prompt}"])
 
 
-class StudioServerTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self._start_server()
-
+class _StudioServerFixture:
     def _start_server(self) -> None:
         self.server, self.manager = create_studio_server(
             host="127.0.0.1",
@@ -166,9 +163,233 @@ class StudioServerTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=3)
 
+
+class StudioPipelineActionTests(_StudioServerFixture, unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self.asset = _write_minimal_glb(self.root / "bound asset.glb")
+        self.high = _write_minimal_glb(self.root / "high.glb")
+        self._start_server()
+        self.addCleanup(self._stop_server)
+        self.manager.switch_asset(stage_id="s1", asset_path=str(self.asset))
+
+    def call(self, path, method="GET", **body):
+        try:
+            return _req(self.base_url + path, method, body if method == "POST" else None)
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return exc.code, json.load(exc)
+
+    def start(self, action="triage", **body):
+        return self.call("/api/pipeline/actions", "POST", action=action, stage_id="s1", **body)
+
+    def get_job(self, jid):
+        status, data = self.call(f"/api/jobs?job_id={jid}")
+        self.assertEqual(status, 200, data)
+        return data["job"]
+
+    def finish(self, jid):
+        job = self.get_job(jid)
+        stop = time.monotonic() + 10
+        while job["status"] == "running" and time.monotonic() < stop:
+            time.sleep(0.045)
+            job = self.get_job(jid)
+        self.assertNotEqual(job["status"], "running", job)
+        return job
+
+    def use_script(self, script):
+        stub = self.root / "worker.py"
+        stub.write_text(script, encoding="utf-8")
+        self.enterContext(patch.object(self.manager, "_resolve_blender", return_value="fixture-blender"))
+        self.enterContext(patch.object(self.manager, "_pipeline_action_command", side_effect=
+            lambda action, inputs, work: [sys.executable, "-u", str(stub), str(work), action,
+                                          *(str(path) for path in inputs.values())]))
+
+    def test_slow_sse_client_recovers_after_pipeline_log_burst(self):
+        client = self.manager.register_sse()
+        self.addCleanup(self.manager.unregister_sse, client)
+        for i in range(client.maxsize + 10):
+            self.manager.add_log("PIPELINE", str(i))
+        self.manager.broadcast("state", self.manager.snapshot_state())
+        packets = [client.get_nowait() for _ in range(client.qsize())]
+        self.assertEqual(packets[-1]["event"], "state")
+        self.assertEqual(packets[-1]["data"]["logs"][0]["msg"], str(client.maxsize + 9))
+
+    def test_live_sse_concurrency_and_persisted_report(self):
+        self.use_script(
+            'import json, os, sys, time\n'
+            'from pathlib import Path\n'
+            f'assert sys.prefix == {sys.prefix!r}\n'
+            'work = Path(sys.argv[1])\n'
+            'assert os.environ["HELLO_3DNEKO_BLENDER_EXE"] == "fixture-blender"\n'
+            'assert os.environ["PYTHONUNBUFFERED"] == "1"\n'
+            'print("stdout before exit")\n'
+            'print("stderr before exit", file=sys.stderr)\n'
+            'deadline = time.monotonic() + 12\n'
+            'while not (work / "release").exists():\n'
+            '    if time.monotonic() > deadline: sys.exit(9)\n'
+            '    time.sleep(.03)\n'
+            '(work / "asset_profile.json").write_text(json.dumps({\n'
+            '    "scene_summary": {"mesh_count": 1, "total_faces_raw": 17}, "parts": [{}]}))\n'
+        )
+        with urllib.request.urlopen(self.base_url + "/api/events", timeout=4) as stream:
+            self.assertEqual(stream.readline().strip(), b"event: state")
+            status, data = self.start()
+            self.assertEqual(status, 202, data)
+            jid = data["job"]["id"]
+            work = Path(data["job"]["work_dir"])
+            expected = {f"[{jid}] stdout before exit", f"[{jid}] stderr before exit"}
+            try:
+                deadline = time.monotonic() + 4
+                while expected and time.monotonic() < deadline:
+                    line = stream.readline()
+                    if line.startswith(b"data: "):
+                        expected.discard(json.loads(line[6:]).get("msg"))
+                self.assertFalse(expected, expected)
+                self.assertEqual(self.get_job(jid)["status"], "running")
+                for action in ("triage", "retopo", "uv-bake"):
+                    extra = {"high_path": str(self.high)} if action == "uv-bake" else {}
+                    self.assertEqual(self.start(action, **extra), (409, {"error": "pipelineBusy", "job_id": jid}))
+            finally:
+                (work / "release").touch()
+        job = self.finish(jid)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertEqual(job["result"]["metrics"], {"meshCount": 1, "faceCount": 17, "nonManifoldEdges": None})
+        self._stop_server()
+        self._start_server()
+        self.assertEqual(self.get_job(jid)["result"], job["result"])
+        self.assertEqual(self.call(f"/api/jobs/{jid}/cancel", "POST")[0], 409)
+
+    def test_invalid_delivery_never_publishes_metrics(self):
+        self.use_script(
+            'import json, sys\n'
+            'from pathlib import Path\n'
+            'work, action = Path(sys.argv[1]), sys.argv[2]\n'
+            'if action == "triage": sys.exit(0)\n'
+            'if action == "uv-bake": sys.exit(7)\n'
+            'external = Path(sys.argv[3])\n'
+            '(work / "mesh.glb").write_bytes(b"fixture")\n'
+            '(work / "delivery_scorecard.json").write_text(json.dumps({\n'
+            '  "status": "delivered", "final_verdict": {"passed": True, "score": 100},\n'
+            '  "deliverables": {"blend": str(external), "glb": "mesh.glb"}}))\n'
+        )
+        # The external model must have the expected suffix so only containment rejects it.
+        model = self.root / "outside-output.blend"
+        model.write_bytes(b"fixture")
+        for action, extra, code, key in (
+            ("triage", {}, 0, "pipelineResultUnverified"),
+            ("retopo", {"input_path": str(model)}, 0, "pipelineResultUnverified"),
+            ("uv-bake", {"high_path": str(self.high)}, 7, "pipelineExitFailed"),
+        ):
+            with self.subTest(action=action):
+                status, data = self.start(action, **extra)
+                self.assertEqual(status, 202, data)
+                job = self.finish(data["job"]["id"])
+                self.assertEqual((job["status"], job["exit_code"], job["error_key"], job["result"]),
+                                 ("failed", code, key, None), job)
+
+    @unittest.skipUnless(sys.platform == "win32", "Validates Windows parent and descendant process handles")
+    def test_windows_cancel_reaps_parent_and_child(self):
+        self.use_script(
+            'import json, os, subprocess, sys, time\n'
+            'from pathlib import Path\n'
+            'child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],\n'
+            '    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n'
+            'work = Path(sys.argv[1])\n'
+            '(work / "pids.tmp").write_text(json.dumps([os.getpid(), child.pid]))\n'
+            '(work / "pids.tmp").replace(work / "pids.json")\n'
+            'time.sleep(30)\n'
+        )
+        status, data = self.start()
+        self.assertEqual(status, 202, data)
+        job = data["job"]
+        pids = Path(job["work_dir"]) / "pids.json"
+        deadline = time.monotonic() + 8
+        while not pids.is_file() and time.monotonic() < deadline:
+            time.sleep(.03)
+        self.assertTrue(pids.is_file(), self.get_job(job["id"]))
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handles = []
+        try:
+            for pid in json.loads(pids.read_text()):
+                handle = kernel.OpenProcess(0x100001, False, pid)  # Synchronize and terminate for failure cleanup.
+                self.assertTrue(handle, ctypes.get_last_error())
+                handles.append(handle)
+                self.assertEqual(kernel.WaitForSingleObject(handle, 0), 258)
+            self.assertEqual(self.manager._active_procs[job["id"]].pid, json.loads(pids.read_text())[0])
+            status, data = self.call(f"/api/jobs/{job['id']}/cancel", "POST")
+            self.assertEqual(status, 202, data)
+            self.assertTrue(data["cancel_requested"])
+            self.assertEqual(self.finish(job["id"])["status"], "cancelled")
+            for role, handle in zip(("parent", "child"), handles):
+                self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, f"{role} survived cancel")
+        finally:
+            for handle in handles:
+                if kernel.WaitForSingleObject(handle, 0) == 258:
+                    kernel.TerminateProcess(handle, 1)
+                kernel.CloseHandle(handle)
+
+    def test_request_validation_and_command_contract(self):
+        cases = (
+            ("uv-bake", {}, "pipelineHighRequired"),
+            ("uv-bake", {"high_path": str(self.high), "low_path": "  "}, "pipelineLowRequired"),
+            ("uv-bake", {"high_path": str(self.asset)}, "pipelineInputsSame"),
+            ("triage", {"input_path": str(self.root / "missing.glb")}, "pipelineAssetNotFound"),
+            ("retopo", {"blender": "untrusted"}, "pipelineInvalidRequest"),
+            ("triage", {"input_path": "relative.glb"}, "pipelineAssetNotAllowed"),
+            ("other", {}, "pipelineInvalidRequest"),
+        )
+        for action, body, key in cases:
+            self.assertEqual(self.start(action, **body), (400, {"error": key}))
+        code, data = self.call("/api/pipeline/actions", "POST", stage_id="s2", action="triage")
+        self.assertEqual((code, data), (400, {"error": "pipelineAssetRequired"}))
+        for action, inputs in (("triage", {"input": self.asset}), ("retopo", {"input": self.asset}),
+                               ("uv-bake", {"low": self.asset, "high": self.high})):
+            cmd = self.manager._pipeline_action_command(action, inputs, self.root)
+            self.assertEqual(cmd[:6], [sys.executable, "-u", str(REPO_ROOT / "run_pipeline.py"), action,
+                                      "--out", str(self.root)])
+            self.assertNotIn("--blender", cmd)
+            self.assertNotIn("--repair-uv-exchange", cmd)
+            self.assertEqual("--knowledge-dir" in cmd, action != "triage")
+
+
+class StudioServerTests(_StudioServerFixture, unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self._start_server()
+
     def tearDown(self) -> None:
         self._stop_server()
         self._tmp.cleanup()
+
+    def test_pipeline_ui_translations_and_no_remote_urls(self):
+        files = [REPO_ROOT / name for name in (
+            "frontend/css/right_rail.css", "frontend/views/right_rail.html",
+            "frontend/js/core/api.js", "frontend/js/core/i18n.js", "frontend/js/modules/monitor.js",
+        )] + [Path(__file__), REPO_ROOT / "tests/test_pipeline_smoke.py"]
+        sources = {fp.name: fp.read_text(encoding="utf-8") for fp in files}
+        for name, text in sources.items():
+            self.assertNotRegex(text, r'''(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['"]//|url\(\s*['"]?//''', name)
+        blocks = [re.search(rf"(?ms)^  {lang}: \{{(.*?)^  \}},", sources["i18n.js"])[1] for lang in ("zh", "en")]
+        keys = [re.findall(r"(?m)^\s*(pipeline\w+)\s*:", block) for block in blocks]
+        for names in keys:
+            self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(set(keys[0]), set(keys[1]))
+        actions = (REPO_ROOT / "pipeline/studio_pipeline_actions.py").read_text(encoding="utf-8")
+        routes = (REPO_ROOT / "pipeline/studio_http.py").read_text(encoding="utf-8")
+        used = set(re.findall(r'''['"](pipeline[A-Z]\w+)['"]''', actions + routes + sources["monitor.js"]
+                              + sources["right_rail.html"]))
+        self.assertEqual(used - set(keys[0]), set())
 
     def _stage_req(self, path: str, method: str = "GET", **body: object) -> tuple[int, dict]:
         return _req(self.base_url + path, method, body if method in {"POST", "PATCH"} else None)
@@ -1934,11 +2155,13 @@ class StudioServerTests(unittest.TestCase):
             "/",
             "/static/css/left_rail.css",
             "/static/css/topbar.css",
+            "/static/css/right_rail.css",
             "/static/js/core/api.js",
             "/static/js/core/i18n.js",
             "/static/js/core/store.js",
             "/static/js/modules/left_rail.js",
             "/static/js/modules/topbar.js",
+            "/static/js/modules/monitor.js",
         ):
             with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as response:
                 content = response.read().decode("utf-8")

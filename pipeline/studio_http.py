@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ipaddress
 import queue
 import re
 import urllib.parse
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pipeline.studio_glossary import search_glossary
 from pipeline.studio_jobs import StageEditError
+from pipeline.studio_pipeline_actions import ACTION_SOURCE, PipelineActionError
 from pipeline.studio_turnaround import build_turnaround_prompt
 
 if TYPE_CHECKING:
@@ -95,6 +97,29 @@ def make_handler(
             length = int(self.headers.get("Content-Length", "0") or "0")
             raw = self.rfile.read(length) if length > 0 else b"{}"
             return json.loads(raw.decode("utf-8")) if raw else {}
+
+        def _read_pipeline_json(self) -> Any:
+            try:
+                host = urllib.parse.urlsplit("//" + self.headers.get("Host", ""))
+                local_host = host.hostname == "localhost" or ipaddress.ip_address(host.hostname).is_loopback
+                peer = ipaddress.ip_address(self.client_address[0])
+                origin = self.headers.get("Origin")
+                if (not local_host or not peer.is_loopback or host.username or host.path or host.query
+                        or host.fragment or (host.port or 80) != self.server.server_port
+                        or (origin and origin != f"http://{host.netloc}")):
+                    raise ValueError
+            except ValueError:
+                self.close_connection = True
+                raise PipelineActionError(403, "pipelineLocalOnly") from None
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if (not 1 <= length <= 16384 or self.headers.get_content_type() != "application/json"
+                        or self.headers.get("Transfer-Encoding")):
+                    raise ValueError
+                return self._read_json()
+            except (ValueError, RecursionError):
+                self.close_connection = True
+                raise PipelineActionError(400, "pipelineInvalidRequest") from None
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
@@ -190,15 +215,17 @@ def make_handler(
                     lim = max(1, min(int(raw_limit), 50))
                 except ValueError:
                     lim = 20
-                self._send_json(
-                    HTTPStatus.OK,
-                    manager.get_job_status(
+                try:
+                    jobs = manager.get_job_status(
                         job_id=(qs.get("job_id") or [""])[0] or None,
                         kind=(qs.get("kind") or [""])[0] or None,
                         status=(qs.get("status") or [""])[0] or None,
                         limit=lim,
-                    ),
-                )
+                    )
+                except KeyError:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "pipelineJobNotFound"})
+                    return
+                self._send_json(HTTPStatus.OK, jobs)
                 return
 
             if path == "/api/mcp/activity":
@@ -219,10 +246,11 @@ def make_handler(
                 return
 
             if path == "/api/events":
+                self.close_connection = True
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
-                self.send_header("Connection", "keep-alive")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 q = manager.register_sse()
                 try:
@@ -298,6 +326,21 @@ def make_handler(
                         return
                     self._send_json(HTTPStatus.OK, rpc_resp)
                     return
+
+                if path == "/api/pipeline/actions":
+                    job = manager.start_pipeline_action(self._read_pipeline_json())
+                    self._send_json(HTTPStatus.ACCEPTED, {"job": job})
+                    return
+
+                if path.startswith("/api/jobs/") and path.endswith("/cancel"):
+                    job_id = urllib.parse.unquote(path[len("/api/jobs/") : -len("/cancel")])
+                    with manager._lock:
+                        local_action = manager.jobs.get(job_id, {}).get("source") == ACTION_SOURCE
+                    if local_action:
+                        self._read_pipeline_json()
+                        job = manager.request_pipeline_cancel(job_id)
+                        self._send_json(HTTPStatus.ACCEPTED, {"cancel_requested": True, "job": job})
+                        return
 
                 body = self._read_json()
 
@@ -457,6 +500,8 @@ def make_handler(
 
                 if path.startswith("/api/jobs/") and path.endswith("/cancel"):
                     job_id = path[len("/api/jobs/") : -len("/cancel")]
+                    if not manager.has_job(job_id) and re.fullmatch(r"pipeline_[a-f0-9]{32}", job_id):
+                        raise PipelineActionError(404, "pipelineJobNotFound", job_id)
                     self._send_json(HTTPStatus.OK, {"cancelled": manager.cancel_job(job_id)})
                     return
 
@@ -527,6 +572,8 @@ def make_handler(
                     return
 
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {path}"})
+            except PipelineActionError as exc:
+                self._send_json(exc.status, exc.body)
             except StageEditError as exc:
                 status = HTTPStatus.NOT_FOUND if str(exc) == "stageNotFound" else HTTPStatus.BAD_REQUEST
                 self._send_json(status, {"error": str(exc)})

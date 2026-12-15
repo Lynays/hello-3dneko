@@ -1,11 +1,81 @@
 /* Hello 3DNeko Studio — Unified Job & MCP Live Monitor Module */
 
 import { StudioAPI } from '../core/api.js';
+import { translate } from '../core/i18n.js';
 import { $, StudioApp, escHtml, onRender, onSSE, toast, ui } from '../core/store.js';
 
 const state = {
   filter: 'all', // all | mcp | logs
+  submitting: false,
+  accepted: null,
+  feedback: '',
+  draftStage: null,
+  cancelling: new Set(),
 };
+
+const actionKeys = { triage: 'pipelineTriage', retopo: 'pipelineRetopo', 'uv-bake': 'pipelineUvBake' };
+const isPipeline = (job) => job.source === 'pipeline_action';
+const pipelineRunning = (S) => Boolean(state.accepted || S?.active_jobs?.some((j) => isPipeline(j) && j.status === 'running'));
+const tr = (key) => translate(ui.lang, key);
+const pipelineKey = (name) => 'pipeline' + name[0].toUpperCase() + name.slice(1);
+
+function renderPipelineControls(S) {
+  const asset = S.stages?.[S.active_stage]?.asset_path || '';
+  if (state.draftStage && S.active_stage !== state.draftStage) {
+    $('pipeline-uv-form').classList.add('hidden');
+    state.draftStage = null;
+  }
+  const disabled = state.submitting || pipelineRunning(S);
+  document.querySelectorAll('[data-pipeline-text]').forEach((el) => { el.textContent = tr(el.dataset.pipelineText); });
+  document.querySelectorAll('[data-pipeline-action]').forEach((b) => { b.disabled = disabled || !asset; });
+  $('pipeline-uv-form').querySelector('button').disabled = disabled || !asset;
+  $('pipeline-asset').textContent = asset ? `${tr('pipelineAsset')}: ${asset}` : tr('pipelineAssetRequired');
+  $('pipeline-feedback').textContent = state.feedback ? tr(state.feedback) : '';
+}
+
+async function submitPipeline(payload) {
+  const S = ui.serverState;
+  if (!S || state.submitting || pipelineRunning(S)) return;
+  state.submitting = true;
+  state.feedback = '';
+  renderMonitor(S);
+  try {
+    const { job } = await StudioAPI.startPipelineAction({ stage_id: S.active_stage, ...payload });
+    // A fast terminal SSE update can arrive before the POST response.
+    if (job.status === 'running' && !ui.serverState?.active_jobs?.some((j) => j.id === job.id)) state.accepted = job;
+    $('pipeline-uv-form').classList.add('hidden');
+    state.draftStage = null;
+  } catch (err) {
+    state.feedback = err.message;
+  } finally {
+    state.submitting = false;
+    renderMonitor(ui.serverState);
+    if (state.accepted) {
+      // Reconcile if the SSE connection missed the start/finish events.
+      try {
+        const snapshot = await StudioAPI.getState();
+        const confirmed = snapshot.active_jobs?.find((j) => j.id === state.accepted?.id);
+        const jobs = ui.serverState?.active_jobs;
+        if (confirmed && Array.isArray(jobs) && !jobs.some((j) => j.id === confirmed.id)) jobs.push(confirmed);
+        if (snapshot.active_jobs) state.accepted = null;
+        renderMonitor(ui.serverState);
+      } catch { /* The SSE reconnect snapshot will reconcile the job. */ }
+    }
+  }
+}
+
+function pipelineJobDetails(job, expanded) {
+  const phase = job.progress?.phase || job.status;
+  const files = [job.result?.report_path, ...Object.values(job.result?.artifacts || {})].filter(Boolean);
+  const metrics = Object.entries(job.result?.metrics || {}).map(([name, value]) =>
+    `<div>${escHtml(tr(pipelineKey(name)))}: ${escHtml(value == null ? tr('pipelineMetricUnknown') : value)}</div>`).join('');
+  return `${job.status === 'running' ? `<progress class='pipeline-progress' aria-label='${escHtml(tr(pipelineKey(phase)))}'></progress>` : ''}
+    ${job.work_dir ? `<div class='pipeline-path mono muted-text'>${escHtml(tr('pipelineOutput'))}: ${escHtml(job.work_dir)}</div>` : ''}
+    ${metrics ? `<div class='muted-text'>${metrics}</div>` : ''}
+    ${files.length ? `<details class="pipeline-path" data-job-files="${escHtml(job.id)}" ${expanded ? 'open' : ''}><summary>${escHtml(tr('pipelineFiles'))}</summary>
+      ${files.map((path) => `<div class="mono">${escHtml(path)}</div>`).join('')}</details>` : ''}
+    ${[job.error_key, job.history_error_key].filter(Boolean).map((key) => `<div class='muted-text'>${escHtml(tr(key))}</div>`).join('')}`;
+}
 
 function statusBadge(st) {
   if (['completed', 'delivered', 'ok'].includes(st)) return 'badge-ok';
@@ -31,6 +101,9 @@ function renderMonitor(S) {
   if (!S) return;
   const isEn = ui.lang === 'en';
   const jobs = Array.isArray(S.active_jobs) ? [...S.active_jobs].reverse() : [];
+  if (state.accepted && jobs.some((j) => j.id === state.accepted.id)) state.accepted = null;
+  if (state.accepted) jobs.unshift(state.accepted);
+  renderPipelineControls(S);
   const runningCount = jobs.filter((j) => j.status === 'running').length;
   const hold = Boolean(S.mcp_dispatch_hold);
   const cb = S.circuit_breaker || {};
@@ -72,10 +145,13 @@ function renderMonitor(S) {
     if (!jobs.length) {
       jobsWrap.innerHTML = `<div style="font-size:12px;color:var(--fg-secondary);padding:10px;border:1px dashed var(--border);border-radius:8px">${isEn ? 'No active or recent jobs yet.' : '暂无进行中或历史任务，触发三视图、AI 3D 建模、Blender 或 MCP 任务后会实时显示在这里。'}</div>`;
     } else {
-      jobsWrap.innerHTML = jobs.slice(0, 8).map((job) => {
-        const pct = computePercent(job);
+      const visible = jobs.filter((j, i) => i < 8 || (isPipeline(j) && j.status === 'running'));
+      const expanded = new Set(Array.from(jobsWrap.querySelectorAll('details[open][data-job-files]'), (el) => el.dataset.jobFiles));
+      jobsWrap.innerHTML = visible.map((job) => {
+        const pipeline = isPipeline(job);
+        const pct = pipeline ? null : computePercent(job);
         const phase = (job.progress && (job.progress.detail || job.progress.phase)) || job.status;
-        const canCancel = job.status === 'running';
+        const canCancel = job.status === 'running' && (!pipeline || phase !== 'cancelling');
         const canResume = job.status === 'interrupted_recoverable' && job.external_id;
         const outAsset = job.output_asset || (job.result && job.result.primary_asset) || '';
         return `
@@ -83,32 +159,52 @@ function renderMonitor(S) {
             <div class="between" style="gap:6px">
               <div class="row" style="gap:5px;min-width:0;flex-wrap:wrap">
                 <span class="mono" style="font-size:11px;font-weight:700">${escHtml(job.id)}</span>
-                <span class="badge" style="font-size:10px;padding:1px 5px">${escHtml(job.provider || job.kind)}</span>
+                <span class="badge" style="font-size:10px;padding:1px 5px">${escHtml(pipeline ? tr(actionKeys[job.kind]) : job.provider || job.kind)}</span>
                 <span class="badge" style="font-size:10px;padding:1px 5px">${escHtml(job.source || 'ui')}</span>
               </div>
-              <span class="badge ${statusBadge(job.status)}" style="font-size:10px;padding:1px 6px">${escHtml(job.status)}</span>
+              <span class="badge ${statusBadge(job.status)}" style="font-size:10px;padding:1px 6px">${escHtml(pipeline ? tr(pipelineKey(phase)) : job.status)}</span>
             </div>
-            <div style="height:5px;background:var(--border);border-radius:999px;overflow:hidden">
+            ${pipeline ? pipelineJobDetails(job, expanded.has(job.id)) : `<div style="height:5px;background:var(--border);border-radius:999px;overflow:hidden">
               <div style="width:${pct}%;height:100%;background:var(--primary);transition:width 0.25s ease"></div>
             </div>
             <div class="between" style="font-size:11px;color:var(--fg-secondary)">
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(phase)}</span>
               <span class="mono">${pct}%</span>
-            </div>
+            </div>`}
             ${job.external_id ? `<div class="mono muted-text" style="font-size:10px">ID: ${escHtml(job.external_id)}</div>` : ''}
             ${job.error ? `<div style="font-size:11px;color:var(--error);word-break:break-word">${escHtml(job.error)}</div>` : ''}
             <div class="row" style="justify-content:flex-end;gap:5px">
-              ${canCancel ? `<button type="button" data-mcancel="${escHtml(job.id)}" class="btn btn-danger" style="padding:2px 7px;font-size:11px">${isEn ? 'Cancel' : '中止'}</button>` : ''}
+              ${canCancel ? `<button type="button" data-mcancel="${escHtml(job.id)}" class="btn btn-danger" style="padding:2px 7px;font-size:11px" ${state.cancelling.has(job.id) ? 'disabled' : ''}>${escHtml(tr('cancelJob'))}</button>` : ''}
               ${canResume ? `<button type="button" data-mresume="${escHtml(job.id)}" class="btn btn-primary" style="padding:2px 7px;font-size:11px">${isEn ? 'Resume Poll' : '恢复拉取'}</button>` : ''}
               ${outAsset ? `<button type="button" data-mbind="${escHtml(outAsset)}" data-mstage="${escHtml(job.stage_id || '')}" class="btn" style="padding:2px 7px;font-size:11px">${isEn ? 'Load Asset' : '载入舞台'}</button>` : ''}
+              ${pipeline && job.work_dir ? `<button type='button' class='btn' data-pipeline-copy='${escHtml(job.work_dir)}'>${escHtml(tr('pipelineCopy'))}</button>` : ''}
             </div>
           </div>
         `;
       }).join('');
 
       jobsWrap.querySelectorAll('[data-mcancel]').forEach((b) => {
-        b.addEventListener('click', () => StudioAPI.cancelJob(b.dataset.mcancel).catch((e) => toast(e.message, true)));
+        b.addEventListener('click', async () => {
+          const id = b.dataset.mcancel;
+          if (state.cancelling.has(id)) return;
+          state.cancelling.add(id);
+          b.disabled = true;
+          try {
+            const response = await StudioAPI.cancelJob(id);
+            // A 202 is an acknowledgement, not a terminal cancellation. Keep any newer SSE state.
+            if (response.cancel_requested && response.job) {
+              const current = ui.serverState?.active_jobs?.find((j) => j.id === id) || state.accepted;
+              if (current?.id === id && current.status === 'running') current.progress = response.job.progress;
+            }
+          }
+          catch (e) { toast(tr(e.message), true); }
+          finally { state.cancelling.delete(id); renderMonitor(ui.serverState); }
+        });
       });
+      jobsWrap.querySelectorAll('[data-pipeline-copy]').forEach((b) => b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(b.dataset.pipelineCopy); toast(tr('pipelineCopied')); }
+        catch { toast(tr('pipelineCopyFailed'), true); }
+      }));
       jobsWrap.querySelectorAll('[data-mresume]').forEach((b) => {
         b.addEventListener('click', () => StudioAPI.resumeModelingJob(b.dataset.mresume).then(() => toast(isEn ? 'Resumed polling' : '已恢复轮询')).catch((e) => toast(e.message, true)));
       });
@@ -159,6 +255,32 @@ function renderMonitor(S) {
 }
 
 export function initMonitor() {
+  document.querySelectorAll('[data-pipeline-action]').forEach((b) => b.addEventListener('click', () => {
+    const action = b.dataset.pipelineAction;
+    const S = ui.serverState;
+    if (action !== 'uv-bake') { submitPipeline({ action }); return; }
+    if (!S || pipelineRunning(S)) return;
+    if (state.draftStage !== S.active_stage) {
+      $('pipeline-low').value = S.stages[S.active_stage].asset_path || '';
+      $('pipeline-high').value = '';
+    }
+    state.draftStage = S.active_stage;
+    $('pipeline-uv-form').classList.remove('hidden');
+    $('pipeline-high').focus();
+  }));
+  $('pipeline-uv-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (state.draftStage !== ui.serverState?.active_stage) return;
+    const high_path = $('pipeline-high').value.trim();
+    const low_path = $('pipeline-low').value.trim();
+    if (!high_path || !low_path) {
+      state.feedback = !high_path ? 'pipelineHighRequired' : 'pipelineLowRequired';
+      renderMonitor(ui.serverState);
+      return;
+    }
+    submitPipeline({ action: 'uv-bake', high_path, low_path });
+  });
+
   $('btn-open-monitor')?.addEventListener('click', () => StudioApp.switchRightTab('stream'));
 
   $('btn-mcp-hold')?.addEventListener('click', async () => {
