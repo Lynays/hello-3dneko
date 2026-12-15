@@ -2110,6 +2110,29 @@
   background: rgba(81, 64, 95, 0.06);
 }
 
+#studio-view .ng-node.is-active-stage {
+  border-color: rgba(167, 139, 250, 0.78);
+  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.35), 0 12px 30px rgba(88, 66, 180, 0.28);
+}
+#studio-view .ng-node.is-ready {
+  border-color: rgba(56, 189, 248, 0.48);
+}
+#studio-view .badge-ready {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.12);
+}
+#studio-view .ng-active-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #ede9fe;
+  background: rgba(139, 92, 246, 0.38);
+  border: 1px solid rgba(196, 181, 253, 0.55);
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+}
 #studio-view .st-v3d-empty.hidden {
   display: none !important;
 }
@@ -2156,7 +2179,7 @@
   z-index: 4;
 }
 
-#studio-view .st-v3d-empty.hidden { display: none; }
+#studio-view .st-v3d-empty.hidden { display: none !important; }
 #studio-view .st-v3d-empty-title { font-size: 14px; font-weight: 600; color: var(--st-paper); }
 #studio-view .st-v3d-empty-desc { margin: 0; font-size: 12px; line-height: 1.55; color: var(--st-muted); }
 

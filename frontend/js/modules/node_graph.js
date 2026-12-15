@@ -242,6 +242,7 @@ const PORT_KIND_COLORS = {
     nodePorts: { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) },
     edges: clone(DEFAULT_EDGES),
     lastGraphPreset: null,
+    lastActiveStage: null,
     edgesCustomized: false,
     hydratedLayout: false,
     hasAutoFitted: false,
@@ -444,6 +445,8 @@ const PORT_KIND_COLORS = {
     if (node.isCustom) return node;
     const stage = S.stages?.[node.id] || {};
     const units = S.modular_units || [];
+    const passedUnits = units.filter(u => u.status === 'passed');
+    const totalQuads = units.reduce((acc, u) => acc + (Number(u.quads) || 0), 0);
     const alert = /^m[4-7]_/.test(node.id) && units.some(u => u.status === 'alert');
     const unresolved = (stage.tickets || []).some(t => !['resolved', 'wont_fix'].includes(t.status));
     const missing = isEn ? 'Unmeasured' : '未测';
@@ -453,25 +456,116 @@ const PORT_KIND_COLORS = {
     const passed = ['passed', 'done'].includes(stage.status);
     const review = alert || failed || unresolved || ['review', 'blocked', 'rejected', 'failed'].includes(stage.status)
       || (passed && stage.approval_blocker);
-    const status = review ? 'review' : passed ? 'done' :
-      ['running', 'in_progress'].includes(stage.status) ? 'running' : 'idle';
-    const statusText = (isEn
+
+    const activeJobs = Array.isArray(S.active_jobs) ? S.active_jobs : [];
+    const runningJob = activeJobs.find(j => j && j.status === 'running' && (j.stage_id === node.id || (!j.stage_id && S.active_stage === node.id)));
+    const lr = stage.latest_render || null;
+    const renderUrls = (lr && lr.urls && typeof lr.urls === 'object') ? lr.urls : {};
+    const viewCount = Object.keys(renderUrls).length;
+    const hasRender = viewCount > 0;
+    const rawAsset = String(stage.asset_path || '').trim();
+    const assetName = rawAsset ? (rawAsset.split(/[\\/]/).pop() || rawAsset) : '';
+    const hasAsset = Boolean(assetName);
+    const tb = stage.turnaround_bundle || null;
+    const hasBundle = Boolean(tb && (tb.overview_url || tb.source_url));
+    const hasUnitWork = (node.id === 'm3_units' || node.id === 'm4_model') && passedUnits.length > 0;
+    const hasEvidence = hasAsset || hasRender || hasBundle || hasUnitWork;
+
+    const status = review ? 'review'
+      : passed ? 'done'
+      : (Boolean(runningJob) || ['running', 'in_progress'].includes(stage.status)) ? 'running'
+      : hasEvidence ? 'ready' : 'idle';
+    const readyLabel = hasRender ? (isEn ? `${viewCount} Views` : `${viewCount}视图实拍`)
+      : hasAsset ? (isEn ? 'Asset Bound' : '已挂载模型')
+      : hasBundle ? (isEn ? '2D Ready' : '已出图')
+      : (isEn ? `${passedUnits.length}/${units.length} OK` : `${passedUnits.length}/${units.length} 达标`);
+    const statusText = status === 'ready' ? readyLabel : (isEn
       ? { review: 'Review', done: 'Signed off', running: 'Running', idle: 'Pending' }
       : { review: '待复核', done: '已签收', running: '执行中', idle: '待处理' })[status];
+
     const metric = name => metrics.find(m => m.label === name)?.val ?? missing;
-    let rows = (stage.metrics || []).slice(0, 2).map(m => [m.label, String(metric(m.label))]);
-    if (node.id === 'm3_units') rows = [[isEn ? 'Units' : '建模单元', String(units.length)],
-      [isEn ? 'Interface Rings' : '接口环', metric('Interface Rings')]];
-    if (node.id === 'm5_assemble') rows = [[isEn ? 'Seam Gap' : '共边间隙', metric('Seam Loop Gap')],
-      [isEn ? 'Cross-Clip' : '跨件穿插', metric('Cross-Clip')]];
+    let rows = (stage.metrics || []).slice(0, 2).map(m => [m.label, metric(m.label)]);
+    const sum = (lr && lr.summary) || {};
+    const facesTxt = sum.face_count != null ? `${sum.face_count}` : '';
+    const nmTxt = sum.non_manifold_edges != null ? `${sum.non_manifold_edges}` : '';
+
+    if (node.id === 'm1_turnaround' && hasRender) {
+      rows = [
+        [isEn ? 'Render Views' : '实拍视角', `${viewCount} ${isEn ? 'views' : '视角'}`],
+        [isEn ? 'Faces' : '实测面数', facesTxt || missing],
+      ];
+    }
+    if (node.id === 'm2_hidden' && (S.pipeline_defaults?.uv_hd_reprojection || hasRender)) {
+      rows = [
+        [isEn ? 'UV HD Reproj' : 'UV 高清反投', S.pipeline_defaults?.uv_hd_reprojection === false ? (isEn ? 'Off' : '关闭') : (isEn ? 'Default ON' : '默认开启')],
+        [isEn ? 'Die-Cut / Render' : '刀图 / 实拍', hasRender ? `${viewCount} ${isEn ? 'views' : '视角'}` : (S.pipeline_defaults?.imggen_uv_diecut_sheet === false ? missing : 'ImageGen')],
+      ];
+    }
+    if (node.id === 'm3_units') {
+      rows = [
+        [isEn ? 'Units' : '建模单元', units.length ? `${passedUnits.length}/${units.length}` : '0'],
+        [isEn ? 'Total Quads' : (units.length ? '累计四边面' : '接口环'), units.length && totalQuads > 0 ? `${totalQuads} quads` : metric('Interface Rings')],
+      ];
+    }
+    if (node.id === 'm4_model' && units.length > 0) {
+      rows = [
+        [isEn ? 'Passed Units' : '达标单元', `${passedUnits.length} / ${units.length}`],
+        [isEn ? 'Quad Budget' : '纯四边总量', totalQuads > 0 ? `${totalQuads} quads` : metric('Quad Ratio')],
+      ];
+    }
+    if (node.id === 'm5_assemble') {
+      const clipVal = metric('Cross-Clip');
+      if (hasAsset || hasRender) {
+        rows = [
+          [isEn ? 'Bound Asset' : '挂载资产', assetName || (lr?.source || missing)],
+          [isEn ? 'Cross-Clip' : (clipVal !== missing ? '跨件穿插' : '实拍状态'), clipVal !== missing ? clipVal : (hasRender ? `${viewCount}视 · ${facesTxt || '-'}面` : missing)],
+        ];
+      } else {
+        rows = [
+          [isEn ? 'Seam Gap' : '共边间隙', metric('Seam Loop Gap')],
+          [isEn ? 'Cross-Clip' : '跨件穿插', clipVal],
+        ];
+      }
+    }
     if (node.id === 'm6_heatmap') {
       const samples = units.filter(u => u.has_stretch === true && Number.isFinite(u.stretch));
       const peak = samples.length ? Math.max(...samples.map(u => u.stretch)).toFixed(2) + '×' : missing;
-      rows = [[isEn ? 'Critical Frame' : '关键帧', metric('Critical Frame')],
-        [isEn ? 'Peak Stretch' : '峰值拉伸', metric('Peak Stretch') === missing ? peak : metric('Peak Stretch')]];
+      const peakOut = metric('Peak Stretch') === missing ? peak : metric('Peak Stretch');
+      rows = [
+        [hasRender ? (isEn ? 'Live Render' : '实拍模型') : (isEn ? 'Critical Frame' : '关键帧'), hasRender ? `${assetName || lr.source || 'GLB'} · ${viewCount}视` : metric('Critical Frame')],
+        [isEn ? 'Peak Stretch' : '峰值拉伸', peakOut],
+      ];
+      if (hasRender && facesTxt) {
+        rows.push([isEn ? 'Topology' : '拓扑核验', `${facesTxt}面 · ${nmTxt || '0'}非流形`]);
+      }
     }
-    return {...node, status, statusText, rows,
-      thumb: stage.latest_render?.urls?.front || stage.turnaround_bundle?.overview_url || ''};
+    if (node.id === 'm7_repair') {
+      const allOpen = Object.values(S.stages || {}).reduce((acc, stObj) => {
+        const list = Array.isArray(stObj?.tickets) ? stObj.tickets : [];
+        return acc + list.filter(t => !['resolved', 'wont_fix'].includes(t.status)).length;
+      }, 0);
+      if (allOpen > 0) {
+        rows = [
+          [isEn ? 'Open Errata' : '待修勘误', `${allOpen} ${isEn ? 'open' : '项'}`],
+          [isEn ? 'Repair Loop' : '返修闭环', 'M7 → M6'],
+        ];
+      }
+    }
+
+    const title = (!isEn && stage.title && String(stage.title).trim()) ? String(stage.title).trim() : node.title;
+    const progress = (runningJob && runningJob.progress && typeof runningJob.progress.percent === 'number')
+      ? runningJob.progress.percent
+      : undefined;
+    return {
+      ...node,
+      title,
+      status,
+      statusText,
+      isActiveStage: S.active_stage === node.id,
+      progress,
+      rows,
+      thumb: renderUrls.three_quarter || renderUrls.front || tb?.overview_url || '',
+    };
   }
 
   function buildNodeModels(S, st) {
@@ -613,9 +707,9 @@ const PORT_KIND_COLORS = {
           id: 'm2_hidden',
           code: 'M2',
           accent: '#e06b26',
-          title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
+          title: isEn ? 'ImageGen Structure & UV Die-Cut' : 'ImageGen 隐藏结构与 UV 展开刀版图',
           actions: [
-            { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
+            { label: isEn ? 'Open 2D' : '看刀图/结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
           ],
         },
         {
@@ -643,7 +737,8 @@ const PORT_KIND_COLORS = {
           accent: '#2456b0',
           title: isEn ? 'Seam Ring Assembly' : '接口环拼接总装',
           actions: [
-            { label: isEn ? 'Seam View' : '接缝高亮', act: 'mod_stage:m5_assemble:viewport3d:seam:0:0', primary: true },
+            { label: isEn ? '3D Full Render' : '3D 完整渲染', act: 'mod_stage:m5_assemble:viewport3d:pbr:0:0', primary: true },
+            { label: isEn ? 'Live 10-View' : '十视图实拍', act: 'mod_stage:m5_assemble:blender_live' },
           ],
         },
         {
@@ -652,8 +747,8 @@ const PORT_KIND_COLORS = {
           accent: '#6d4ec2',
           title: isEn ? 'Dynamic Stretch Heatmap' : '动态形变热力图',
           actions: [
-            { label: isEn ? 'Live Heatmap' : '动态热力图', act: 'mod_stage:m6_heatmap:viewport3d:heat:0:85', primary: true },
-            { label: isEn ? 'Pin Red Zone' : '打红区钉', act: 'open_pin' },
+            { label: isEn ? '3D Full Render' : '3D 完整渲染', act: 'mod_stage:m6_heatmap:viewport3d:pbr:0:0', primary: true },
+            { label: isEn ? '10-View QC' : '十视图验收', act: 'mod_stage:m6_heatmap:blender_live' },
           ],
         },
         {
@@ -1024,7 +1119,7 @@ const PORT_KIND_COLORS = {
       const geom = buildEdgeGeometry(p1, p2, Boolean(edge.loop));
       const isSelected = state.selectedEdgeId === edge.id;
       const isHi = state.selectedId === edge.from || state.selectedId === edge.to;
-      const isDone = statusById[edge.from] === 'done' && !edge.loop;
+      const isDone = (statusById[edge.from] === 'done' || statusById[edge.from] === 'ready') && !edge.loop;
       const isFlow = statusById[edge.from] === 'running' || statusById[edge.to] === 'running';
       const srcMeta = findPortMeta(edge.from, edge.fromPort, 'out');
       const edgeColor = (srcMeta && PORT_KIND_COLORS[srcMeta.kind]) || '';
@@ -1228,6 +1323,12 @@ const PORT_KIND_COLORS = {
       state.lastGraphPreset = S.workflow_preset;
       state.hasAutoFitted = false;
     }
+    if (S.active_stage && state.lastActiveStage !== S.active_stage) {
+      state.lastActiveStage = S.active_stage;
+      if (models.some((m) => m.id === S.active_stage)) {
+        state.selectedId = S.active_stage;
+      }
+    }
     const layer = el('ng-nodes-layer');
     if (!layer) return;
 
@@ -1235,13 +1336,18 @@ const PORT_KIND_COLORS = {
       const pos = state.positions[n.id] || DEFAULT_POSITIONS[n.id] || { x: 80, y: 80 };
       const cls = ['ng-node'];
       if (state.selectedId === n.id) cls.push('is-selected');
+      if (n.isActiveStage) cls.push('is-active-stage');
       if (n.status === 'running') cls.push('is-running');
       if (n.status === 'done') cls.push('is-done');
+      if (n.status === 'ready') cls.push('is-ready');
       if (n.isCustom) cls.push('is-custom');
-      const badgeCls = n.status === 'done' ? 'badge-ok' : (n.status === 'running' || n.status === 'review' ? 'badge-warn' : '');
+      const badgeCls = n.status === 'done' ? 'badge-ok'
+        : n.status === 'ready' ? 'badge-ready'
+        : (n.status === 'running' || n.status === 'review' ? 'badge-warn' : '');
+      const activeDot = n.isActiveStage ? `<span class="ng-active-pill mono">${isEn ? 'ACTIVE' : '当前'}</span>` : '';
       const customHeadTools = n.isCustom
         ? `<button type="button" class="ng-node-icon-btn" data-edit-node="${esc(n.id)}" title="编辑节点">✎</button><button type="button" class="ng-node-icon-btn is-danger" data-del-node="${esc(n.id)}" title="删除节点">✕</button>`
-        : `<span class="badge ${badgeCls} mono" style="font-size:10px;padding:1px 6px">${esc(n.statusText)}</span>`;
+        : `${activeDot}<span class="badge ${badgeCls} mono" style="font-size:10px;padding:1px 6px">${esc(n.statusText)}</span>`;
 
       return `
         <div class="${cls.join(' ')}" data-nid="${esc(n.id)}" style="left:${pos.x}px;top:${pos.y}px">
