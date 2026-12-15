@@ -443,6 +443,43 @@ const MODEL_PROVIDER_NAMES: Record<string, string> = {
   generic_http: 'Open HTTP',
 };
 
+function getStageMetricValue(stage: StudioStage | undefined, label: string): string | null {
+  const list = Array.isArray(stage?.metrics) ? stage.metrics : [];
+  const hit = list.find((m) => m && m.label === label);
+  if (!hit) return null;
+  const val = String(hit.val ?? '').trim();
+  if (!val || val === '-' || val === '—') return null;
+  return val;
+}
+
+function deriveStageNodeStatus(
+  stage: StudioStage | undefined,
+  isActive: boolean,
+  hasAlert = false,
+): GraphNodeModel['status'] {
+  const raw = String(stage?.status || 'pending').toLowerCase();
+  const openCount = Array.isArray(stage?.tickets)
+    ? stage.tickets.filter((tk) => (tk.status || 'open') !== 'resolved').length
+    : 0;
+  if (hasAlert || raw === 'rejected' || raw === 'review' || openCount > 0) return 'review';
+  if (raw === 'passed' || raw === 'done') return 'done';
+  if (isActive || raw === 'in_progress' || raw === 'running') return 'running';
+  return 'idle';
+}
+
+function stageStatusBadgeText(
+  stage: StudioStage | undefined,
+  isEn: boolean,
+  pendingLabel: string,
+): string {
+  const raw = String(stage?.status || 'pending').toLowerCase();
+  if (raw === 'passed' || raw === 'done') return isEn ? 'Passed' : '已签收';
+  if (raw === 'rejected') return isEn ? 'Rejected' : '待返修';
+  if (raw === 'review') return isEn ? 'Review' : '待复核';
+  if (raw === 'in_progress' || raw === 'running') return isEn ? 'Running' : '进行中';
+  return pendingLabel;
+}
+
 export function buildNodeModels(
   S: StudioServerState,
   st: StudioStage | null,
@@ -473,18 +510,26 @@ export function buildNodeModels(
 
   if (S.workflow_preset === 'gaussian_van') {
     const activeId = S.active_stage;
+    const g1 = S.stages?.g1_capture;
+    const g2 = S.stages?.g2_sfm;
+    const g3 = S.stages?.g3_splat;
+    const g4 = S.stages?.g4_extract;
+    const g5 = S.stages?.g5_deliver;
     const gsBuiltins: Array<Omit<GraphNodeModel, 'ports'>> = [
       {
         id: 'g1_capture',
         code: 'G1',
         accent: '#38bdf8',
         title: isEn ? 'Vintage Van Orbit Capture' : '老式小面包 · 多视角采集',
-        status: activeId === 'g1_capture' ? 'running' : 'idle',
-        statusText: isEn ? 'Frames' : '待导入实拍',
+        status: deriveStageNodeStatus(g1, activeId === 'g1_capture'),
+        statusText: stageStatusBadgeText(g1, isEn, isEn ? 'Pending' : '待导入实拍'),
         thumb: '',
         rows: [
-          [isEn ? 'Target' : '采集目标', isEn ? '80-150 Sharp Frames' : '80–150 张清晰环绕帧'],
-          [isEn ? 'Coverage' : '覆盖角度', '360° + 车顶 / 轮拱'],
+          [
+            isEn ? 'Frames' : '采集帧数',
+            getStageMetricValue(g1, 'Source Frames') || (isEn ? 'Pending (80-150)' : '待导入（80–150 帧）'),
+          ],
+          [isEn ? 'Coverage' : '覆盖角度', getStageMetricValue(g1, 'Coverage') || (isEn ? 'Pending' : '待检测')],
         ],
         actions: [
           { label: isEn ? 'Select G1' : '切到采集', act: 'mod_stage:g1_capture:turnaround2d', primary: true },
@@ -495,12 +540,12 @@ export function buildNodeModels(
         code: 'G2',
         accent: '#a78bfa',
         title: isEn ? 'COLMAP / SfM Calibration' : 'COLMAP 位姿与稀疏点云',
-        status: activeId === 'g2_sfm' ? 'running' : 'idle',
-        statusText: isEn ? 'SfM' : '位姿标定',
+        status: deriveStageNodeStatus(g2, activeId === 'g2_sfm'),
+        statusText: stageStatusBadgeText(g2, isEn, isEn ? 'Pending' : '待标定'),
         thumb: '',
         rows: [
-          [isEn ? 'Solver' : '求解器', 'COLMAP / GLOMAP'],
-          [isEn ? 'Anchor' : '尺度基准', isEn ? 'Wheelbase Scale' : '轴距比例锚定'],
+          [isEn ? 'Registered' : '注册机位', getStageMetricValue(g2, 'Registered Cams') || (isEn ? 'Pending' : '待求解')],
+          [isEn ? 'Reproj Err' : '重投影误差', getStageMetricValue(g2, 'Reproj Error') || (isEn ? 'Pending' : '待检测')],
         ],
         actions: [
           { label: isEn ? 'Open G2' : '切到标定', act: 'mod_stage:g2_sfm:nodegraph', primary: true },
@@ -511,12 +556,12 @@ export function buildNodeModels(
         code: 'G3',
         accent: '#c084fc',
         title: isEn ? '3D Gaussian Splatting' : '3DGS 高斯泼溅训练',
-        status: activeId === 'g3_splat' ? 'running' : 'idle',
-        statusText: isEn ? '3DGS' : '高斯训练',
+        status: deriveStageNodeStatus(g3, activeId === 'g3_splat'),
+        statusText: stageStatusBadgeText(g3, isEn, isEn ? 'Pending' : '待训练'),
         thumb: '',
         rows: [
-          [isEn ? 'Density' : '高斯致密化', '15k–30k iters · SH3'],
-          [isEn ? 'Cleanup' : '浮空噪点', isEn ? 'Floater Prune' : '自动剔除浮空噪点'],
+          [isEn ? 'PSNR' : '重建 PSNR', getStageMetricValue(g3, 'PSNR') || (isEn ? 'Pending' : '待训练')],
+          [isEn ? 'Floaters' : '浮空噪点', getStageMetricValue(g3, 'Floaters') || (isEn ? 'Pending' : '待清理')],
         ],
         actions: [
           { label: isEn ? 'Van Preview' : 'WebGL2 小面包', act: 'mod_stage:g3_splat:viewport3d:van', primary: true },
@@ -527,12 +572,12 @@ export function buildNodeModels(
         code: 'G4',
         accent: '#f59e0b',
         title: isEn ? 'Surface Extraction & Patch' : '网格提取与漆面补洞',
-        status: activeId === 'g4_extract' ? 'running' : 'idle',
-        statusText: isEn ? '2DGS / SuGaR' : '网格提取',
+        status: deriveStageNodeStatus(g4, activeId === 'g4_extract'),
+        statusText: stageStatusBadgeText(g4, isEn, isEn ? 'Pending' : '待提取'),
         thumb: '',
         rows: [
-          [isEn ? 'Reflective' : '反光玻璃', isEn ? 'Windshield Patch' : '风挡/镀铬补洞'],
-          [isEn ? 'Underbody' : '底盘封底', isEn ? 'Watertight Base' : '闭合底盘壳体'],
+          [isEn ? 'Method' : '提取方式', getStageMetricValue(g4, 'Surface Method') || (isEn ? 'Pending' : '待提取')],
+          [isEn ? 'Glass/Base' : '玻璃/封底', getStageMetricValue(g4, 'Glass / Chrome') || (isEn ? 'Pending' : '待修补')],
         ],
         actions: [
           { label: isEn ? 'Inspect 3D' : '3D 检视', act: 'mod_stage:g4_extract:viewport3d:van', primary: true },
@@ -543,12 +588,12 @@ export function buildNodeModels(
         code: 'G5',
         accent: '#34d399',
         title: isEn ? 'Blender Audit & Release' : '无头实拍复核与交付',
-        status: activeId === 'g5_deliver' ? 'running' : 'idle',
-        statusText: isEn ? 'Deliver' : '待验收',
-        thumb: '',
+        status: deriveStageNodeStatus(g5, activeId === 'g5_deliver'),
+        statusText: stageStatusBadgeText(g5, isEn, isEn ? 'Pending' : '待验收'),
+        thumb: g5?.latest_render?.urls?.front || '',
         rows: [
-          [isEn ? 'Outputs' : '交付产物', '.ply / .splat / .glb'],
-          [isEn ? 'Audit' : '复核方式', 'Headless Cycles'],
+          [isEn ? 'Audit' : '实拍复核', getStageMetricValue(g5, 'Lighting Check') || (isEn ? 'Pending' : '待实拍')],
+          [isEn ? 'Export Pack' : '交付产物', getStageMetricValue(g5, 'Export Pack') || (isEn ? 'Pending' : '待打包')],
         ],
         actions: [
           { label: isEn ? 'Live Render' : '无头实拍', act: 'mod_stage:g5_deliver:blender_live', primary: true },
@@ -565,19 +610,68 @@ export function buildNodeModels(
   if (S.workflow_preset === 'modular_7' || S.workflow_preset === 'agent_scratch') {
     const units = Array.isArray(S.modular_units) ? S.modular_units : [];
     const alertUnits = units.filter((u) => u.status === 'alert');
+    const passedUnits = units.filter((u) => u.status === 'passed').length;
+    const unitsWithLoops = units.filter((u) => Number(u.seam_loops) > 0).length;
     const activeId = S.active_stage;
+
+    const m1 = S.stages?.m1_turnaround;
+    const m2 = S.stages?.m2_hidden;
+    const m3 = S.stages?.m3_units;
+    const m4 = S.stages?.m4_model;
+    const m5 = S.stages?.m5_assemble;
+    const m6 = S.stages?.m6_heatmap;
+    const m7 = S.stages?.m7_repair;
+
+    const m1Bundle = m1?.turnaround_bundle || bundle;
+    const m4Sum = (m4?.latest_render?.summary || {}) as Record<string, unknown>;
+    const m4QuadPct = typeof m4Sum.quad_pct === 'number' ? m4Sum.quad_pct : null;
+    const m6Passed = m6?.status === 'passed' || m6?.status === 'done';
+    const m7Passed = m7?.status === 'passed' || m7?.status === 'done';
+
+    const measuredStretches = units
+      .filter((u) => u.status === 'passed' && typeof u.stretch === 'number' && Number.isFinite(u.stretch) && u.stretch > 0)
+      .map((u) => Number(u.stretch));
+    const maxPassedStretch = measuredStretches.length > 0 ? Math.max(...measuredStretches) : null;
+    const m6PeakMetric = getStageMetricValue(m6, 'Peak Stretch');
+    const m6PeakDisplay =
+      alertUnits.length > 0
+        ? `${alertUnits[0].stretch}× (!)`
+        : m6PeakMetric
+          ? m6PeakMetric
+          : m6Passed && maxPassedStretch !== null
+            ? `${maxPassedStretch.toFixed(2)}× OK`
+            : m6Passed
+              ? isEn
+                ? 'Verified'
+                : '已验收'
+              : isEn
+                ? 'Pending'
+                : '待检测';
+
     const modBuiltins: Array<Omit<GraphNodeModel, 'ports'>> = [
       {
         id: 'm1_turnaround',
         code: 'M1',
         accent: '#e5b82e',
         title: isEn ? 'Turnaround Sheet' : '三视图定型',
-        status: activeId === 'm1_turnaround' ? 'running' : bundle ? 'done' : 'idle',
-        statusText: bundle ? (isEn ? 'Sliced' : '已切图') : isEn ? 'Step 1' : '步骤 1',
-        thumb: bundle ? String(bundle.overview_url || bundle.source_url || '') : '',
+        status: deriveStageNodeStatus(m1, activeId === 'm1_turnaround'),
+        statusText:
+          m1?.status === 'passed' || m1?.status === 'done'
+            ? isEn
+              ? 'Passed'
+              : '已签收'
+            : m1Bundle
+              ? isEn
+                ? 'Sliced'
+                : '已切图'
+              : stageStatusBadgeText(m1, isEn, isEn ? 'Step 1' : '步骤 1'),
+        thumb: m1Bundle ? String(m1Bundle.overview_url || m1Bundle.source_url || '') : '',
         rows: [
           [isEn ? 'Pose' : '标准姿态', '40° A-Pose'],
-          [isEn ? 'Views' : '正交切片', bundle ? `${(bundle.views || []).length} / 3` : '待导入'],
+          [
+            isEn ? 'Views' : '正交切片',
+            m1Bundle ? `${(m1Bundle.views || []).length} / 3` : isEn ? 'Pending' : '待导入',
+          ],
         ],
         actions: [
           { label: isEn ? 'Open 2D' : '打开三视图', act: 'mod_stage:m1_turnaround:turnaround2d', primary: true },
@@ -589,12 +683,15 @@ export function buildNodeModels(
         code: 'M2',
         accent: '#e06b26',
         title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
-        status: activeId === 'm2_hidden' ? 'running' : 'done',
-        statusText: isEn ? 'Concept' : '结构打版',
+        status: deriveStageNodeStatus(m2, activeId === 'm2_hidden'),
+        statusText: stageStatusBadgeText(m2, isEn, isEn ? 'Pending' : '待补全'),
         thumb: '',
         rows: [
-          [isEn ? 'Targets' : '补全重点', isEn ? 'Armhole / Gusset' : '袖窿 / 菱形插角'],
-          [isEn ? 'Engine' : '图像通道', 'GPT ImageGen'],
+          [
+            isEn ? 'Anchors' : '补全锚点',
+            getStageMetricValue(m2, 'Anchor Marks') || (isEn ? 'Pending' : '待补全'),
+          ],
+          [isEn ? 'Engine' : '图像通道', getStageMetricValue(m2, 'Channel') || 'GPT ImageGen'],
         ],
         actions: [
           { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
@@ -605,12 +702,26 @@ export function buildNodeModels(
         code: 'M3',
         accent: '#4b9349',
         title: isEn ? 'Minimal Modeling Units' : '最小建模单元拆分',
-        status: activeId === 'm3_units' ? 'running' : 'done',
-        statusText: `${units.length} ${isEn ? 'units' : '单元'}`,
+        status: deriveStageNodeStatus(m3, activeId === 'm3_units'),
+        statusText:
+          units.length > 0
+            ? `${units.length} ${isEn ? 'units' : '单元'}`
+            : stageStatusBadgeText(m3, isEn, isEn ? 'Pending' : '待拆分'),
         thumb: '',
         rows: [
-          [isEn ? 'Anchor' : '冻结骨架', 'R0 Skeleton'],
-          [isEn ? 'Boundary' : '边界接口环', '32 seg matched'],
+          [
+            isEn ? 'Anchor' : '冻结骨架',
+            getStageMetricValue(m3, 'R0 Skeleton') || (units.length > 0 ? 'R0 Skeleton' : isEn ? 'Pending' : '待锁定'),
+          ],
+          [
+            isEn ? 'Boundary' : '边界接口环',
+            getStageMetricValue(m3, 'Interface Rings') ||
+              (units.length > 0
+                ? `${unitsWithLoops}/${units.length} ${isEn ? 'bound' : '已绑定'}`
+                : isEn
+                  ? 'Pending'
+                  : '待拆分'),
+          ],
         ],
         actions: [
           { label: isEn ? 'Explode 3D' : 'WebGL 拆解视图', act: 'mod_stage:m3_units:viewport3d:seam:55:0', primary: true },
@@ -621,12 +732,19 @@ export function buildNodeModels(
         code: 'M4',
         accent: '#0e8f8b',
         title: isEn ? 'Independent Quad Modeling' : '独立四边面建模',
-        status: activeId === 'm4_model' ? 'running' : 'done',
-        statusText: isEn ? 'Native Quad' : '双裁片优胜',
-        thumb: lr?.urls?.front ? lr.urls.front : '',
+        status: deriveStageNodeStatus(m4, activeId === 'm4_model'),
+        statusText: getStageMetricValue(m4, 'Route Winner') || stageStatusBadgeText(m4, isEn, isEn ? 'Pending' : '待建模'),
+        thumb: m4?.latest_render?.urls?.front || '',
         rows: [
-          [isEn ? 'Route' : '工艺路线', isEn ? 'Dual Panel Quad' : '原生四边面双裁片'],
-          [isEn ? 'Cavity' : '袖腔验收', 'Open · 0 Clip'],
+          [
+            isEn ? 'Quad Ratio' : '四边面率',
+            getStageMetricValue(m4, 'Quad Ratio') ||
+              (m4QuadPct !== null ? `${m4QuadPct}%` : isEn ? 'Pending' : '待实测'),
+          ],
+          [
+            isEn ? 'Cavity' : '袖腔验收',
+            getStageMetricValue(m4, 'Cavity Open') || (isEn ? 'Pending' : '待检测'),
+          ],
         ],
         actions: [
           { label: isEn ? 'Clay View' : '白模检视', act: 'mod_stage:m4_model:viewport3d:clay:15:45', primary: true },
@@ -638,12 +756,15 @@ export function buildNodeModels(
         code: 'M5',
         accent: '#2456b0',
         title: isEn ? 'Seam Ring Assembly' : '接口环拼接总装',
-        status: activeId === 'm5_assemble' ? 'running' : 'done',
-        statusText: `${units.length}/${units.length}`,
+        status: deriveStageNodeStatus(m5, activeId === 'm5_assemble'),
+        statusText:
+          units.length > 0
+            ? `${passedUnits}/${units.length}`
+            : stageStatusBadgeText(m5, isEn, isEn ? 'Pending' : '待总装'),
         thumb: '',
         rows: [
-          [isEn ? 'Seam Gap' : '共边间隙', '0.0 mm'],
-          [isEn ? 'Cross-Clip' : '跨件穿插', '0'],
+          [isEn ? 'Seam Gap' : '共边间隙', getStageMetricValue(m5, 'Seam Loop Gap') || (isEn ? 'Pending' : '待测')],
+          [isEn ? 'Cross-Clip' : '跨件穿插', getStageMetricValue(m5, 'Cross-Clip') || (isEn ? 'Pending' : '待测')],
         ],
         actions: [
           { label: isEn ? 'Seam View' : '接缝高亮', act: 'mod_stage:m5_assemble:viewport3d:seam:0:0', primary: true },
@@ -654,12 +775,22 @@ export function buildNodeModels(
         code: 'M6',
         accent: '#6d4ec2',
         title: isEn ? 'Dynamic Stretch Heatmap' : '动态形变热力图',
-        status: alertUnits.length > 0 ? 'review' : activeId === 'm6_heatmap' ? 'running' : 'done',
-        statusText: alertUnits.length > 0 ? `${alertUnits.length} 红区` : 'PASS',
+        status: deriveStageNodeStatus(m6, activeId === 'm6_heatmap', alertUnits.length > 0),
+        statusText:
+          alertUnits.length > 0
+            ? isEn
+              ? `${alertUnits.length} Red Zone`
+              : `${alertUnits.length} 红区`
+            : m6Passed
+              ? 'PASS'
+              : stageStatusBadgeText(m6, isEn, isEn ? 'Pending' : '待检测'),
         thumb: '',
         rows: [
-          [isEn ? 'Pose' : '极限姿态', 'F37 · 90° 抬臂'],
-          [isEn ? 'Peak Stretch' : '峰值拉伸', alertUnits.length ? `${alertUnits[0].stretch}× (!)` : '1.14× OK'],
+          [
+            isEn ? 'Pose' : '极限姿态',
+            getStageMetricValue(m6, 'Critical Frame') || (isEn ? 'Pending ROM' : '待跑极限姿态'),
+          ],
+          [isEn ? 'Peak Stretch' : '峰值拉伸', m6PeakDisplay],
         ],
         actions: [
           { label: isEn ? 'Live Heatmap' : '动态热力图', act: 'mod_stage:m6_heatmap:viewport3d:heat:0:85', primary: true },
@@ -671,11 +802,28 @@ export function buildNodeModels(
         code: 'M7',
         accent: '#d63b2f',
         title: isEn ? 'Targeted Local Repair' : '局部外科返修',
-        status: activeId === 'm7_repair' ? 'running' : alertUnits.length > 0 ? 'review' : 'done',
-        statusText: activeAg ? activeAg.name.slice(0, 12) : 'Agent',
+        status: deriveStageNodeStatus(m7, activeId === 'm7_repair', alertUnits.length > 0),
+        statusText:
+          alertUnits.length > 0
+            ? isEn
+              ? `${alertUnits.length} Open`
+              : `${alertUnits.length} 待修`
+            : m7Passed
+              ? isEn
+                ? 'Verified'
+                : '已复验'
+              : activeId === 'm7_repair'
+                ? activeAg
+                  ? activeAg.name.slice(0, 12)
+                  : 'Agent'
+                : stageStatusBadgeText(m7, isEn, isEn ? 'Standby' : '待命'),
         thumb: '',
         rows: [
-          [isEn ? 'Scope' : '修复粒度', isEn ? 'Local Gusset/Weight' : '仅修局部 · 不重拓扑'],
+          [
+            isEn ? 'Open Errata' : '待修红区',
+            getStageMetricValue(m7, 'Open Errata') ||
+              (alertUnits.length > 0 ? String(alertUnits.length) : m7Passed ? '0' : isEn ? 'Pending' : '待检'),
+          ],
           [isEn ? 'Loop' : '闭环复验', 'M7 → M6'],
         ],
         actions: [
