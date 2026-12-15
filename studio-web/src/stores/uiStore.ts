@@ -118,6 +118,36 @@ interface UiStoreState {
 
 let _toastTimer: ReturnType<typeof setTimeout> | null = null;
 let _toastCounter = 0;
+let _leftColResizeTimer: ReturnType<typeof setTimeout> | null = null;
+let _murmurResizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function dispatchWindowResize(): void {
+  if (typeof window !== 'undefined' && typeof Event !== 'undefined') {
+    window.dispatchEvent(new Event('resize'));
+  }
+}
+
+function scheduleLayoutResize(slot: 'leftCol' | 'murmur', delayMs: number): void {
+  if (typeof window === 'undefined') return;
+  dispatchWindowResize();
+  if (slot === 'leftCol') {
+    if (_leftColResizeTimer !== null) {
+      clearTimeout(_leftColResizeTimer);
+    }
+    _leftColResizeTimer = setTimeout(() => {
+      _leftColResizeTimer = null;
+      dispatchWindowResize();
+    }, delayMs);
+    return;
+  }
+  if (_murmurResizeTimer !== null) {
+    clearTimeout(_murmurResizeTimer);
+  }
+  _murmurResizeTimer = setTimeout(() => {
+    _murmurResizeTimer = null;
+    dispatchWindowResize();
+  }, delayMs);
+}
 
 export const THEME_STORAGE_KEY = 'hello_3dneko_theme';
 export const LEFT_COL_STORAGE_KEY = 'hello3dneko.leftCollapsed';
@@ -302,10 +332,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       // Ignore storage restrictions
     }
     set({ leftColumnCollapsed: Boolean(collapsed) });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('resize'));
-      setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
-    }
+    scheduleLayoutResize('leftCol', 320);
   },
   toggleLeftColumnCollapsed: () => {
     const next = !get().leftColumnCollapsed;
@@ -337,14 +364,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       // Ignore storage restrictions
     }
     set({ murmurMode: safe });
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('resize'));
-      setTimeout(() => {
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('resize'));
-        }
-      }, 240);
-    }
+    scheduleLayoutResize('murmur', 240);
   },
   setFocusZone: (focusZone) => set({ focusZone }),
   triggerFolioTransition: () => set((s) => ({ folioTransitionNonce: s.folioTransitionNonce + 1 })),

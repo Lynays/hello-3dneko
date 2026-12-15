@@ -150,7 +150,6 @@ function buildMinimalGlbBuffer(): ArrayBuffer {
 
 describe('Obsidian v0.3.0 Workbench features', () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
     localStorage.clear();
     useUiStore.getState().setLang('zh');
     useUiStore.getState().setCenterMode('nodegraph');
@@ -163,8 +162,6 @@ describe('Obsidian v0.3.0 Workbench features', () => {
   });
 
   afterEach(() => {
-    vi.clearAllTimers();
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
