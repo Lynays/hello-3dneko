@@ -313,6 +313,7 @@ def _blank_stage(
         "note": note,
         "kind": kind,
         "asset_path": "",
+        "asset_revision": "",
         "status": "pending",
         "status_text": "待处理",
         "default_yaw": 24,
@@ -524,6 +525,7 @@ class StudioStateManager(StudioJobs):
 
         self._lock = threading.RLock()
         self._sse_clients: list[queue.Queue[dict[str, Any]]] = []
+        self._latest_stage_jobs: dict[tuple[int, str], str] = {}
         self._active_procs: dict[str, subprocess.Popen[str]] = {}
 
         self.stages: dict[str, dict[str, Any]] = _default_stages()
@@ -1060,7 +1062,10 @@ class StudioStateManager(StudioJobs):
         return entry
 
     def _sanitize_job(self, job: dict[str, Any], *, compact_log_limit: int | None = None) -> dict[str, Any]:
-        cleaned = {k: copy.deepcopy(v) for k, v in job.items() if k != "proc"}
+        with self._lock:
+            cleaned = {k: copy.deepcopy(v) for k, v in job.items() if k != "proc"}
+            proc = self._active_procs.get(job.get("id"))
+            cleaned["can_cancel"] = job.get("status") == "running" and proc is not None and proc.poll() is None
         if compact_log_limit is not None and isinstance(cleaned.get("log_tail"), list):
             cleaned["log_tail"] = cleaned["log_tail"][-compact_log_limit:]
         kind = str(cleaned.get("kind") or "job")
@@ -1902,14 +1907,14 @@ class StudioStateManager(StudioJobs):
                     raise KeyError(f"Snapshot not found: {snap_id}")
 
             if resolved_asset is not None:
-                stage["asset_path"] = str(resolved_asset)
+                self._bind_stage_asset_locked(stage, str(resolved_asset))
             if matched_snap is not None:
                 for sn in stage.get("snapshots", []):
                     sn["active"] = sn.get("id") == snap_id
                 if resolved_asset is None:
                     snap_asset = str(matched_snap.get("asset_path") or "").strip()
                     if snap_asset:
-                        stage["asset_path"] = snap_asset
+                        self._bind_stage_asset_locked(stage, snap_asset)
             if activate:
                 self.active_stage = sid
 
@@ -1963,7 +1968,7 @@ class StudioStateManager(StudioJobs):
             }
             if resolved_asset is not None:
                 snap["asset_path"] = str(resolved_asset)
-                st["asset_path"] = str(resolved_asset)
+                self._bind_stage_asset_locked(st, str(resolved_asset))
             elif st.get("asset_path"):
                 snap["asset_path"] = str(st["asset_path"])
             st["snapshots"].insert(0, snap)
@@ -2322,6 +2327,7 @@ class StudioStateManager(StudioJobs):
                 )
                 with self._lock:
                     self._active_procs[job_id] = proc
+                self.broadcast("state", self.snapshot_state())
                 if not uses_placeholder and proc.stdin is not None:
                     proc.stdin.write(prompt_text + "\n")
                     proc.stdin.close()
@@ -2556,7 +2562,7 @@ class StudioStateManager(StudioJobs):
                         job["progress"] = {"phase": "completed", "percent": 100, "detail": Path(primary).name if primary else "Downloaded"}
                         if stage_id in self.stages and primary:
                             stage = self.stages[stage_id]
-                            stage["asset_path"] = primary
+                            self._bind_stage_asset_locked(stage, primary)
                             stage["status"] = "review"
                             stage["status_text"] = "3D 待验"
                             stage["snapshots"].append(

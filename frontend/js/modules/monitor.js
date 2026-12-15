@@ -75,7 +75,7 @@ function renderMonitor(S) {
       jobsWrap.innerHTML = jobs.slice(0, 8).map((job) => {
         const pct = computePercent(job);
         const phase = (job.progress && (job.progress.detail || job.progress.phase)) || job.status;
-        const canCancel = job.status === 'running';
+        const canCancel = job.can_cancel === true;
         const canResume = job.status === 'interrupted_recoverable' && job.external_id;
         const outAsset = job.output_asset || (job.result && job.result.primary_asset) || '';
         return `
@@ -107,7 +107,9 @@ function renderMonitor(S) {
       }).join('');
 
       jobsWrap.querySelectorAll('[data-mcancel]').forEach((b) => {
-        b.addEventListener('click', () => StudioAPI.cancelJob(b.dataset.mcancel).catch((e) => toast(e.message, true)));
+        b.addEventListener('click', () => StudioAPI.cancelJob(b.dataset.mcancel).then(({ cancelled }) => {
+          if (!cancelled) toast(isEn ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
+        }).catch((e) => toast(e.message, true)));
       });
       jobsWrap.querySelectorAll('[data-mresume]').forEach((b) => {
         b.addEventListener('click', () => StudioAPI.resumeModelingJob(b.dataset.mresume).then(() => toast(isEn ? 'Resumed polling' : '已恢复轮询')).catch((e) => toast(e.message, true)));

@@ -255,7 +255,8 @@ class StudioServerTests(unittest.TestCase):
         # Onboarding gate MUST block until headless Blender probe also passes
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             _req(f"{self.base_url}/api/onboarding/complete", method="POST", body={})
-        self.assertEqual(ctx.exception.code, 400)
+        with ctx.exception:
+            self.assertEqual(ctx.exception.code, 400)
 
         # MCP JSON-RPC 2.0 tools/list + studio_list_tickets + studio_submit_candidate
         code, tools_resp = _req(
@@ -1271,7 +1272,8 @@ class StudioServerTests(unittest.TestCase):
                 "report = {'source': 'procedural_open_demo', 'blender_version': '4.3.0', "
                 "'cycles_device': 'CPU', 'elapsed_seconds': 0.1, "
                 "'summary': {'mesh_count': 1, 'face_count': 256, 'quad_pct': 100.0, 'non_manifold_edges': 0}, "
-                "'parts': [], 'renders': {}}; "
+                "'parts': [], 'renders': {'front': 'preview_front.png'}}; "
+                "(out / 'preview_front.png').write_bytes(b'fixture'); "
                 "(out / 'preview_report.json').write_text(json.dumps(report), encoding='utf-8'); "
                 "print('Blender 4.3.0 preview ok', flush=True)"
             )
@@ -1371,7 +1373,8 @@ class StudioServerTests(unittest.TestCase):
                 "report = {'source': 'bound_stage_asset.glb', 'blender_version': '4.3.0', "
                 "'cycles_device': 'CPU', 'elapsed_seconds': 0.1, "
                 "'summary': {'mesh_count': 1, 'face_count': 128, 'quad_pct': 100.0, 'non_manifold_edges': 0}, "
-                "'parts': [], 'renders': {}}; "
+                "'parts': [], 'renders': {'front': 'preview_front.png'}}; "
+                "(out / 'preview_front.png').write_bytes(b'fixture'); "
                 "(out / 'preview_report.json').write_text(json.dumps(report), encoding='utf-8')"
             )
             proc = orig_popen([sys.executable, "-c", script, str(out_dir)], **kwargs)
@@ -1717,7 +1720,8 @@ class StudioServerTests(unittest.TestCase):
         ):
             with self.subTest(path=path, status=status), self.assertRaises(urllib.error.HTTPError) as err:
                 self._stage_req(path, method, **body)
-            self.assertEqual(err.exception.code, status)
+            with err.exception:
+                self.assertEqual(err.exception.code, status)
         _, stage = self._stage_req("/api/stages/s1", "PATCH", title="Valid", id="s7", short="custom")
         self.assertEqual((stage["id"], stage["short"]), ("s1", "S1"))
 
@@ -1925,7 +1929,8 @@ class StudioServerTests(unittest.TestCase):
                     self.assertEqual(self._stage_req("/api/stages/s3", "DELETE")[0], 200)
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     self._stage_req("/api/blender/render", "POST", stage_id="s3")
-                self.assertEqual(err.exception.code, 404)
+                with err.exception:
+                    self.assertEqual(err.exception.code, 404)
             finally:
                 release.set()
 

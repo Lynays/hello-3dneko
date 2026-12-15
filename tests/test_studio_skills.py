@@ -27,7 +27,8 @@ def _req(url: str, method: str = "GET", body: dict | None = None) -> tuple[int, 
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode("utf-8"))
+        with exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
 class StudioSkillNodesTests(unittest.TestCase):

@@ -117,11 +117,12 @@ function renderRightRail(S, st) {
   }
 
   // Running job pill & cancel button
-  const running = (S.active_jobs || []).find((j) => j.status === 'running');
+  const jobs = S.active_jobs || [];
+  const running = jobs.find((j) => j.can_cancel) || jobs.find((j) => j.status === 'running');
   const cancelBtn = $('btn-cancel-job');
   const runPill = $('running-job-pill');
   if (running) {
-    cancelBtn?.classList.remove('hidden');
+    cancelBtn?.classList.toggle('hidden', !running.can_cancel);
     if (cancelBtn) cancelBtn.dataset.jid = running.id;
     runPill?.classList.remove('hidden');
     if (runPill) runPill.textContent = running.id;
@@ -210,7 +211,9 @@ export function initRightRail() {
 
   $('btn-cancel-job')?.addEventListener('click', () => {
     const jid = $('btn-cancel-job').dataset.jid;
-    if (jid) StudioAPI.cancelJob(jid);
+    if (jid) StudioAPI.cancelJob(jid).then(({ cancelled }) => {
+      if (!cancelled) toast(ui.lang === 'en' ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
+    }).catch((e) => toast(e.message, true));
   });
 
   $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }).catch(err => toast(err.message, true)));

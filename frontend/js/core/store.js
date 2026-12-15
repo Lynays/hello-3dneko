@@ -31,7 +31,7 @@ export const ui = {
   lastY: 0,
   dragMoved: false,
   time: 0,
-  lastRenderedStage: null,
+  pinContext: null,
   onboardingDoor: 'idle',
 };
 
@@ -223,13 +223,14 @@ export function emitSSE(eventName, payload) {
 export function renderAll() {
   const S = ui.serverState;
   if (!S) return;
-  if (ui.lastRenderedStage && !Object.hasOwn(S.stages, ui.lastRenderedStage)) {
+  const pinContext = JSON.stringify([S.workflow_preset, S.active_stage, getStage()?.asset_path, getStage()?.asset_revision]);
+  if (ui.pinContext && ui.pinContext !== pinContext) {
     ui.pendingPin = null;
     ui.focusedTicketId = null;
     if ($('pin-note')) $('pin-note').value = '';
     $('pin-composer')?.classList.add('hidden');
   }
-  ui.lastRenderedStage = S.active_stage;
+  ui.pinContext = pinContext;
   ui.lang = S.lang === 'en' ? 'en' : 'zh';
   applyStaticI18n(ui.lang);
 
