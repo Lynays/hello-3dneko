@@ -50,30 +50,37 @@
 
   <!-- Mode 3: Headless Blender Live Renders -->
   <div id="panel-blender-live" class="stack" style="flex:1;min-height:0;gap:0">
-    <div class="sub-bar">
-      <div class="row" id="live-angle-tabs" style="gap:5px">
-        <button type="button" data-ang="front" class="btn ang-btn btn-active" id="t-ang-front">正面</button>
-        <button type="button" data-ang="three_quarter" class="btn ang-btn" id="t-ang-34">3/4 斜侧</button>
-        <button type="button" data-ang="back" class="btn ang-btn" id="t-ang-back">背面</button>
+    <div class="sub-bar" id="live-toolbar">
+      <div class="row" style="gap:6px">
+        <button type="button" id="live-prev" class="btn">‹</button>
+        <strong id="live-caption" aria-live="polite"></strong>
+        <button type="button" id="live-next" class="btn">›</button>
       </div>
-      <div id="live-render-meta" class="mono sec-text" style="font-size:11px"></div>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn" id="live-rerender">重拍十视图</button>
+        <button type="button" class="btn" id="live-download">导出 PNG</button>
+        <button type="button" class="btn btn-primary" id="live-archive">整组 ZIP</button>
+      </div>
     </div>
-
     <div class="viewport-box" id="live-stage-box">
       <div id="live-empty" style="text-align:center;max-width:440px;padding:24px" class="stack">
         <div id="t-empty-title" style="font-size:15px;font-weight:700">无头 Blender 渲染舞台已就绪</div>
         <p id="t-empty-desc" style="font-size:13px;color:var(--fg-secondary);margin:0">
-          点击下方按钮将真正跨进程拉起本机无头 Blender（Cycles），渲染三视图并回传拓扑统计，之后可直接在实拍图上打图钉发给 Agent。
+          点击下方按钮将真正跨进程拉起本机无头 Blender（Cycles），渲染十个角度并回传拓扑统计，之后可直接在实拍图上打图钉发给 Agent。
         </p>
         <div>
           <button id="btn-quick-render" type="button" class="btn btn-primary">
-            <span id="t-quick-render">立即用无头 Blender 渲染演示网格</span>
+            <span id="t-quick-render">开始十视图实拍</span>
           </button>
         </div>
       </div>
-      <img id="live-img" alt="Headless Blender Render" class="hidden" style="max-width:100%;max-height:540px;object-fit:contain;display:block" draggable="false" />
-      <div id="live-pins-layer" class="pins-layer"></div>
+      <div id="live-photo" class="hidden">
+        <img id="live-img" alt="Headless Blender Render" draggable="false" />
+        <div id="live-pins-layer" class="pins-layer"></div>
+      </div>
     </div>
+    <div id="live-angle-tabs" role="group" aria-label="Camera views"></div>
+    <div id="live-render-meta" class="mono sec-text"></div>
   </div>
 
   <!-- Mode 4: Real WebGL2 Interactive 3D, Seam & Dynamic Heatmap Viewport -->
@@ -83,12 +90,19 @@
       <div class="row" style="gap:5px">
         <div class="row" id="pose-pills" style="gap:4px"></div>
         <input id="v3d-glb-file" type="file" accept=".glb" class="hidden" />
-        <button id="btn-v3d-load-glb" type="button" class="btn">载入 .glb</button>
-        <button id="btn-v3d-reset-mesh" type="button" class="btn">R0 袖窿模型</button>
+        <button id="btn-v3d-load-glb" type="button" class="btn btn-primary">载入 .glb</button>
+        <button id="btn-v3d-reset-mesh" type="button" class="btn">清空舞台</button>
       </div>
     </div>
     <div class="viewport-box" id="v3d-box">
       <canvas id="v3d-canvas" style="width:100%;height:100%;display:block"></canvas>
+      <div id="v3d-empty-overlay" class="st-v3d-empty">
+        <div class="st-v3d-empty-title">WebGL2 3D 空舞台已就绪</div>
+        <p class="st-v3d-empty-desc">
+          直接把本地 <code>.glb</code> 文件拖进来，或点击上方「载入 .glb」；也可通过左侧「AI 3D 建模（BYOK 密钥 / 官方 MCP）」或无头 Blender 产模后自动载入。
+        </p>
+        <button id="btn-v3d-empty-load" type="button" class="btn btn-primary">选择本地 .glb 模型</button>
+      </div>
       <div id="v3d-pins-layer" class="pins-layer"></div>
       <div id="v3d-heat-legend" class="ac-heat-legend mono hidden">
         <span>动态拉伸热力图 (Stretch)</span>
@@ -97,9 +111,9 @@
       </div>
       <div class="ac-webgl-hud mono">
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          <span id="hud-mesh-label" style="font-weight:700">WebGL2 · R0 Sleeve Assembly</span>
+          <span id="hud-mesh-label" style="font-weight:700">WebGL2 · 空舞台</span>
           <span id="hud-cam">Orbit: 24° / 12° · 1.00×</span>
-          <span id="hud-stretch-pill" class="ac-stretch-pill">峰值 1.08×</span>
+          <span id="hud-stretch-pill" class="ac-stretch-pill">待载入 .glb</span>
         </div>
         <div class="ac-hud-sliders">
           <label class="ac-hud-slider">

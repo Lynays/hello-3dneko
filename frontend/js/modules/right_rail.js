@@ -52,7 +52,7 @@ function renderRightRail(S, st) {
           <div class="metric-label">${escHtml(m.label)}</div>
           ${METRIC_GLOSSARY_MAP[m.label] ? `<button type="button" data-mglos="${escHtml(METRIC_GLOSSARY_MAP[m.label])}" class="btn" style="padding:0 5px;font-size:10px;line-height:1.4" title="查看术语说明">?</button>` : ''}
         </div>
-        <div class="metric-val mono ${m.ok ? 'ok-text' : 'err-text'}">${escHtml(m.val)}</div>
+        <div class="metric-val mono ${[null, undefined, '', '-', '—', 'Pending'].includes(m.val) ? '' : (m.ok ? 'ok-text' : 'err-text')}">${escHtml(m.val)}</div>
         <div class="metric-ref mono">${escHtml(m.ref)}</div>
       </div>
     `).join('');
@@ -104,7 +104,10 @@ function renderRightRail(S, st) {
         ui.showPins = true;
         ui.targetYaw = tk.yaw || 0;
         ui.targetPitch = tk.pitch || 10;
-        if (['front', 'three_quarter', 'back'].includes(tk.pose)) ui.liveAngle = tk.pose;
+        if (Object.hasOwn(st.latest_render?.urls || {}, tk.pose)) {
+          ui.liveAngle = tk.pose;
+          ui.mode = 'blender_live';
+        }
         renderAll();
       });
     });
@@ -134,10 +137,15 @@ function renderRightRail(S, st) {
   }
 
   // Approval gate checklist
-  const allOk = st.gate_checks.every((g) => g.ok);
+  const allOk = !st.approval_blocker && st.gate_checks.length > 0 && st.gate_checks.every((g) => g.ok);
+  const approve = $('btn-gate-approve');
+  if (approve) {
+    approve.disabled = Boolean(st.approval_blocker);
+    approve.title = st.approval_blocker || '';
+  }
   const gtag = $('gate-tag');
   if (gtag) {
-    gtag.textContent = allOk ? t('gateReady') : t('gatePending');
+    gtag.textContent = st.approval_blocker || (allOk ? t('gateReady') : t('gatePending'));
     gtag.className = `badge ${allOk ? 'badge-ok' : 'badge-warn'}`;
   }
   const gateListEl = $('gate-list');
@@ -205,7 +213,7 @@ export function initRightRail() {
     if (jid) StudioAPI.cancelJob(jid);
   });
 
-  $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }));
+  $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }).catch(err => toast(err.message, true)));
   $('btn-gate-reject')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'reject' }));
   $('btn-gate-rollback')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'rollback' }));
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 import queue
 import re
 import urllib.parse
@@ -36,6 +38,29 @@ _STATIC_CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
 }
+
+
+def _preview_zip(directory: Path) -> bytes:
+    """Include only this run's listed PNGs and its topology report (legacy or current)."""
+    report_path = directory / "preview_report.json"
+    if report_path.resolve().parent != directory:
+        raise ValueError("Invalid report")
+    raw = report_path.read_bytes()
+    report = json.loads(raw)
+    views = report.get("renders") if isinstance(report, dict) else None
+    if not isinstance(views, dict) or not views or len(views) > 32:
+        raise ValueError("No preview views")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        for angle, filename in views.items():
+            if not re.fullmatch(r"[a-z0-9_]+", angle) or filename != f"preview_{angle}.png":
+                raise ValueError("Invalid angle")
+            image = (directory / filename).resolve()
+            if image.parent != directory or not image.is_file() or not image.stat().st_size:
+                raise ValueError("Missing view")
+            bundle.write(image, filename)
+        bundle.writestr("preview_report.json", raw)
+    return buffer.getvalue()
 
 
 def render_ui_html(index_path: Path) -> bytes:
@@ -250,6 +275,17 @@ def make_handler(
                 if len(parts) == 2 and all(safe_name_re().match(p) for p in parts):
                     target = (manager.workspace_dir / "renders" / parts[0] / parts[1]).resolve()
                     renders_root = (manager.workspace_dir / "renders").resolve()
+                    if parts[1] == "views.zip" and re.fullmatch(r"render_[A-Za-z0-9_.-]+", parts[0]):
+                        directory = renders_root / parts[0]
+                        try:
+                            if directory.resolve() != directory:
+                                raise ValueError("Invalid render directory")
+                            archive = _preview_zip(directory)
+                        except (OSError, ValueError):
+                            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Incomplete render set"})
+                            return
+                        self._send_bytes(HTTPStatus.OK, "application/zip", archive)
+                        return
                     if renders_root in target.parents and target.is_file():
                         ctype = "image/png" if target.suffix.lower() == ".png" else "application/json; charset=utf-8"
                         self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())

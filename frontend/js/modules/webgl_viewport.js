@@ -1,4 +1,4 @@
-/* Hello 3DNeko Studio v0.3 — Native Zero-CDN WebGL2 Mesh, Seam & Dynamic Heatmap Renderer */
+﻿/* Hello 3DNeko Studio v0.3 — Native Zero-CDN WebGL2 Mesh, Seam & Dynamic Heatmap Renderer */
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -227,319 +227,8 @@ function mat4LookAt(eye, target, up) {
 }
 
 /**
- * Procedural vintage minivan ("老式小面包") quad + gaussian-splat inspection mesh.
- * Explodable into lower body (Part 0), greenhouse/roof (Part 1), wheels (Part 2),
- * and bumpers/lamps/rack (Part 3).
+ * Pure binary GLB 2.0 parser (Zero-CDN) for real user/Blender assets.
  */
-function buildVintageVanGeometry() {
-  const pos = [];
-  const norm = [];
-  const meta = [];
-  const exp = [];
-  const quv = [];
-
-  const pushQuad = (p0, p1, p2, p3, partId, seam, stress, ex) => {
-    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    nx /= nl; ny /= nl; nz /= nl;
-    const m = [partId, seam, 0.0, stress];
-    const verts = [
-      [p0, [0, 0]], [p1, [1, 0]], [p2, [1, 1]],
-      [p0, [0, 0]], [p2, [1, 1]], [p3, [0, 1]],
-    ];
-    for (const [p, uv] of verts) {
-      pos.push(p[0], p[1], p[2]);
-      norm.push(nx, ny, nz);
-      meta.push(m[0], m[1], m[2], m[3]);
-      exp.push(ex[0], ex[1], ex[2]);
-      quv.push(uv[0], uv[1]);
-    }
-  };
-
-  const pushBox = (cx, cy, cz, sx, sy, sz, partId, seam, stress, ex, bevelTop = 0) => {
-    const x0 = cx - sx * 0.5, x1 = cx + sx * 0.5;
-    const y0 = cy - sy * 0.5, y1 = cy + sy * 0.5;
-    const z0 = cz - sz * 0.5, z1 = cz + sz * 0.5;
-    const bt = bevelTop;
-    const a = [x0, y0, z1], b = [x1, y0, z1], c = [x1 - bt, y1, z1 - bt * 0.6], d = [x0 + bt, y1, z1 - bt * 0.6];
-    const e = [x0, y0, z0], f = [x1, y0, z0], g = [x1 - bt, y1, z0 + bt * 0.6], h = [x0 + bt, y1, z0 + bt * 0.6];
-    pushQuad(a, b, c, d, partId, seam, stress, ex); // front (+z)
-    pushQuad(f, e, h, g, partId, seam, stress, ex); // back (-z)
-    pushQuad(b, f, g, c, partId, seam, stress, ex); // right (+x)
-    pushQuad(e, a, d, h, partId, seam, stress, ex); // left (-x)
-    pushQuad(d, c, g, h, partId, seam, stress, ex); // top (+y)
-    pushQuad(e, f, b, a, partId, seam, stress, ex); // bottom (-y)
-  };
-
-  const pushWheel = (cx, cy, cz, radius, width, ex) => {
-    const segs = 16;
-    const xL = cx - width * 0.5;
-    const xR = cx + width * 0.5;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const y0 = cy + Math.cos(a0) * radius, z0 = cz + Math.sin(a0) * radius;
-      const y1 = cy + Math.cos(a1) * radius, z1 = cz + Math.sin(a1) * radius;
-      // Tire tread
-      pushQuad([xL, y0, z0], [xR, y0, z0], [xR, y1, z1], [xL, y1, z1], 2, 0.2, 0.25, ex);
-      // Outer & inner hubcap slices
-      pushQuad([xR, cy, cz], [xR, y1, z1], [xR, y0, z0], [xR, cy, cz], 3, 0.4, 0.15, ex);
-      pushQuad([xL, cy, cz], [xL, y0, z0], [xL, y1, z1], [xL, cy, cz], 3, 0.4, 0.15, ex);
-    }
-  };
-
-  // Part 0: Lower classic loaf-van hull (slightly tapered nose)
-  pushBox(0.0, -0.08, 0.0, 0.68, 0.34, 1.38, 0, 0.12, 0.18, [0, 0, 0], 0.02);
-  // Subtle lower body side beltline trim
-  pushBox(0.0, -0.04, 0.0, 0.71, 0.05, 1.34, 0, 0.85, 0.32, [0, 0, 0], 0);
-
-  // Part 1: Greenhouse cabin + rounded vintage roof + roof luggage rack
-  pushBox(0.0, 0.24, -0.02, 0.63, 0.31, 1.24, 1, 0.22, 0.42, [0, 0.28, 0], 0.06);
-  pushBox(0.0, 0.42, -0.02, 0.50, 0.05, 1.10, 1, 0.45, 0.25, [0, 0.36, 0], 0.03);
-  // Roof luggage rack rails
-  pushBox(-0.22, 0.47, -0.10, 0.025, 0.05, 0.78, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.22, 0.47, -0.10, 0.025, 0.05, 0.78, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.0, 0.48, -0.46, 0.46, 0.025, 0.03, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.0, 0.48, 0.26, 0.46, 0.025, 0.03, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-
-  // Part 3: Front grille, twin round-ish headlights, front & rear chrome bumpers
-  pushBox(0.0, -0.22, 0.71, 0.72, 0.08, 0.08, 3, 0.9, 0.55, [0, -0.05, 0.25], 0);
-  pushBox(0.0, -0.22, -0.71, 0.72, 0.08, 0.08, 3, 0.9, 0.55, [0, -0.05, -0.25], 0);
-  pushBox(-0.22, -0.06, 0.70, 0.12, 0.10, 0.04, 3, 1.0, 0.85, [0, 0, 0.22], 0.01);
-  pushBox(0.22, -0.06, 0.70, 0.12, 0.10, 0.04, 3, 1.0, 0.85, [0, 0, 0.22], 0.01);
-  pushBox(0.0, -0.09, 0.695, 0.24, 0.09, 0.03, 3, 0.75, 0.45, [0, 0, 0.18], 0);
-
-  // Part 2: Four wheels tucked in vintage wheel arches
-  pushWheel(-0.34, -0.26, 0.40, 0.145, 0.11, [-0.22, -0.10, 0.06]);
-  pushWheel(0.34, -0.26, 0.40, 0.145, 0.11, [0.22, -0.10, 0.06]);
-  pushWheel(-0.34, -0.26, -0.40, 0.145, 0.11, [-0.22, -0.10, -0.06]);
-  pushWheel(0.34, -0.26, -0.40, 0.145, 0.11, [0.22, -0.10, -0.06]);
-
-  return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    metas: new Float32Array(meta),
-    explodes: new Float32Array(exp),
-    quadUVs: new Float32Array(quv),
-    vertexCount: pos.length / 3,
-    label: '老式小面包 · 3DGS Preview',
-  };
-}
-
-/**
- * Build a clean procedural native-quad modular garment assembly:
- * - Part 0: Right half-bodice shell (torso panel)
- * - Part 1: Armhole gusset & seam collar ring
- * - Part 2: Dual-panel lantern/puff sleeve with organic forearm fullness
- * - Part 3: Crisp wrist cuff piping ring (open through-cavity)
- * - Part 4: R0 reference arm/hand inner core
- */
-function buildModularSleeveGeometry() {
-  const pos = [];
-  const norm = [];
-  const meta = [];
-  const exp = [];
-  const quv = [];
-
-  const pushQuad = (p0, p1, p2, p3, m0, m1, m2, m3, ex) => {
-    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    nx /= nl; ny /= nl; nz /= nl;
-
-    const verts = [
-      [p0, m0, [0, 0]],
-      [p1, m1, [1, 0]],
-      [p2, m2, [1, 1]],
-      [p0, m0, [0, 0]],
-      [p2, m2, [1, 1]],
-      [p3, m3, [0, 1]],
-    ];
-    for (const [p, m, uv] of verts) {
-      pos.push(p[0], p[1], p[2]);
-      norm.push(nx, ny, nz);
-      meta.push(m[0], m[1], m[2], m[3]);
-      exp.push(ex[0], ex[1], ex[2]);
-      quv.push(uv[0], uv[1]);
-    }
-  };
-
-  // Part 0: Cross-collar right bodice torso shell
-  {
-    const rows = 14, cols = 20;
-    const grid = [];
-    for (let r = 0; r <= rows; r++) {
-      const v = r / rows; // 0=waist, 1=collar
-      const y = -0.30 + v * 0.86;
-      const rx = 0.25 + 0.06 * Math.sin(v * Math.PI) - 0.05 * Math.pow(v, 3);
-      const rz = 0.20 + 0.05 * Math.sin(v * Math.PI * 0.9);
-      const row = [];
-      for (let c = 0; c <= cols; c++) {
-        const u = c / cols;
-        const a = (u - 0.5) * Math.PI * 1.42; // wrap torso front-side-back
-        const x = -0.05 + Math.cos(a) * rx;
-        const z = Math.sin(a) * rz;
-        // Armhole stress concentrates near right upper side (x > 0.14, y in 0.12..0.44)
-        const armDist = Math.hypot((x - 0.21) * 2.2, (y - 0.28) * 2.4, (z - 0.06) * 2.4);
-        const seam = Math.max(0, 1 - armDist * 1.35);
-        const stress = Math.max(0.08, seam * 0.95);
-        const bendW = seam * 0.28;
-        row.push({ p: [x, y, z], m: [0, seam, bendW, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        pushQuad(grid[r][c].p, grid[r][c + 1].p, grid[r + 1][c + 1].p, grid[r + 1][c].p,
-          grid[r][c].m, grid[r][c + 1].m, grid[r + 1][c + 1].m, grid[r + 1][c].m, [-0.26, 0.0, 0.0]);
-      }
-    }
-  }
-
-  // Part 1: Armhole seam collar & underarm diamond gusset ring
-  {
-    const segs = 28, rings = 5;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const rx = 0.095 + 0.045 * t;
-        const ry = 0.175 + 0.02 * Math.sin(a * 2);
-        const rz = 0.145 + 0.02 * Math.cos(a);
-        const x = 0.19 + t * 0.11;
-        const y = 0.28 + Math.cos(a) * ry * (1 - 0.12 * t);
-        const z = Math.sin(a) * rz * (1 - 0.08 * t);
-        // Front-lower armhole stress band
-        const frontHot = Math.max(0, Math.sin(a + 0.55)) * Math.max(0, 0.6 - Math.cos(a));
-        const stress = 0.42 + 0.85 * frontHot;
-        const seam = 1.0 - Math.abs(t - 0.5) * 1.4;
-        row.push({ p: [x, y, z], m: [1, Math.max(0.25, seam), 0.35 + 0.35 * t, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.04, 0.08, 0.0]);
-      }
-    }
-  }
-
-  // Part 2: Dual-panel lantern/puff right sleeve (drapes down at 50.8 deg, puffs at forearm, narrows at cuff)
-  {
-    const rings = 22, segs = 28;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings; // 0=shoulder seam, 1=wrist cuff
-      // Arm centerline descending along R0 50.8 deg angle
-      const cx = 0.28 + t * 0.54;
-      const cy = 0.29 - t * 0.50 - 0.06 * Math.sin(t * Math.PI);
-      const cz = 0.02 * Math.sin(t * Math.PI);
-      // Puff profile: slender upper arm -> dramatic forearm billow -> sharp taper to cuff
-      const puff = 0.135 + 0.105 * Math.pow(Math.sin(Math.min(1, t * 1.08) * Math.PI), 1.35) * (0.45 + 0.85 * t);
-      const rad = t > 0.86 ? puff * (1 - ((t - 0.86) / 0.14) * 0.48) : puff;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const foldAmp = 0.016 * Math.sin(t * Math.PI) * (0.35 + t * 0.9);
-        const pleat = foldAmp * Math.sin(a * 7 + t * 4.5);
-        const rx = rad + pleat;
-        // Gravity droop on lower side of sleeve
-        const droop = Math.max(0, -Math.sin(a)) * 0.045 * Math.sin(t * Math.PI);
-        const px = cx + Math.sin(a) * rx * 0.42;
-        const py = cy + Math.sin(a) * rx * 0.92 - droop;
-        const pz = cz + Math.cos(a) * rx;
-        const seamEdge = (t < 0.09 ? 1.0 - t / 0.09 : 0.0) + (Math.abs(Math.cos(a)) < 0.11 ? 0.55 : 0.0);
-        // Elbow outer bend + front armhole root stretch
-        const elbowZone = Math.exp(-Math.pow((t - 0.48) * 5.0, 2)) * Math.max(0, -Math.sin(a));
-        const rootZone = Math.exp(-Math.pow(t * 7.5, 2)) * Math.max(0, Math.cos(a - 0.4));
-        const stress = 0.14 + 0.72 * elbowZone + 1.05 * rootZone;
-        const bendW = Math.min(1.0, 0.55 + t * 0.55);
-        row.push({ p: [px, py, pz], m: [2, Math.min(1, seamEdge), bendW, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.24, -0.10, 0.0]);
-      }
-    }
-  }
-
-  // Part 3: Double-walled wrist cuff piping ring (open cavity)
-  {
-    const rings = 5, segs = 28;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const cx = 0.81 + t * 0.09;
-      const cy = -0.20 - t * 0.08;
-      const rad = 0.082 + 0.012 * Math.sin(t * Math.PI);
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const px = cx + Math.sin(a) * rad * 0.42;
-        const py = cy + Math.sin(a) * rad * 0.92;
-        const pz = Math.cos(a) * rad;
-        row.push({ p: [px, py, pz], m: [3, t < 0.25 ? 0.85 : 0.15, 1.0, 0.18] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.44, -0.24, 0.0]);
-      }
-    }
-  }
-
-  // Part 4: R0 inner arm core poking cleanly through cuff cavity
-  {
-    const rings = 10, segs = 18;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const cx = 0.36 + t * 0.66;
-      const cy = 0.21 - t * 0.60;
-      const rad = t > 0.84 ? 0.045 * (1 - (t - 0.84) * 2.5) : 0.056 - t * 0.014;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const px = cx + Math.sin(a) * rad * 0.42;
-        const py = cy + Math.sin(a) * rad * 0.92;
-        const pz = Math.cos(a) * rad;
-        row.push({ p: [px, py, pz], m: [4, 0.0, 0.7 + 0.3 * t, 0.06] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.0, 0.0, 0.0]);
-      }
-    }
-  }
-
-  return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    metas: new Float32Array(meta),
-    explodes: new Float32Array(exp),
-    quadUVs: new Float32Array(quv),
-    vertexCount: pos.length / 3,
-    label: 'R0 Modular Sleeve & Armhole Assembly (Native Quad)',
-  };
-}
 
 /**
  * Lightweight zero-dependency GLB 2.0 parser -> flattened triangle mesh arrays for WebGL2.
@@ -684,7 +373,7 @@ export class WebGL2StudioViewport {
     this.isCustomGlb = false;
 
     this._buildGrid();
-    this.loadProceduralModular();
+    // Clean blank release stage: zero procedural dummy meshes by default
   }
 
   _buildGrid() {
@@ -696,14 +385,14 @@ export class WebGL2StudioViewport {
       pts.push(v, y, -1.2, v, y, 1.2);
       pts.push(-1.2, y, v, 1.2, y, v);
     }
-    // Dual concentric PR #32 optical orbit rings around the specimen base
+    // Dual concentric PR #32 optical orbit rings centered at origin
     for (const rad of [0.82, 1.18]) {
       const segs = 64;
       for (let s = 0; s < segs; s++) {
         const a0 = (s / segs) * Math.PI * 2;
         const a1 = ((s + 1) / segs) * Math.PI * 2;
-        pts.push(Math.cos(a0) * rad + 0.22, y + 0.002, Math.sin(a0) * rad);
-        pts.push(Math.cos(a1) * rad + 0.22, y + 0.002, Math.sin(a1) * rad);
+        pts.push(Math.cos(a0) * rad, y + 0.002, Math.sin(a0) * rad);
+        pts.push(Math.cos(a1) * rad, y + 0.002, Math.sin(a1) * rad);
       }
     }
     this.gridCount = pts.length / 3;
@@ -744,12 +433,17 @@ export class WebGL2StudioViewport {
     this.isCustomGlb = isCustom;
   }
 
-  loadProceduralModular() {
-    this.uploadGeometry(buildModularSleeveGeometry(), false);
+  hasMesh() {
+    return this.vertexCount > 0;
   }
 
-  loadVintageVan() {
-    this.uploadGeometry(buildVintageVanGeometry(), false);
+  clearMesh() {
+    const gl = this.gl;
+    this.meshBuffers.forEach((b) => gl.deleteBuffer(b));
+    this.meshBuffers = [];
+    this.vertexCount = 0;
+    this.meshLabel = '';
+    this.isCustomGlb = false;
   }
 
   loadGlbArrayBuffer(buf, name = 'stage.glb') {
@@ -779,7 +473,7 @@ export class WebGL2StudioViewport {
     const dist = 2.35 / Math.max(0.45, Math.min(2.8, zoom || 1.0));
     const yr = (yaw * Math.PI) / 180;
     const pr = Math.max(-1.25, Math.min(1.25, (pitch * Math.PI) / 180));
-    const target = [0.22, 0.02, 0.0];
+    const target = [0.0, 0.0, 0.0];
     const eye = [
       target[0] + dist * Math.cos(pr) * Math.sin(yr),
       target[1] + dist * Math.sin(pr),
@@ -797,7 +491,12 @@ export class WebGL2StudioViewport {
     gl.bindVertexArray(this.gridVao);
     gl.drawArrays(gl.LINES, 0, this.gridCount);
 
-    // Main mesh
+    if (this.vertexCount <= 0) {
+      gl.bindVertexArray(null);
+      return;
+    }
+
+    // Main loaded mesh
     const modeMap = { clay: 0, wire: 1, seam: 2, heat: 3, toon: 4 };
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.u.proj, false, proj);

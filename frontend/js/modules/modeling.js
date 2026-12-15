@@ -49,12 +49,46 @@ const CREDENTIAL_SCHEMAS = {
   ],
 };
 
+const OFFICIAL_MCP_PRESETS = {
+  hyper3d_rodin: {
+    server: 'hyper3d',
+    hintZh: 'Hyper3D Rodin 官方 MCP：支持图生/多视图生 3D 与 BANG 拆件，生成后自动回传 .glb 到当前阶段',
+    hintEn: 'Hyper3D Rodin Official MCP: image/multiview-to-3D & BANG split, outputs .glb back to current stage',
+  },
+  tripo3d_mcp: {
+    server: 'tripo3d',
+    hintZh: 'Tripo3D 官方 MCP：支持 v3 多视图建模与低模直出，无需在本项目重复填 Key',
+    hintEn: 'Tripo3D Official MCP: v3 multiview generation via host MCP session',
+  },
+  meshy_mcp: {
+    server: 'meshy',
+    hintZh: 'Meshy 官方 MCP：支持文生/多图 3D 与贴图细化，完成后将 .glb 挂载到本阶段',
+    hintEn: 'Meshy Official MCP: text/multi-image-to-3D and retexturing via host MCP',
+  },
+  hunyuan3d_mcp: {
+    server: 'hunyuan3d',
+    hintZh: '腾讯混元 3D 官方 MCP：支持 Pro/Rapid 多视图出模，产出 .glb 后交由无头 Blender 质检',
+    hintEn: 'Tencent Hunyuan3D Official MCP: Pro/Rapid multiview generation routed to Blender QA',
+  },
+  blender_mcp: {
+    server: 'blender',
+    hintZh: 'Blender 官方/社区 MCP：支持 generate_3d / generate_gaussian_world（高斯泼溅世界）与直接导入资产',
+    hintEn: 'Blender MCP: supports generate_3d / generate_gaussian_world & direct asset import',
+  },
+  custom_mcp: {
+    server: 'custom-3d-mcp',
+    hintZh: '自定义 3D MCP Server：填写你在宿主已配置的 MCP 服务名即可透传调用指令',
+    hintEn: 'Custom 3D MCP Server: enter your configured host MCP server name',
+  },
+};
+
 const state = {
   boundImages: [],
   lastProviderLangKey: '',
   lastActionKey: '',
   keyPanelOpen: false,
   keyFormRenderKey: '',
+  channelMode: 'byok', // 'byok' | 'mcp'
 };
 
 function syncProviderSelect(providers, isEn) {
@@ -153,8 +187,17 @@ function renderModeling(S, st) {
   if (!card) return;
   const isEn = ui.lang === 'en';
 
-  const showCard = st.kind === 'model_3d' || state.boundImages.length > 0;
-  card.classList.toggle('hidden', !showCard);
+  // Always keep the 3D Modeling Key Vault & Official MCP console visible (user can fold it individually)
+  card.classList.remove('hidden');
+
+  // Sync BYOK vs Official MCP tabs
+  const isMcpMode = state.channelMode === 'mcp';
+  $('btn-mod-tab-byok')?.classList.toggle('is-active', !isMcpMode);
+  $('btn-mod-tab-byok')?.setAttribute('aria-selected', String(!isMcpMode));
+  $('btn-mod-tab-mcp')?.classList.toggle('is-active', isMcpMode);
+  $('btn-mod-tab-mcp')?.setAttribute('aria-selected', String(isMcpMode));
+  $('mod-pane-byok')?.classList.toggle('hidden', isMcpMode);
+  $('mod-pane-mcp')?.classList.toggle('hidden', !isMcpMode);
 
   const providers = Array.isArray(S.modeling_providers) ? S.modeling_providers : [];
   syncProviderSelect(providers, isEn);
@@ -172,12 +215,17 @@ function renderModeling(S, st) {
     .map((x) => x.masked);
 
   const found = providers.find((p) => p.id === activeId);
-  if (found && provStatus) {
-    provStatus.textContent = found.available
-      ? (isEn ? 'Ready' : '已就绪')
-      : (isEn ? 'Set Key' : '待配密钥');
-    provStatus.title = found.executable_label || '';
-    provStatus.className = `badge mono ${found.available ? 'badge-ok' : 'badge-warn'}`;
+  if (provStatus) {
+    if (isMcpMode) {
+      provStatus.textContent = isEn ? 'Official MCP' : '官方 MCP';
+      provStatus.className = 'badge mono badge-ok';
+    } else if (found) {
+      provStatus.textContent = found.available
+        ? (isEn ? 'Key OK' : '密钥已就绪')
+        : (isEn ? 'Set Key' : '待配密钥');
+      provStatus.title = found.executable_label || '';
+      provStatus.className = `badge mono ${found.available ? 'badge-ok' : 'badge-warn'}`;
+    }
   }
   if (found && envHint) {
     const mv = found.supports_multiview
@@ -221,6 +269,61 @@ export function loadTurnaroundIntoModeling(paths, brief) {
 }
 
 export function initModeling() {
+  $('btn-mod-tab-byok')?.addEventListener('click', () => {
+    state.channelMode = 'byok';
+    renderModeling(ui.serverState, getStage());
+  });
+  $('btn-mod-tab-mcp')?.addEventListener('click', () => {
+    state.channelMode = 'mcp';
+    renderModeling(ui.serverState, getStage());
+  });
+
+  const syncMcpVendor = () => {
+    const vid = $('mod-mcp-vendor')?.value || 'hyper3d_rodin';
+    const preset = OFFICIAL_MCP_PRESETS[vid] || OFFICIAL_MCP_PRESETS.hyper3d_rodin;
+    const srvInp = $('mod-mcp-server-name');
+    if (srvInp) srvInp.value = preset.server;
+    const hintEl = $('mod-mcp-hint');
+    if (hintEl) hintEl.textContent = ui.lang === 'en' ? preset.hintEn : preset.hintZh;
+  };
+  $('mod-mcp-vendor')?.addEventListener('change', syncMcpVendor);
+  syncMcpVendor();
+
+  const buildMcpModelingInstruction = () => {
+    const vid = $('mod-mcp-vendor')?.value || 'hyper3d_rodin';
+    const srv = ($('mod-mcp-server-name')?.value || '').trim() || (OFFICIAL_MCP_PRESETS[vid]?.server || '3d-mcp');
+    const prompt = ($('mod-mcp-prompt')?.value || '').trim() || ($('mod-prompt')?.value || '').trim() || 'Generate clean quad-ready 3D asset for current stage';
+    const st = getStage();
+    const imgLine = state.boundImages.length ? `已绑定 2D 参考图：${state.boundImages.join(', ')}` : '若本阶段已有三视图或参考图请自动读取';
+    return `[官方 3D MCP 建模调用 · Server: ${srv}]\n阶段：${st?.short || 'S1'} (${st?.title || ''})\n目标：请通过宿主已挂载的官方 3D MCP (${srv}) 生成 3D 资产（${prompt}）。\n${imgLine}\n生成完成后将 .glb 下载到当前工作区，并调用 studio_switch_asset 回流到 Hello 3DNeko Studio 进行无头 Blender 质检与后续精修。`;
+  };
+
+  $('btn-mod-mcp-copy')?.addEventListener('click', async () => {
+    const txt = buildMcpModelingInstruction();
+    try {
+      await navigator.clipboard.writeText(txt);
+      toast(ui.lang === 'en' ? 'Copied Official MCP instruction pack' : '已复制官方 3D MCP 建模指令包');
+    } catch {
+      toast(ui.lang === 'en' ? 'Clipboard unavailable' : '剪贴板不可用', true);
+    }
+  });
+
+  $('btn-mod-mcp-dispatch')?.addEventListener('click', async () => {
+    const st = getStage();
+    try {
+      await StudioAPI.dispatchToAgent({
+        stage_id: st?.id,
+        agent_id: ui.serverState?.active_agent,
+        extra_instruction: buildMcpModelingInstruction(),
+        mode: 'dry_run',
+      });
+      StudioApp.switchRightTab('stream');
+      toast(ui.lang === 'en' ? 'Dispatched Official 3D MCP modeling task' : '已通过当前 Agent 派发官方 3D MCP 建模任务');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
   $('mod-provider')?.addEventListener('change', () => {
     state.lastActionKey = '';
     state.keyFormRenderKey = '';
@@ -296,5 +399,255 @@ export function initModeling() {
   });
 
   StudioApp.loadTurnaroundIntoModeling = loadTurnaroundIntoModeling;
+  StudioApp.openVanConnectModal = openVanConnectModal;
   onRender(renderModeling);
+}
+
+function openVanConnectModal() {
+  const isEn = ui.lang === 'en';
+  let modal = $('st-van-connect-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'st-van-connect-modal';
+    modal.className = 'st-egg-backdrop';
+    modal.innerHTML = `
+      <div class="st-van-modal" role="dialog" aria-modal="true" aria-label="3D Model Connection Setup">
+        <div class="st-van-modal-head">
+          <div>
+            <div class="st-van-badge mono">PRESET 1 · 3DGS &amp; 3D MODEL</div>
+            <h3 id="van-modal-title" class="st-van-title">老式小面包 · 3D 模型配置与连通测试</h3>
+          </div>
+          <button id="btn-van-close" type="button" class="st-dr-icon-btn" title="关闭" aria-label="关闭">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <p class="st-van-sub">
+          先选择你的 3D 模型来源并测试连通性：支持填写厂商 API 密钥（仅存本机 <code>.studio_secrets.json</code>），或直接挂载宿主里的官方 3D MCP。
+        </p>
+
+        <div class="st-mod-channel-tabs" role="tablist">
+          <button id="btn-van-tab-byok" type="button" role="tab" aria-selected="true" class="st-mod-tab is-active">填模型 API 密钥 (BYOK)</button>
+          <button id="btn-van-tab-mcp" type="button" role="tab" aria-selected="false" class="st-mod-tab">官方 3D MCP 接入</button>
+        </div>
+
+        <div id="van-pane-byok" class="stack" style="gap:8px">
+          <label class="ng-field">
+            <span>选择 3D 建模 / 高斯泼溅服务商</span>
+            <select id="van-provider" class="select">
+              <option value="hunyuan3d">腾讯混元 3D (Hunyuan3D · SecretId/Key)</option>
+              <option value="tripo3d">Tripo3D (v3 · API Key)</option>
+              <option value="meshy">Meshy (v2 · API Key)</option>
+              <option value="rodin_cli">Hyper3D Rodin CLI (本地命令行)</option>
+              <option value="generic_http">自建 HTTP 3D / 3DGS 服务 (URL + Token)</option>
+            </select>
+          </label>
+          <div id="van-cred-fields" class="stack" style="gap:7px"></div>
+        </div>
+
+        <div id="van-pane-mcp" class="stack hidden" style="gap:8px">
+          <label class="ng-field">
+            <span>选择厂商官方 3D MCP</span>
+            <select id="van-mcp-vendor" class="select">
+              <option value="hyper3d_rodin">Hyper3D Rodin 官方 MCP</option>
+              <option value="tripo3d_mcp">Tripo3D 官方 MCP</option>
+              <option value="meshy_mcp">Meshy 官方 MCP</option>
+              <option value="hunyuan3d_mcp">腾讯混元 3D 官方 MCP</option>
+              <option value="blender_mcp">Blender MCP（含 3DGS / 场景生成）</option>
+              <option value="custom_mcp">自定义 3D MCP Server</option>
+            </select>
+          </label>
+          <label class="ng-field">
+            <span>宿主中已配置的 MCP 服务名</span>
+            <input id="van-mcp-server" type="text" class="input mono" value="hyper3d" placeholder="例如：hyper3d / tripo3d / blender" />
+          </label>
+          <div id="van-mcp-hint" class="st-mcp-hint-box mono"></div>
+        </div>
+
+        <div id="van-test-status" class="st-van-status mono">
+          <span class="st-van-status-dot"></span>
+          <span id="van-test-msg">尚未测试连通 · 填好上方配置后点「测试连通」</span>
+        </div>
+
+        <div class="st-van-actions">
+          <button id="btn-van-skip" type="button" class="btn">稍后配置</button>
+          <div class="row" style="gap:6px">
+            <button id="btn-van-test" type="button" class="btn btn-primary">测试连通</button>
+            <button id="btn-van-enter" type="button" class="btn">保存并进入</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.append(modal);
+
+    let modalTab = state.channelMode || 'byok';
+    const setStatus = (kind, text) => {
+      const box = modal.querySelector('#van-test-status');
+      const msg = modal.querySelector('#van-test-msg');
+      if (box) box.className = `st-van-status mono ${kind ? `is-${kind}` : ''}`;
+      if (msg) msg.textContent = text;
+    };
+
+    const renderModalCreds = () => {
+      const pid = modal.querySelector('#van-provider')?.value || 'hunyuan3d';
+      const wrap = modal.querySelector('#van-cred-fields');
+      if (!wrap) return;
+      const credSummary = ui.serverState?.credentials_summary || {};
+      const provCreds = credSummary[pid] || {};
+      const schema = CREDENTIAL_SCHEMAS[pid] || [];
+      wrap.innerHTML = schema.map((f) => {
+        const info = provCreds[f.key] || {};
+        const label = isEn ? f.en : f.zh;
+        if (f.secret) {
+          const ph = info.set ? `已保存 (${info.masked}) · 留空保持不变` : f.ph;
+          return `
+            <label class="ng-field">
+              <span>${escHtml(label)}${info.set ? ' <b style="color:var(--st-ok)">✓</b>' : ''}</span>
+              <input type="password" autocomplete="off" data-van-cred="${escHtml(f.key)}" class="input mono" placeholder="${escHtml(ph)}" />
+            </label>
+          `;
+        }
+        return `
+          <label class="ng-field">
+            <span>${escHtml(label)}</span>
+            <input type="text" data-van-cred="${escHtml(f.key)}" class="input mono" value="${escHtml(info.value || '')}" placeholder="${escHtml(f.ph)}" />
+          </label>
+        `;
+      }).join('');
+    };
+
+    const syncModalMcp = () => {
+      const vid = modal.querySelector('#van-mcp-vendor')?.value || 'hyper3d_rodin';
+      const preset = OFFICIAL_MCP_PRESETS[vid] || OFFICIAL_MCP_PRESETS.hyper3d_rodin;
+      const srv = modal.querySelector('#van-mcp-server');
+      if (srv) srv.value = preset.server;
+      const hint = modal.querySelector('#van-mcp-hint');
+      if (hint) hint.textContent = isEn ? preset.hintEn : preset.hintZh;
+    };
+
+    const syncTabs = () => {
+      const isMcp = modalTab === 'mcp';
+      modal.querySelector('#btn-van-tab-byok')?.classList.toggle('is-active', !isMcp);
+      modal.querySelector('#btn-van-tab-mcp')?.classList.toggle('is-active', isMcp);
+      modal.querySelector('#van-pane-byok')?.classList.toggle('hidden', isMcp);
+      modal.querySelector('#van-pane-mcp')?.classList.toggle('hidden', !isMcp);
+    };
+
+    const saveModalInputs = async () => {
+      state.channelMode = modalTab;
+      if (modalTab === 'byok') {
+        const provider = modal.querySelector('#van-provider')?.value || 'hunyuan3d';
+        const values = {};
+        let hasAnyInput = false;
+        modal.querySelectorAll('[data-van-cred]').forEach((inp) => {
+          const val = (inp.value || '').trim();
+          values[inp.dataset.vanCred] = val;
+          if (val) hasAnyInput = true;
+        });
+        if ($('mod-provider')) $('mod-provider').value = provider;
+        if (hasAnyInput) {
+          await StudioAPI.saveCredentials({ provider, values });
+        }
+        return { mode: 'byok', provider };
+      }
+      const vid = modal.querySelector('#van-mcp-vendor')?.value || 'hyper3d_rodin';
+      const serverName = (modal.querySelector('#van-mcp-server')?.value || '').trim() || 'hyper3d';
+      if ($('mod-mcp-vendor')) $('mod-mcp-vendor').value = vid;
+      if ($('mod-mcp-server-name')) $('mod-mcp-server-name').value = serverName;
+      return { mode: 'mcp', vendor: vid, serverName };
+    };
+
+    modal.querySelector('#btn-van-tab-byok')?.addEventListener('click', () => {
+      modalTab = 'byok';
+      syncTabs();
+      renderModalCreds();
+    });
+    modal.querySelector('#btn-van-tab-mcp')?.addEventListener('click', () => {
+      modalTab = 'mcp';
+      syncTabs();
+      syncModalMcp();
+    });
+    modal.querySelector('#van-provider')?.addEventListener('change', () => {
+      renderModalCreds();
+      setStatus('', '已切换服务商 · 点击「测试连通」校验配置');
+    });
+    modal.querySelector('#van-mcp-vendor')?.addEventListener('change', () => {
+      syncModalMcp();
+      setStatus('', '已切换官方 MCP · 点击「测试连通」验证握手');
+    });
+
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      renderModeling(ui.serverState, getStage());
+    };
+    modal.querySelector('#btn-van-close')?.addEventListener('click', closeModal);
+    modal.querySelector('#btn-van-skip')?.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    modal.querySelector('#btn-van-test')?.addEventListener('click', async () => {
+      const btn = modal.querySelector('#btn-van-test');
+      if (btn) btn.disabled = true;
+      setStatus('testing', '正在实测通道连通性...');
+      const t0 = performance.now();
+      try {
+        const cfg = await saveModalInputs();
+        if (cfg.mode === 'byok') {
+          const credRes = await StudioAPI.getCredentials();
+          const providers = Array.isArray(credRes?.providers) ? credRes.providers : [];
+          const found = providers.find((p) => p.id === cfg.provider);
+          if (ui.serverState) {
+            ui.serverState.credentials_summary = credRes.credentials;
+            ui.serverState.modeling_providers = providers;
+          }
+          renderModalCreds();
+          const dry = await StudioAPI.startModelingJob({
+            stage_id: getStage()?.id,
+            provider: cfg.provider,
+            action: 'generate',
+            prompt: 'vintage van connectivity dry-run check',
+            dry_run: true,
+            sync: false,
+          });
+          const ms = Math.round(performance.now() - t0);
+          if (found?.available) {
+            setStatus('ok', `✓ 连通成功 · ${ms} ms · ${found.name_zh || cfg.provider} 密钥就绪且通道预演通过 (${dry.status})`);
+          } else {
+            setStatus('warn', `⚠ 预演通路正常 (${ms} ms)，但 ${found?.name_zh || cfg.provider} 尚未配置完整密钥或本机 CLI`);
+          }
+        } else {
+          const ping = await StudioAPI.pingAgent({ agent_id: 'mcp_bridge', message: `test 3d mcp ${cfg.serverName}` });
+          const ms = Math.round(ping?.latency_ms ?? (performance.now() - t0));
+          if (ping?.ok) {
+            setStatus('ok', `✓ MCP 通道连通 · ${ms} ms · Studio /mcp 握手正常，已绑定目标官方 3D MCP：${cfg.serverName}`);
+          } else {
+            setStatus('err', `✗ MCP 握手失败：${ping?.reply || '请检查本地 Studio MCP 服务'}`);
+          }
+        }
+      } catch (err) {
+        setStatus('err', `✗ 连通测试失败：${err.message}`);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    modal.querySelector('#btn-van-enter')?.addEventListener('click', async () => {
+      try {
+        await saveModalInputs();
+        closeModal();
+        toast('已保存老式小面包 3D 模型通道配置');
+      } catch (err) {
+        setStatus('err', `保存失败：${err.message}`);
+      }
+    });
+
+    modal._refresh = () => {
+      syncTabs();
+      renderModalCreds();
+      syncModalMcp();
+      setStatus('', '尚未测试连通 · 填好上方配置后点「测试连通」');
+    };
+  }
+
+  modal._refresh?.();
+  modal.classList.remove('hidden');
 }

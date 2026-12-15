@@ -344,6 +344,7 @@ class StudioJobs:
             cleaned_input = str(input_path or "").strip()
             if not cleaned_input and fallback_stage_asset:
                 cleaned_input = str(self.stages[sid].get("asset_path") or "").strip()
+            preview_stage = self.stages[sid]
             run_id = f"render_{sid}_{uuid.uuid4().hex[:6]}"
             out_dir = self.workspace_dir / "renders" / run_id
             job: dict[str, Any] = {
@@ -463,17 +464,11 @@ class StudioJobs:
                     self.blender_info["cycles_device"] = report.get("cycles_device", self.blender_info.get("cycles_device"))
                     self.blender_info["probed"] = True
                     self.blender_info["last_probe_at"] = now_iso()
-                    if sid in self.stages:
-                        if resolved_input is not None:
-                            self.stages[sid]["asset_path"] = str(resolved_input)
-                        self.stages[sid]["latest_render"] = render_bundle
-                        s = report.get("summary", {})
-                        self.stages[sid]["metrics"] = [
-                            {"label": "无头实测面数", "val": f"{s.get('face_count', 0):,}", "ref": f"{s.get('mesh_count', 0)} 部件", "ok": True},
-                            {"label": "四边面率", "val": f"{s.get('quad_pct', 0)}%", "ref": "≥ 95.0%", "ok": s.get("quad_pct", 0) >= 95.0},
-                            {"label": "非流形边", "val": str(s.get("non_manifold_edges", 0)), "ref": "目标 0", "ok": s.get("non_manifold_edges", 0) == 0},
-                            {"label": "Cycles 耗时", "val": f"{report.get('elapsed_seconds', 0)}s", "ref": report.get("cycles_device", "CPU"), "ok": True},
-                        ]
+                    # Render telemetry belongs to the photo set, never to the workflow gate.
+                    # Keep the original stage even when the user switches presets mid-render.
+                    if resolved_input is not None:
+                        preview_stage["asset_path"] = str(resolved_input)
+                    preview_stage["latest_render"] = render_bundle
                     job["status"] = "completed"
                     job["finished_at"] = now_iso()
                     job["progress"] = {"phase": "completed", "res": res_i, "samples": samples_i}
@@ -482,9 +477,10 @@ class StudioJobs:
                     self._save_persisted()
                 self.add_log(
                     "BLENDER",
-                    f"[{run_id}] 无头渲染完成（{report.get('elapsed_seconds')}s · {report.get('summary', {}).get('face_count', 0)} 面 · {report.get('cycles_device')}），3 张实拍图已回传视口",
+                    f"[{run_id}] 无头渲染完成（{report.get('elapsed_seconds')}s · {report.get('summary', {}).get('face_count', 0)} 面 · {report.get('cycles_device')}），{len(urls)} 张实拍图已回传视口",
                 )
-                self.broadcast("render_complete", {"stage_id": sid, "render": render_bundle})
+                if self.stages.get(sid) is preview_stage and self.active_stage == sid:
+                    self.broadcast("render_complete", {"stage_id": sid, "render": render_bundle})
                 self.broadcast("state", self.snapshot_state())
                 return render_bundle
 

@@ -382,9 +382,9 @@
   white-space: nowrap;
   color: var(--st-paper);
 }
-#studio-view .brand-sub { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 10px; color: var(--st-muted); white-space: nowrap; }
-#studio-view .brand-sub .badge { padding: 1px 5px; font-size: 10px; max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
-#studio-view .ac-ver-tag { font-family: var(--st-display); font-size: 9px; letter-spacing: 0.04em; color: var(--st-dim); }
+#studio-view .brand-sub { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; margin-top: 2px; font-size: 10px; color: var(--st-muted); white-space: nowrap; overflow: hidden; }
+#studio-view .brand-sub .badge { padding: 1px 5px; font-size: 9.5px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+#studio-view .ac-ver-tag { font-family: var(--st-display); font-size: 9px; letter-spacing: 0.04em; color: var(--st-dim); flex-shrink: 0; }
 
 /* 3-Route Switch: Sunken Socket + Mechanical Pearl Rise Keycap */
 #studio-view .ac-route-switch {
@@ -2035,6 +2035,173 @@
   border-color: rgba(201, 188, 255, 0.55);
 }
 
+/* 3D Modeling Dual Channel Tabs: BYOK Key Vault vs Official Vendor MCP */
+.st-mod-channel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(9, 8, 21, 0.65);
+  border: 1px solid rgba(201, 188, 255, 0.16);
+}
+
+[data-theme="light"] #studio-view .st-mod-channel-tabs {
+  background: rgba(81, 64, 95, 0.08);
+}
+
+.st-mod-tab {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #c4bfdc;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 8px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.st-mod-tab:hover { color: #f3effd; }
+
+.st-mod-tab.is-active {
+  background: rgba(173, 158, 255, 0.22);
+  border-color: rgba(173, 158, 255, 0.48);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+[data-theme="light"] #studio-view .st-mod-tab { color: #54476c; }
+[data-theme="light"] #studio-view .st-mod-tab.is-active {
+  background: rgba(110, 88, 200, 0.14);
+  color: #1f1730;
+}
+
+.st-mcp-hint-box {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(201, 188, 255, 0.16);
+  background: rgba(9, 8, 21, 0.45);
+  color: #c4bfdc;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.st-van-modal .st-dr-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #c4bfdc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.st-van-modal .st-dr-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(201, 188, 255, 0.2);
+  color: #ffffff;
+}
+
+[data-theme="light"] #studio-view .st-mcp-hint-box {
+  background: rgba(81, 64, 95, 0.06);
+}
+
+/* Clean Empty WebGL2 3D Stage Overlay */
+#studio-view .st-v3d-empty {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(380px, calc(100% - 36px));
+  height: fit-content;
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1px dashed rgba(201, 188, 255, 0.28);
+  background: rgba(18, 16, 34, 0.72);
+  backdrop-filter: blur(12px);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  z-index: 4;
+}
+
+#studio-view .st-v3d-empty.hidden { display: none; }
+#studio-view .st-v3d-empty-title { font-size: 14px; font-weight: 600; color: var(--st-paper); }
+#studio-view .st-v3d-empty-desc { margin: 0; font-size: 12px; line-height: 1.55; color: var(--st-muted); }
+
+/* Vintage Van 3D Model Configuration & Connectivity Test Modal */
+.st-van-modal {
+  width: min(490px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 48% at 20% 0%, rgba(154, 128, 255, 0.2), transparent 64%),
+    linear-gradient(165deg, #1a182e 0%, #100f1c 100%);
+  border: 1px solid rgba(201, 188, 255, 0.26);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.16), 0 28px 72px rgba(4, 2, 14, 0.85);
+  color: #f3effd;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.st-van-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.st-van-badge { font-size: 10px; letter-spacing: 0.08em; color: #ad9eff; margin-bottom: 3px; }
+.st-van-title { margin: 0; font-size: 16px; font-weight: 700; color: #ffffff; }
+.st-van-sub { margin: 0; font-size: 12px; line-height: 1.55; color: #c4bfdc; }
+
+.st-van-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(201, 188, 255, 0.18);
+  background: rgba(9, 8, 21, 0.62);
+  font-size: 11.5px;
+  color: #c4bfdc;
+  line-height: 1.45;
+}
+
+.st-van-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8c86a8;
+  flex-shrink: 0;
+}
+
+.st-van-status.is-testing { border-color: rgba(167, 139, 250, 0.5); color: #ddd6fe; }
+.st-van-status.is-testing .st-van-status-dot { background: #a78bfa; box-shadow: 0 0 10px rgba(167, 139, 250, 0.85); }
+.st-van-status.is-ok { border-color: rgba(74, 222, 128, 0.48); background: rgba(74, 222, 128, 0.10); color: #86efac; }
+.st-van-status.is-ok .st-van-status-dot { background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.8); }
+.st-van-status.is-warn { border-color: rgba(251, 191, 36, 0.48); background: rgba(251, 191, 36, 0.10); color: #fde68a; }
+.st-van-status.is-warn .st-van-status-dot { background: #fbbf24; }
+.st-van-status.is-err { border-color: rgba(248, 113, 113, 0.52); background: rgba(248, 113, 113, 0.12); color: #fecaca; }
+.st-van-status.is-err .st-van-status-dot { background: #f87171; }
+
+.st-van-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(201, 188, 255, 0.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
   #studio-view *,
   #studio-view *::before,
@@ -2060,3 +2227,33 @@
   #studio-view .ac-tab-label { display: inline; }
   #studio-view .col-center { min-height: 520px; }
 }
+
+/* Keep the preset switcher and rail actions accessible on compact displays. */
+#studio-view .brand > div:last-child { min-width: 0; overflow: hidden; }
+#studio-view .topbar-inner { overflow-x: auto; scrollbar-width: thin; }
+@media (max-width: 1220px) {
+  #studio-view .brand > div:last-child { display: none; }
+  #studio-view .brand { flex: 0 0 32px; }
+  #studio-view .ac-rail-head { display: none; }
+  #studio-view .ac-rail-foot-btn { padding-inline: 2px; justify-content: center; white-space: normal; line-height: 1.3; }
+}
+
+#studio-view .ng-canvas-wrap { overflow: clip; }
+#studio-view .ng-popover { max-height: calc(100% - 20px); overflow: auto; }
+
+/* Headless preview: the pin layer shares the exact square PNG bounds. */
+#studio-view #live-stage-box { container-type: size; min-height: 0; }
+#live-photo { position:relative; width:min(100cqw,100cqh); aspect-ratio:1; }
+#live-img { display:block; width:100%; height:100%; object-fit:contain; }
+#studio-view #live-toolbar { padding:6px 9px; gap:6px; flex-wrap:wrap; }
+#studio-view #live-toolbar .btn { padding:5px 9px; font-size:11px; }
+#live-caption { min-width:86px; text-align:center; font-size:12px; font-variant-numeric:tabular-nums; }
+#live-angle-tabs { position:relative; display:flex; gap:5px; overflow-x:auto; padding:7px 9px 4px; flex:none; scrollbar-width:thin; }
+#live-angle-tabs:empty { display:none; }
+#studio-view #live-angle-tabs button { flex:1 0 40px; display:flex; flex-direction:column; align-items:center;
+  min-width:40px; gap:3px; padding:2px; border:1px solid transparent; border-radius:7px;
+  background:transparent; color:inherit; font:inherit; font-size:10px; cursor:pointer; white-space:nowrap; }
+#live-angle-tabs img { width:100%; max-width:62px; aspect-ratio:1; border-radius:4px; }
+#studio-view #live-angle-tabs button:hover { background:#918ddd24; }
+#studio-view #live-angle-tabs button[aria-pressed=true] { border-color:#ab9bff; background:#918ddd32; }
+#live-render-meta { font-size:10px; line-height:1.6; padding:3px 10px 6px; flex:none; overflow-wrap:anywhere; }

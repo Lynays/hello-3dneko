@@ -303,6 +303,7 @@ const PORT_KIND_COLORS = {
 
   function persistLayout() {
     StudioAPI.saveGraphLayout({
+      workflow_preset: state.layoutPreset,
       nodes: state.positions,
       custom_nodes: state.customNodes,
       node_ports: state.nodePorts,
@@ -314,11 +315,23 @@ const PORT_KIND_COLORS = {
         to: e.to,
         toPort: e.toPort,
       })),
-    }).catch(() => {});
+    }).catch(err => app.toast(err.message, true));
   }
 
   function hydrateFromServer(S) {
-    if (state.hydratedLayout || !S || !S.graph_layout) return;
+    if (!S || !S.graph_layout || (state.hydratedLayout && state.layoutPreset === S.workflow_preset)) return;
+    state.layoutPreset = S.workflow_preset;
+    state.positions = clone(DEFAULT_POSITIONS);
+    state.customNodes = [];
+    state.nodePorts = { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) };
+    state.baseEdges = S.workflow_preset === 'gaussian_van' ? GAUSSIAN_EDGES :
+      (['agent_scratch','modular_7'].includes(S.workflow_preset) ? MODULAR_EDGES : DEFAULT_EDGES);
+    state.edges = clone(state.baseEdges);
+    state.edgesCustomized = false;
+    state.selectedId = state.baseEdges === DEFAULT_EDGES ? 'n_turnaround' : S.active_stage;
+    state.selectedEdgeId = null;
+    state.draggingNode = null;
+    state.linking = null;
     const gl = S.graph_layout;
 
     if (gl.nodes && typeof gl.nodes === 'object') {
@@ -402,6 +415,10 @@ const PORT_KIND_COLORS = {
       state.edges = [...clone(DEFAULT_EDGES), ...legacy];
     }
 
+    // Releases before per-preset layouts stored classic links even on the other canvases.
+    if (state.baseEdges !== DEFAULT_EDGES && state.edges.some(e => e.from.startsWith('n_') && !e.custom)) {
+      state.edges = [...clone(state.baseEdges), ...state.edges.filter(e => e.custom)];
+    }
     state.hydratedLayout = true;
     setTimeout(fitCanvas, 60);
   }
@@ -423,6 +440,40 @@ const PORT_KIND_COLORS = {
     return null;
   }
 
+  function stageCard(node, S, isEn) {
+    if (node.isCustom) return node;
+    const stage = S.stages?.[node.id] || {};
+    const units = S.modular_units || [];
+    const alert = /^m[4-7]_/.test(node.id) && units.some(u => u.status === 'alert');
+    const unresolved = (stage.tickets || []).some(t => !['resolved', 'wont_fix'].includes(t.status));
+    const missing = isEn ? 'Unmeasured' : '未测';
+    const metrics = (stage.metrics || []).filter(m => m.val != null &&
+      !['', '-', '—', 'pending', 'n/a'].includes(String(m.val).trim().toLowerCase()));
+    const failed = metrics.some(m => m.ok === false);
+    const passed = ['passed', 'done'].includes(stage.status);
+    const review = alert || failed || unresolved || ['review', 'blocked', 'rejected', 'failed'].includes(stage.status)
+      || (passed && stage.approval_blocker);
+    const status = review ? 'review' : passed ? 'done' :
+      ['running', 'in_progress'].includes(stage.status) ? 'running' : 'idle';
+    const statusText = (isEn
+      ? { review: 'Review', done: 'Signed off', running: 'Running', idle: 'Pending' }
+      : { review: '待复核', done: '已签收', running: '执行中', idle: '待处理' })[status];
+    const metric = name => metrics.find(m => m.label === name)?.val ?? missing;
+    let rows = (stage.metrics || []).slice(0, 2).map(m => [m.label, String(metric(m.label))]);
+    if (node.id === 'm3_units') rows = [[isEn ? 'Units' : '建模单元', String(units.length)],
+      [isEn ? 'Interface Rings' : '接口环', metric('Interface Rings')]];
+    if (node.id === 'm5_assemble') rows = [[isEn ? 'Seam Gap' : '共边间隙', metric('Seam Loop Gap')],
+      [isEn ? 'Cross-Clip' : '跨件穿插', metric('Cross-Clip')]];
+    if (node.id === 'm6_heatmap') {
+      const samples = units.filter(u => u.has_stretch === true && Number.isFinite(u.stretch));
+      const peak = samples.length ? Math.max(...samples.map(u => u.stretch)).toFixed(2) + '×' : missing;
+      rows = [[isEn ? 'Critical Frame' : '关键帧', metric('Critical Frame')],
+        [isEn ? 'Peak Stretch' : '峰值拉伸', metric('Peak Stretch') === missing ? peak : metric('Peak Stretch')]];
+    }
+    return {...node, status, statusText, rows,
+      thumb: stage.latest_render?.urls?.front || stage.turnaround_bundle?.overview_url || ''};
+  }
+
   function buildNodeModels(S, st) {
     const isEn = app.getLang() === 'en';
     const bundle = findTurnaroundBundle(S, st);
@@ -438,21 +489,66 @@ const PORT_KIND_COLORS = {
     const activeAg = (S.agents || []).find((a) => a.id === S.active_agent);
     const hold = Boolean(S.mcp_dispatch_hold);
 
+    const skillCatalog = Array.isArray(S.skill_nodes) ? S.skill_nodes : [];
+    const skillById = Object.fromEntries(skillCatalog.map((item) => [item.id, item]));
+
+    const customs = state.customNodes.map((cn) => {
+      const ports = getNodePorts(cn.id);
+      const inLinks = state.edges.filter((e) => e.to === cn.id).length;
+      const outLinks = state.edges.filter((e) => e.from === cn.id).length;
+      const sk = cn.skill_id ? skillById[cn.skill_id] : null;
+      if (sk) {
+        const docNames = (sk.skill_docs || []).map((d) => d.short_name).filter(Boolean);
+        const primaryDoc = docNames[docNames.length - 1] || 'SKILL.md';
+        return {
+          id: cn.id,
+          code: cn.code || sk.code || 'SK',
+          accent: cn.accent || sk.accent || '#5b69f5',
+          title: isEn ? (sk.name_en || cn.title) : (sk.name_zh || cn.title),
+          status: (inLinks + outLinks) > 0 ? 'done' : 'review',
+          statusText: 'SKILL',
+          isCustom: true,
+          isSkill: true,
+          skillId: sk.id,
+          endpoint: primaryDoc,
+          thumb: '',
+          rows: [
+            ['Skill', primaryDoc],
+            [isEn ? 'Mode' : '模式', isEn ? 'Agent reads Skill' : '模型读 Skill 修复'],
+          ],
+          actions: [
+            { label: isEn ? 'Run Skill Repair' : '读 Skill 修复', act: `run_skill:${cn.id}`, primary: true },
+            { label: isEn ? 'Read Skill' : '看手册', act: `view_skill:${cn.id}` },
+          ],
+        };
+      }
+      return {
+        id: cn.id,
+        code: cn.code || 'C',
+        accent: cn.accent || '#38bdf8',
+        title: cn.title || (isEn ? 'Custom Node' : '自定义节点'),
+        status: (inLinks + outLinks) > 0 ? 'done' : 'idle',
+        statusText: (inLinks + outLinks) > 0 ? (isEn ? `${inLinks} in / ${outLinks} out` : `${inLinks}入/${outLinks}出`) : (isEn ? 'Custom' : '自定义'),
+        isCustom: true,
+        endpoint: cn.endpoint || cn.note || '',
+        thumb: '',
+        rows: [
+          [isEn ? 'Ports' : '接入点', `${ports.inputs.length} IN · ${ports.outputs.length} OUT`],
+        ],
+        actions: [
+          { label: isEn ? '+ Port' : '+ 接入点', act: `add_port:${cn.id}` },
+          { label: isEn ? 'Edit' : '编辑', act: `edit_node:${cn.id}` },
+        ],
+      };
+    });
+
     if (S.workflow_preset === 'gaussian_van') {
-      const activeId = S.active_stage;
       const gsBuiltins = [
         {
           id: 'g1_capture',
           code: 'G1',
           accent: '#38bdf8',
           title: isEn ? 'Vintage Van Orbit Capture' : '老式小面包 · 多视角采集',
-          status: activeId === 'g1_capture' ? 'running' : 'idle',
-          statusText: isEn ? 'Frames' : '待导入实拍',
-          thumb: '',
-          rows: [
-            [isEn ? 'Target' : '采集目标', isEn ? '80-150 Sharp Frames' : '80–150 张清晰环绕帧'],
-            [isEn ? 'Coverage' : '覆盖角度', '360° + 车顶 / 轮拱'],
-          ],
           actions: [
             { label: isEn ? 'Select G1' : '切到采集', act: 'mod_stage:g1_capture:turnaround2d', primary: true },
           ],
@@ -462,13 +558,6 @@ const PORT_KIND_COLORS = {
           code: 'G2',
           accent: '#a78bfa',
           title: isEn ? 'COLMAP / SfM Calibration' : 'COLMAP 位姿与稀疏点云',
-          status: activeId === 'g2_sfm' ? 'running' : 'idle',
-          statusText: isEn ? 'SfM' : '位姿标定',
-          thumb: '',
-          rows: [
-            [isEn ? 'Solver' : '求解器', 'COLMAP / GLOMAP'],
-            [isEn ? 'Anchor' : '尺度基准', isEn ? 'Wheelbase Scale' : '轴距比例锚定'],
-          ],
           actions: [
             { label: isEn ? 'Open G2' : '切到标定', act: 'mod_stage:g2_sfm:nodegraph', primary: true },
           ],
@@ -478,15 +567,8 @@ const PORT_KIND_COLORS = {
           code: 'G3',
           accent: '#c084fc',
           title: isEn ? '3D Gaussian Splatting' : '3DGS 高斯泼溅训练',
-          status: activeId === 'g3_splat' ? 'running' : 'idle',
-          statusText: isEn ? '3DGS' : '高斯训练',
-          thumb: '',
-          rows: [
-            [isEn ? 'Density' : '高斯致密化', '15k–30k iters · SH3'],
-            [isEn ? 'Cleanup' : '浮空噪点', isEn ? 'Floater Prune' : '自动剔除浮空噪点'],
-          ],
           actions: [
-            { label: isEn ? 'Van Preview' : 'WebGL2 小面包', act: 'mod_stage:g3_splat:viewport3d', primary: true },
+            { label: isEn ? 'Open 3D Stage' : '打开 3D 舞台', act: 'mod_stage:g3_splat:viewport3d', primary: true },
           ],
         },
         {
@@ -494,13 +576,6 @@ const PORT_KIND_COLORS = {
           code: 'G4',
           accent: '#f59e0b',
           title: isEn ? 'Surface Extraction & Patch' : '网格提取与漆面补洞',
-          status: activeId === 'g4_extract' ? 'running' : 'idle',
-          statusText: isEn ? '2DGS / SuGaR' : '网格提取',
-          thumb: '',
-          rows: [
-            [isEn ? 'Reflective' : '反光玻璃', isEn ? 'Windshield Patch' : '风挡/镀铬补洞'],
-            [isEn ? 'Underbody' : '底盘封底', isEn ? 'Watertight Base' : '闭合底盘壳体'],
-          ],
           actions: [
             { label: isEn ? 'Inspect 3D' : '3D 检视', act: 'mod_stage:g4_extract:viewport3d', primary: true },
           ],
@@ -510,42 +585,25 @@ const PORT_KIND_COLORS = {
           code: 'G5',
           accent: '#34d399',
           title: isEn ? 'Blender Audit & Release' : '无头实拍复核与交付',
-          status: activeId === 'g5_deliver' ? 'running' : 'idle',
-          statusText: isEn ? 'Deliver' : '待验收',
-          thumb: '',
-          rows: [
-            [isEn ? 'Outputs' : '交付产物', '.ply / .splat / .glb'],
-            [isEn ? 'Audit' : '复核方式', 'Headless Cycles'],
-          ],
           actions: [
             { label: isEn ? 'Live Render' : '无头实拍', act: 'mod_stage:g5_deliver:blender_live', primary: true },
           ],
         },
       ];
-      return gsBuiltins.map((n) => ({
-        ...n,
-        isCustom: false,
+      return [...gsBuiltins, ...customs].map((n) => ({
+        ...stageCard(n, S, isEn),
+        isCustom: Boolean(n.isCustom),
         ports: state.nodePorts[n.id] || GAUSSIAN_PORTS[n.id] || { inputs: [], outputs: [] },
       }));
     }
 
     if (S.workflow_preset === 'modular_7' || S.workflow_preset === 'agent_scratch') {
-      const units = Array.isArray(S.modular_units) ? S.modular_units : [];
-      const alertUnits = units.filter((u) => u.status === 'alert');
-      const activeId = S.active_stage;
       const modBuiltins = [
         {
           id: 'm1_turnaround',
           code: 'M1',
           accent: '#e5b82e',
           title: isEn ? 'Turnaround Sheet' : '三视图定型',
-          status: activeId === 'm1_turnaround' ? 'running' : (bundle ? 'done' : 'idle'),
-          statusText: bundle ? (isEn ? 'Sliced' : '已切图') : (isEn ? 'Step 1' : '步骤 1'),
-          thumb: bundle ? (bundle.overview_url || bundle.source_url || '') : '',
-          rows: [
-            [isEn ? 'Pose' : '标准姿态', '40° A-Pose'],
-            [isEn ? 'Views' : '正交切片', bundle ? `${(bundle.views || []).length} / 3` : '待导入'],
-          ],
           actions: [
             { label: isEn ? 'Open 2D' : '打开三视图', act: 'mod_stage:m1_turnaround:turnaround2d', primary: true },
             { label: isEn ? 'Upload' : '上传', act: 'upload_2d' },
@@ -556,13 +614,6 @@ const PORT_KIND_COLORS = {
           code: 'M2',
           accent: '#e06b26',
           title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
-          status: activeId === 'm2_hidden' ? 'running' : 'done',
-          statusText: isEn ? 'Concept' : '结构打版',
-          thumb: '',
-          rows: [
-            [isEn ? 'Targets' : '补全重点', isEn ? 'Armhole / Gusset' : '袖窿 / 菱形插角'],
-            [isEn ? 'Engine' : '图像通道', 'GPT ImageGen'],
-          ],
           actions: [
             { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
           ],
@@ -572,13 +623,6 @@ const PORT_KIND_COLORS = {
           code: 'M3',
           accent: '#4b9349',
           title: isEn ? 'Minimal Modeling Units' : '最小建模单元拆分',
-          status: activeId === 'm3_units' ? 'running' : 'done',
-          statusText: `${units.length} ${isEn ? 'units' : '单元'}`,
-          thumb: '',
-          rows: [
-            [isEn ? 'Anchor' : '冻结骨架', 'R0 Skeleton'],
-            [isEn ? 'Boundary' : '边界接口环', '32 seg matched'],
-          ],
           actions: [
             { label: isEn ? 'Explode 3D' : 'WebGL 拆解视图', act: 'mod_stage:m3_units:viewport3d:seam:55:0', primary: true },
           ],
@@ -588,13 +632,6 @@ const PORT_KIND_COLORS = {
           code: 'M4',
           accent: '#0e8f8b',
           title: isEn ? 'Independent Quad Modeling' : '独立四边面建模',
-          status: activeId === 'm4_model' ? 'running' : 'done',
-          statusText: isEn ? 'Native Quad' : '双裁片优胜',
-          thumb: (lr && lr.urls && lr.urls.front) ? lr.urls.front : '',
-          rows: [
-            [isEn ? 'Route' : '工艺路线', isEn ? 'Dual Panel Quad' : '原生四边面双裁片'],
-            [isEn ? 'Cavity' : '袖腔验收', 'Open · 0 Clip'],
-          ],
           actions: [
             { label: isEn ? 'Clay View' : '白模检视', act: 'mod_stage:m4_model:viewport3d:clay:15:45', primary: true },
             { label: isEn ? 'Blender' : '无头实拍', act: 'run_blender' },
@@ -605,13 +642,6 @@ const PORT_KIND_COLORS = {
           code: 'M5',
           accent: '#2456b0',
           title: isEn ? 'Seam Ring Assembly' : '接口环拼接总装',
-          status: activeId === 'm5_assemble' ? 'running' : 'done',
-          statusText: `${units.length}/${units.length}`,
-          thumb: '',
-          rows: [
-            [isEn ? 'Seam Gap' : '共边间隙', '0.0 mm'],
-            [isEn ? 'Cross-Clip' : '跨件穿插', '0'],
-          ],
           actions: [
             { label: isEn ? 'Seam View' : '接缝高亮', act: 'mod_stage:m5_assemble:viewport3d:seam:0:0', primary: true },
           ],
@@ -621,13 +651,6 @@ const PORT_KIND_COLORS = {
           code: 'M6',
           accent: '#6d4ec2',
           title: isEn ? 'Dynamic Stretch Heatmap' : '动态形变热力图',
-          status: alertUnits.length > 0 ? 'review' : (activeId === 'm6_heatmap' ? 'running' : 'done'),
-          statusText: alertUnits.length > 0 ? `${alertUnits.length} 红区` : 'PASS',
-          thumb: '',
-          rows: [
-            [isEn ? 'Pose' : '极限姿态', 'F37 · 90° 抬臂'],
-            [isEn ? 'Peak Stretch' : '峰值拉伸', alertUnits.length ? `${alertUnits[0].stretch}× (!)` : '1.14× OK'],
-          ],
           actions: [
             { label: isEn ? 'Live Heatmap' : '动态热力图', act: 'mod_stage:m6_heatmap:viewport3d:heat:0:85', primary: true },
             { label: isEn ? 'Pin Red Zone' : '打红区钉', act: 'open_pin' },
@@ -638,21 +661,14 @@ const PORT_KIND_COLORS = {
           code: 'M7',
           accent: '#d63b2f',
           title: isEn ? 'Targeted Local Repair' : '局部外科返修',
-          status: activeId === 'm7_repair' ? 'running' : (alertUnits.length > 0 ? 'review' : 'done'),
-          statusText: activeAg ? activeAg.name.slice(0, 12) : 'Agent',
-          thumb: '',
-          rows: [
-            [isEn ? 'Scope' : '修复粒度', isEn ? 'Local Gusset/Weight' : '仅修局部 · 不重拓扑'],
-            [isEn ? 'Loop' : '闭环复验', 'M7 → M6'],
-          ],
           actions: [
             { label: isEn ? 'Open Repair' : '去局部返修', act: 'mod_stage:m7_repair:viewport3d:heat:0:85', primary: true },
-            { label: isEn ? 'Approve' : '签收锁定', act: 'open_gate' },
+            { label: isEn ? 'Review M7' : '审核 M7', act: 'mod_stage:m7_repair:gate' },
           ],
         },
       ];
-      const allMod = modBuiltins.map((n) => ({
-        ...n,
+      const allMod = [...modBuiltins, ...customs].map((n) => ({
+        ...stageCard(n, S, isEn),
         ports: state.nodePorts[n.id] || MODULAR_PORTS[n.id] || { inputs: [], outputs: [] },
       }));
       return allMod;
@@ -768,69 +784,24 @@ const PORT_KIND_COLORS = {
       },
     ];
 
-    const skillCatalog = Array.isArray(S.skill_nodes) ? S.skill_nodes : [];
-    const skillById = Object.fromEntries(skillCatalog.map((item) => [item.id, item]));
-
-    const customs = state.customNodes.map((cn) => {
-      const ports = getNodePorts(cn.id);
-      const inLinks = state.edges.filter((e) => e.to === cn.id).length;
-      const outLinks = state.edges.filter((e) => e.from === cn.id).length;
-      const sk = cn.skill_id ? skillById[cn.skill_id] : null;
-      if (sk) {
-        const docNames = (sk.skill_docs || []).map((d) => d.short_name).filter(Boolean);
-        const primaryDoc = docNames[docNames.length - 1] || 'SKILL.md';
-        return {
-          id: cn.id,
-          code: cn.code || sk.code || 'SK',
-          accent: cn.accent || sk.accent || '#5b69f5',
-          title: isEn ? (sk.name_en || cn.title) : (sk.name_zh || cn.title),
-          status: (inLinks + outLinks) > 0 ? 'done' : 'review',
-          statusText: 'SKILL',
-          isCustom: true,
-          isSkill: true,
-          skillId: sk.id,
-          endpoint: primaryDoc,
-          thumb: '',
-          rows: [
-            ['Skill', primaryDoc],
-            [isEn ? 'Mode' : '模式', isEn ? 'Agent reads Skill' : '模型读 Skill 修复'],
-          ],
-          actions: [
-            { label: isEn ? 'Run Skill Repair' : '读 Skill 修复', act: `run_skill:${cn.id}`, primary: true },
-            { label: isEn ? 'Read Skill' : '看手册', act: `view_skill:${cn.id}` },
-          ],
-        };
-      }
-      return {
-        id: cn.id,
-        code: cn.code || 'C',
-        accent: cn.accent || '#38bdf8',
-        title: cn.title || (isEn ? 'Custom Node' : '自定义节点'),
-        status: (inLinks + outLinks) > 0 ? 'done' : 'idle',
-        statusText: (inLinks + outLinks) > 0 ? (isEn ? `${inLinks} in / ${outLinks} out` : `${inLinks}入/${outLinks}出`) : (isEn ? 'Custom' : '自定义'),
-        isCustom: true,
-        endpoint: cn.endpoint || cn.note || '',
-        thumb: '',
-        rows: [
-          [isEn ? 'Ports' : '接入点', `${ports.inputs.length} IN · ${ports.outputs.length} OUT`],
-        ],
-        actions: [
-          { label: isEn ? '+ Port' : '+ 接入点', act: `add_port:${cn.id}` },
-          { label: isEn ? 'Edit' : '编辑', act: `edit_node:${cn.id}` },
-        ],
-      };
-    });
-
     return [...builtins, ...customs].map((n) => ({
       ...n,
       ports: getNodePorts(n.id),
     }));
   }
 
-  function handleNodeAction(act) {
+  async function handleNodeAction(act) {
     if (act.startsWith('mod_stage:')) {
       const [, sid, mode, shader, expStr, poseStr] = act.split(':');
-      if (sid) StudioAPI.selectStage(sid);
+      if (sid) {
+        const next = await StudioAPI.selectStage(sid);
+        if (next.workflow_preset !== ui.serverState.workflow_preset || next.active_stage !== sid) return;
+        ui.serverState = next;
+      }
+      if (mode === 'gate') {
+        app.switchRightTab('gate');
+        return;
+      }
       if (shader) ui.shader = shader;
       if (expStr !== undefined) ui.explode = (Number(expStr) || 0) / 100;
       if (poseStr !== undefined) ui.poseDeg = Number(poseStr) || 0;
@@ -1025,10 +996,7 @@ const PORT_KIND_COLORS = {
       0,
     );
     const isEn = app.getLang() === 'en';
-    const preset = ui.serverState?.workflow_preset;
-    const edgeCount = preset === 'gaussian_van'
-      ? GAUSSIAN_EDGES.length
-      : ((preset === 'modular_7' || preset === 'agent_scratch') ? MODULAR_EDGES.length : state.edges.length);
+    const edgeCount = state.edges.length;
     hud.textContent = isEn
       ? `${models.length} Nodes · ${totalPorts} Ports · ${edgeCount} Links · Drag ports to wire · BY GuanXuanCS`
       : `${models.length} 节点 · ${totalPorts} 接入点 · ${edgeCount} 连线 · 拖拽端口自由连线 · BY GuanXuanCS`;
@@ -1048,11 +1016,7 @@ const PORT_KIND_COLORS = {
 
     let html = '';
     let selectedPill = '';
-    const curPreset = ui.serverState?.workflow_preset;
-    const activeEdges = curPreset === 'gaussian_van'
-      ? GAUSSIAN_EDGES
-      : ((curPreset === 'modular_7' || curPreset === 'agent_scratch') ? MODULAR_EDGES : state.edges);
-
+    const activeEdges = state.edges;
     activeEdges.forEach((edge) => {
       if (!validIds.has(edge.from) || !validIds.has(edge.to)) return;
       const p1 = getPortPoint(edge.from, edge.fromPort, 'out');
@@ -1359,7 +1323,22 @@ const PORT_KIND_COLORS = {
         if (state.draggingNode !== head.dataset.drag) return;
         state.draggingNode = null;
         try { head.releasePointerCapture(e.pointerId); } catch {}
-        persistLayout();
+        const id = head.dataset.drag;
+        if (Math.hypot(e.clientX - state.dragStartX, e.clientY - state.dragStartY) < 4) {
+          state.positions[id] = { x: state.nodeStartX, y: state.nodeStartY };
+          if (Object.hasOwn(S.stages, id) && S.active_stage !== id) {
+            StudioAPI.selectStage(id).catch(err => app.toast(err.message, true));
+          }
+          renderGraph(S, st);
+        } else {
+          persistLayout();
+        }
+      });
+      head.addEventListener('pointercancel', () => {
+        if (state.draggingNode !== head.dataset.drag) return;
+        state.positions[state.draggingNode] = { x: state.nodeStartX, y: state.nodeStartY };
+        state.draggingNode = null;
+        renderGraph(S, st);
       });
     });
 
@@ -1383,7 +1362,7 @@ const PORT_KIND_COLORS = {
     layer.querySelectorAll('[data-nact]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        handleNodeAction(btn.dataset.nact);
+        handleNodeAction(btn.dataset.nact).catch(err => app.toast(err.message, true));
       });
     });
 
@@ -1530,7 +1509,7 @@ const PORT_KIND_COLORS = {
       const ct = Array.isArray(spec.connect_to) ? spec.connect_to : null;
       const inPort = state.nodePorts[nodeId].inputs[0]?.id || 'in_0';
       const outPort = state.nodePorts[nodeId].outputs[0]?.id || 'out_0';
-      if (cf && cf[0]) {
+      if (cf && _latestModels.some(n => n.id === cf[0])) {
         state.edges.push({
           id: `e_sk_in_${nodeId}`,
           from: cf[0],
@@ -1543,7 +1522,7 @@ const PORT_KIND_COLORS = {
         });
         state.edgesCustomized = true;
       }
-      if (ct && ct[0]) {
+      if (ct && _latestModels.some(n => n.id === ct[0])) {
         state.edges.push({
           id: `e_sk_out_${nodeId}`,
           from: nodeId,
@@ -1873,7 +1852,7 @@ const PORT_KIND_COLORS = {
       placeX = 930 + col * 302;
       placeY = row === 0 ? 24 : 318;
       // Nudge if that exact slot is already occupied
-      while (existingPositions.some((p) => Math.abs(p.x - placeX) < 120 && Math.abs(p.y - placeY) < 120)) {
+      while (existingPositions.some((p) => Math.abs(p.x - placeX) < 268 && Math.abs(p.y - placeY) < 265)) {
         placeY += 72;
         if (placeY > 640) {
           placeY = 24;
@@ -1981,10 +1960,10 @@ const PORT_KIND_COLORS = {
     const contentW = Math.max(300, maxX - minX);
     const contentH = Math.max(240, maxY - minY);
     const scaleX = (rect.width - 56) / contentW;
-    const scaleY = (rect.height - 64) / contentH;
-    state.zoom = Math.max(0.38, Math.min(1.06, Math.min(scaleX, scaleY)));
+    const scaleY = Math.max(16, rect.height - 100) / contentH;
+    state.zoom = Math.min(1.06, scaleX, scaleY);
     state.panX = Math.round((rect.width - contentW * state.zoom) * 0.5 - minX * state.zoom);
-    state.panY = Math.round((rect.height - contentH * state.zoom) * 0.5 - minY * state.zoom);
+    state.panY = Math.round((rect.height - contentH * state.zoom) * 0.5 - minY * state.zoom + 4);
     applyWorldTransform(true);
   }
 
@@ -2067,8 +2046,12 @@ const PORT_KIND_COLORS = {
     wrap.addEventListener('wheel', (e) => {
       if (e.target.closest('.ng-popover')) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      state.zoom = Math.max(0.45, Math.min(1.5, +(state.zoom + delta).toFixed(2)));
+      const rect = wrap.getBoundingClientRect();
+      const zoom = Math.min(1.5, Math.max(Math.min(state.zoom, 0.08), state.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      const ratio = zoom / state.zoom;
+      state.panX += (e.clientX - rect.left - state.panX) * (1 - ratio);
+      state.panY += (e.clientY - rect.top - state.panY) * (1 - ratio);
+      state.zoom = zoom;
       applyWorldTransform();
     }, { passive: false });
 
@@ -2113,10 +2096,11 @@ const PORT_KIND_COLORS = {
     el('btn-ng-fit')?.addEventListener('click', fitCanvas);
 
     el('btn-ng-reset')?.addEventListener('click', () => {
+      if (!window.confirm(app.getLang() === 'en' ? 'Reset this graph and remove custom nodes and links?' : '重置当前画布并移除自定义节点与连线？')) return;
       state.positions = clone(DEFAULT_POSITIONS);
       state.customNodes = [];
-      state.nodePorts = clone(DEFAULT_PORTS);
-      state.edges = clone(DEFAULT_EDGES);
+      state.nodePorts = { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) };
+      state.edges = clone(state.baseEdges || DEFAULT_EDGES);
       state.edgesCustomized = false;
       state.selectedEdgeId = null;
       state.selectedId = 'n_turnaround';
@@ -2183,5 +2167,12 @@ const PORT_KIND_COLORS = {
 export function initNodeGraph() {
   onRender((S, st) => renderGraph(S, st));
   bindCanvasControls();
-  setTimeout(fitCanvas, 90);
+  const wrap = el('ng-canvas-wrap');
+  if (wrap) {
+    let pending;
+    new ResizeObserver(() => {
+      clearTimeout(pending);
+      pending = setTimeout(fitCanvas, 90);
+    }).observe(wrap);
+  }
 }

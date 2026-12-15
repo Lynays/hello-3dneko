@@ -168,7 +168,10 @@ export function initTurnaround() {
   });
   $('btn-preset-lifecycle')?.addEventListener('click', () => {
     StudioAPI.applyWorkflowPreset('gaussian_van')
-      .then(() => toast(ui.lang === 'en' ? 'Loaded Preset 1: Vintage Van (3DGS)' : '已载入预设 1：老式小面包（3DGS 高斯泼溅）'))
+      .then(() => {
+        toast(ui.lang === 'en' ? 'Loaded Preset 1: Vintage Van (3DGS)' : '已载入预设 1：老式小面包（3DGS 高斯泼溅）');
+        StudioApp.openVanConnectModal?.();
+      })
       .catch((e) => toast(e.message, true));
   });
 
