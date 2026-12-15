@@ -77,3 +77,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*.exe
+          generate_release_notes: true
