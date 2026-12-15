@@ -23,6 +23,7 @@ import mimetypes
 import os
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -60,6 +61,7 @@ class ModelingProvider(Protocol):
     name: str
 
     def probe(self) -> dict[str, Any]: ...
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]: ...
     def submit(self, req: ModelingRequest) -> dict[str, Any]: ...
     def poll(self, external_id: str, req: ModelingRequest) -> dict[str, Any]: ...
     def download(self, external_id: str, out_dir: Path, req: ModelingRequest) -> dict[str, Any]: ...
@@ -159,6 +161,63 @@ class RodinCliProvider:
             "env_hint": "HELLO_3DNEKO_HYPER3D_CMD (hyper3d CLI)",
             "description": "Local Hyper3D Rodin CLI (Gen-2.5 / BANG / Shell Rigging) with idempotent generation_id.",
         }
+
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        found = shutil.which(self.hyper3d_cmd) or (self.hyper3d_cmd if Path(self.hyper3d_cmd).is_file() else "")
+        if not found:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "missing_credentials",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": self.hyper3d_cmd,
+                "message": "未在本机 PATH 或指定路径检测到 hyper3d CLI 可执行文件。",
+            }
+        prefix = ["cmd", "/c", found] if os.name == "nt" else [found]
+        try:
+            proc = subprocess.run(
+                prefix + ["--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max(2.0, float(timeout)),
+                check=False,
+            )
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            out = redact_secrets((proc.stdout or proc.stderr or "").strip())[:160]
+            if proc.returncode == 0:
+                return {
+                    "ok": True,
+                    "verified": True,
+                    "status": "ok",
+                    "check_scope": "local_cli",
+                    "provider": self.id,
+                    "latency_ms": ms,
+                    "endpoint": Path(found).name,
+                    "message": f"Hyper3D CLI 可正常启动（{out or 'version ok'}；云端余额与额度在实机提交时校验）。",
+                }
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": ms,
+                "endpoint": Path(found).name,
+                "message": f"Hyper3D CLI 启动异常（退出码 {proc.returncode}）：{out or '无输出'}",
+            }
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": Path(found).name,
+                "message": redact_secrets(f"Hyper3D CLI 探活失败：{exc}"),
+            }
 
     def submit(self, req: ModelingRequest) -> dict[str, Any]:
         if req.action == "generate":
@@ -340,6 +399,139 @@ class Hunyuan3DProvider:
             ),
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        """Real, non-billable TC3 auth + network verification via read-only QueryHunyuanTo3DProJob."""
+        t0 = time.perf_counter()
+        sid, skey = self._credentials()
+        url, host, region = self._endpoint_and_region()
+        if not sid or not skey:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "missing_credentials",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": host,
+                "message": "尚未配置完整的腾讯云 SecretId 与 SecretKey。",
+            }
+        payload_bytes = json.dumps(
+            {"JobId": "00000000-0000-0000-0000-000000000000"},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        headers = _tc3_sign_headers(
+            secret_id=sid,
+            secret_key=skey,
+            service=self.service,
+            host=host,
+            action="QueryHunyuanTo3DProJob",
+            version=self.api_version,
+            region=region,
+            payload_bytes=payload_bytes,
+        )
+        http_req = urllib.request.Request(url, data=payload_bytes, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(http_req, timeout=max(2.0, float(timeout))) as resp:
+                http_status = getattr(resp, "status", 200)
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            raw = ""
+            try:
+                raw = redact_secrets(exc.read().decode("utf-8", errors="replace")[:200])
+            except Exception:
+                pass
+            st = "auth_error" if exc.code in (401, 403) else "network_error"
+            return {
+                "ok": False,
+                "verified": False,
+                "status": st,
+                "provider": self.id,
+                "http_status": exc.code,
+                "latency_ms": ms,
+                "endpoint": host,
+                "message": redact_secrets(f"混元 3D 接口返回 HTTP {exc.code}：{raw or exc.reason}"),
+            }
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": host,
+                "message": redact_secrets(f"无法连接到混元 3D 接口 ({host})：{exc}"),
+            }
+
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        response = data.get("Response") if isinstance(data, dict) else None
+        if not isinstance(response, dict):
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "http_status": http_status,
+                "latency_ms": ms,
+                "endpoint": host,
+                "message": "混元 3D 返回结构异常，请检查自定义接口域名配置。",
+            }
+        err = response.get("Error")
+        if isinstance(err, dict):
+            code = str(err.get("Code") or "")
+            msg = redact_secrets(str(err.get("Message") or code))
+            if code.startswith("AuthFailure") or code in (
+                "UnauthorizedOperation",
+                "FailedOperation.AccountArrears",
+                "InvalidCredential",
+            ):
+                return {
+                    "ok": False,
+                    "verified": False,
+                    "status": "auth_error",
+                    "provider": self.id,
+                    "http_status": http_status,
+                    "error_code": code,
+                    "latency_ms": ms,
+                    "endpoint": host,
+                    "message": f"混元 3D 密钥鉴权失败（{code}）：{msg}",
+                }
+            if code.startswith("InternalError"):
+                return {
+                    "ok": False,
+                    "verified": False,
+                    "status": "network_error",
+                    "provider": self.id,
+                    "http_status": http_status,
+                    "error_code": code,
+                    "latency_ms": ms,
+                    "endpoint": host,
+                    "message": f"混元 3D 服务端错误（{code}）：{msg}",
+                }
+            # Non-auth business errors on dummy JobId (e.g. ResourceNotFound / InvalidParameterValue)
+            # prove TC3 signature & account authorization succeeded with zero billing.
+            return {
+                "ok": True,
+                "verified": True,
+                "status": "ok",
+                "provider": self.id,
+                "http_status": http_status,
+                "latency_ms": ms,
+                "endpoint": host,
+                "region": region,
+                "message": f"腾讯云混元 3D 实测连通（TC3 密钥鉴权通过 · 地域 {region} · 零扣费只读校验）。",
+            }
+        return {
+            "ok": True,
+            "verified": True,
+            "status": "ok",
+            "provider": self.id,
+            "http_status": http_status,
+            "latency_ms": ms,
+            "endpoint": host,
+            "region": region,
+            "message": f"腾讯云混元 3D 实测连通（TC3 密钥鉴权通过 · 地域 {region}）。",
+        }
+
     def _call_tc3(self, action: str, body: dict[str, Any], req: ModelingRequest, *, timeout: int = 60) -> dict[str, Any]:
         sid, skey = self._credentials()
         if not sid or not skey:
@@ -495,6 +687,116 @@ class Tripo3DProvider:
                 "Tripo3D OpenAPI v3 (/files upload + /generation/multiview-to-model, "
                 "image-to-model, text-to-model, and /tasks/{id} polling)."
             ),
+        }
+
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        """Real, non-billable Tripo3D key verification via GET /user/balance (or dummy task lookup)."""
+        t0 = time.perf_counter()
+        token = self._api_key()
+        base = self._base_url()
+        if not token:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "missing_credentials",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": base,
+                "message": "尚未配置 TRIPO3D_API_KEY。",
+            }
+
+        def _probe_get(url: str) -> tuple[int, dict[str, Any] | None, str]:
+            req = urllib.request.Request(url, method="GET", headers={"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(req, timeout=max(2.0, float(timeout))) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace")
+                    parsed = json.loads(raw) if raw.strip() else {}
+                    return getattr(resp, "status", 200), parsed if isinstance(parsed, dict) else {}, ""
+            except urllib.error.HTTPError as exc:
+                raw = ""
+                try:
+                    raw = exc.read().decode("utf-8", errors="replace")
+                except Exception:
+                    pass
+                parsed_err = None
+                try:
+                    parsed_err = json.loads(raw) if raw.strip() else None
+                except Exception:
+                    parsed_err = None
+                return exc.code, parsed_err if isinstance(parsed_err, dict) else None, redact_secrets(raw[:200] or str(exc.reason))
+
+        try:
+            code, body, err_text = _probe_get(f"{base}/user/balance")
+            if code == 404:
+                code, body, err_text = _probe_get(f"{base}/tasks/00000000-0000-0000-0000-000000000000")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": base,
+                "message": redact_secrets(f"无法连接到 Tripo3D 接口 ({base})：{exc}"),
+            }
+
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        if code in (401, 403):
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "auth_error",
+                "provider": self.id,
+                "http_status": code,
+                "latency_ms": ms,
+                "endpoint": base,
+                "message": f"Tripo3D API Key 无效或无权限（HTTP {code}）：{err_text}",
+            }
+        if 200 <= code < 300:
+            bal = (body or {}).get("data", {}).get("balance") if isinstance((body or {}).get("data"), dict) else None
+            bal_txt = f" · 可用余额 {bal}" if bal is not None else ""
+            return {
+                "ok": True,
+                "verified": True,
+                "status": "ok",
+                "provider": self.id,
+                "http_status": code,
+                "latency_ms": ms,
+                "endpoint": base,
+                "message": f"Tripo3D 实测连通（API Key 鉴权通过{bal_txt}）。",
+            }
+        if code in (400, 404) and isinstance(body, dict):
+            msg_low = json.dumps(body, ensure_ascii=False).lower()
+            if any(tok in msg_low for tok in ("unauthorized", "invalid api", "invalid key", "token", "forbidden")):
+                return {
+                    "ok": False,
+                    "verified": False,
+                    "status": "auth_error",
+                    "provider": self.id,
+                    "http_status": code,
+                    "latency_ms": ms,
+                    "endpoint": base,
+                    "message": f"Tripo3D 密钥鉴权失败（HTTP {code}）：{err_text}",
+                }
+            return {
+                "ok": True,
+                "verified": True,
+                "status": "ok",
+                "provider": self.id,
+                "http_status": code,
+                "latency_ms": ms,
+                "endpoint": base,
+                "message": "Tripo3D 实测连通（只读查询鉴权通过，零扣费）。",
+            }
+        return {
+            "ok": False,
+            "verified": False,
+            "status": "network_error",
+            "provider": self.id,
+            "http_status": code,
+            "latency_ms": ms,
+            "endpoint": base,
+            "message": f"Tripo3D 接口返回异常状态 HTTP {code}：{err_text}",
         }
 
     def _upload_file(self, base: str, token: str, img_path: Path) -> str:
@@ -657,6 +959,70 @@ class MeshyProvider:
             "description": "Meshy OpenAPI v2 (multi-image-to-3d, image-to-3d, and text-to-3d with PBR GLB export).",
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        """Real, non-billable Meshy key verification via GET /openapi/v2/text-to-3d?page_num=1&page_size=1."""
+        t0 = time.perf_counter()
+        token = self._api_key()
+        base = self._base_url()
+        if not token:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "missing_credentials",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": base,
+                "message": "尚未配置 MESHY_API_KEY。",
+            }
+        url = f"{base}/openapi/v2/text-to-3d?page_num=1&page_size=1"
+        req = urllib.request.Request(url, method="GET", headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=max(2.0, float(timeout))) as resp:
+                code = getattr(resp, "status", 200)
+                resp.read(4096)
+        except urllib.error.HTTPError as exc:
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            raw = ""
+            try:
+                raw = redact_secrets(exc.read().decode("utf-8", errors="replace")[:200])
+            except Exception:
+                pass
+            st = "auth_error" if exc.code in (401, 403) else "network_error"
+            return {
+                "ok": False,
+                "verified": False,
+                "status": st,
+                "provider": self.id,
+                "http_status": exc.code,
+                "latency_ms": ms,
+                "endpoint": base,
+                "message": (
+                    f"Meshy API Key 无效或无权限（HTTP {exc.code}）：{raw or exc.reason}"
+                    if st == "auth_error"
+                    else f"Meshy 接口返回 HTTP {exc.code}：{raw or exc.reason}"
+                ),
+            }
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": base,
+                "message": redact_secrets(f"无法连接到 Meshy 接口 ({base})：{exc}"),
+            }
+        return {
+            "ok": True,
+            "verified": True,
+            "status": "ok",
+            "provider": self.id,
+            "http_status": code,
+            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "endpoint": base,
+            "message": "Meshy 实测连通（API Key 鉴权通过，零扣费只读校验）。",
+        }
+
     def submit(self, req: ModelingRequest) -> dict[str, Any]:
         token = self._api_key()
         if not token:
@@ -798,6 +1164,93 @@ class GenericHttp3DProvider:
             ),
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        """Real, non-billable connectivity & auth probe against custom HTTP 3D endpoint (never POSTs submit_url)."""
+        t0 = time.perf_counter()
+        submit_url = os.environ.get("HELLO_3DNEKO_3D_SUBMIT_URL", "").strip()
+        if not submit_url:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "missing_credentials",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": "",
+                "message": "尚未配置 HELLO_3DNEKO_3D_SUBMIT_URL。",
+            }
+        headers: dict[str, str] = {}
+        token = os.environ.get("HELLO_3DNEKO_3D_API_KEY", "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        parsed = urllib.parse.urlparse(submit_url)
+        health_url = f"{parsed.scheme}://{parsed.netloc}/health" if parsed.scheme and parsed.netloc else submit_url
+
+        def _try_req(url: str, method: str) -> tuple[int, str]:
+            req = urllib.request.Request(url, method=method, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=max(2.0, float(timeout))) as resp:
+                    resp.read(1024)
+                    return getattr(resp, "status", 200), ""
+            except urllib.error.HTTPError as exc:
+                raw = ""
+                try:
+                    raw = redact_secrets(exc.read().decode("utf-8", errors="replace")[:160])
+                except Exception:
+                    pass
+                return exc.code, raw or str(exc.reason)
+
+        try:
+            code, err_text = _try_req(submit_url, "HEAD")
+            if code in (404, 405, 501) and health_url != submit_url:
+                h_code, h_err = _try_req(health_url, "GET")
+                if h_code in (401, 403) or (200 <= h_code < 400):
+                    code, err_text = h_code, h_err
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "network_error",
+                "provider": self.id,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "endpoint": redact_secrets(submit_url),
+                "message": redact_secrets(f"无法连接到自建 HTTP 3D 服务 ({submit_url})：{exc}"),
+            }
+
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        if code in (401, 403):
+            return {
+                "ok": False,
+                "verified": False,
+                "status": "auth_error",
+                "provider": self.id,
+                "http_status": code,
+                "latency_ms": ms,
+                "endpoint": redact_secrets(submit_url),
+                "message": f"自建 HTTP 3D 接口鉴权失败（HTTP {code}）：{err_text}",
+            }
+        if 200 <= code < 400 or code == 405:
+            return {
+                "ok": True,
+                "verified": True,
+                "status": "ok",
+                "provider": self.id,
+                "http_status": code,
+                "latency_ms": ms,
+                "endpoint": redact_secrets(submit_url),
+                "message": f"自建 HTTP 3D 服务实测连通（HTTP {code}，未触发付费生成）。",
+            }
+        return {
+            "ok": False,
+            "verified": False,
+            "status": "network_error",
+            "provider": self.id,
+            "http_status": code,
+            "latency_ms": ms,
+            "endpoint": redact_secrets(submit_url),
+            "message": f"自建 HTTP 3D 服务返回 HTTP {code}：{err_text}",
+        }
+
     def _headers(self, req: ModelingRequest) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         key_env = req.api_key_env.strip() or "HELLO_3DNEKO_3D_API_KEY"
@@ -918,3 +1371,14 @@ def probe_modeling_providers(*, hyper3d_cmd: str = DEFAULT_HYPER3D_CMD) -> list[
         RodinCliProvider(hyper3d_cmd=hyper3d_cmd).probe(),
         GenericHttp3DProvider().probe(),
     ]
+
+
+def verify_modeling_provider(
+    provider_id: str,
+    *,
+    hyper3d_cmd: str = DEFAULT_HYPER3D_CMD,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Perform a real, non-billable connectivity & auth check against the selected BYOK provider."""
+    provider = get_modeling_provider(provider_id, hyper3d_cmd=hyper3d_cmd)
+    return provider.verify_connection(timeout=timeout)
