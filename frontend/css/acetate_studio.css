@@ -2110,6 +2110,32 @@
   background: rgba(81, 64, 95, 0.06);
 }
 
+#studio-view .st-v3d-empty.hidden {
+  display: none !important;
+}
+#studio-view .st-v3d-empty-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(201, 188, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(235, 230, 255, 0.82);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+#studio-view .st-v3d-empty-close:hover {
+  background: rgba(201, 188, 255, 0.18);
+  border-color: rgba(201, 188, 255, 0.45);
+  color: #fff;
+}
 /* Clean Empty WebGL2 3D Stage Overlay */
 #studio-view .st-v3d-empty {
   position: absolute;

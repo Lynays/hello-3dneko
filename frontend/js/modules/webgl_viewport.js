@@ -8,6 +8,7 @@ layout(location = 1) in vec3 aNorm;
 layout(location = 2) in vec4 aMeta; // x: partId (0=bodice,1=gusset,2=sleeve,3=cuff,4=arm), y: seamFactor, z: bendWeight, w: baseStress
 layout(location = 3) in vec3 aExplode;
 layout(location = 4) in vec2 aQuadUV;
+layout(location = 5) in vec2 aTexUV;
 
 uniform mat4 uProj;
 uniform mat4 uView;
@@ -19,6 +20,7 @@ out vec3 vNorm;
 out vec3 vWorldPos;
 out vec4 vMeta;
 out vec2 vQuadUV;
+out vec2 vTexUV;
 out float vDynamicStretch;
 
 mat2 rot2(float a) {
@@ -58,6 +60,7 @@ void main() {
   vWorldPos = pos;
   vMeta = aMeta;
   vQuadUV = aQuadUV;
+  vTexUV = aTexUV;
   gl_Position = uProj * uView * vec4(pos, 1.0);
 }`;
 
@@ -68,13 +71,28 @@ in vec3 vNorm;
 in vec3 vWorldPos;
 in vec4 vMeta;
 in vec2 vQuadUV;
+in vec2 vTexUV;
 in float vDynamicStretch;
 
-uniform int uShaderMode; // 0=clay, 1=wire, 2=seam, 3=heat, 4=toon
+uniform int uShaderMode; // 0=clay, 1=wire, 2=seam, 3=heat, 4=toon, 5=pbr (full render)
 uniform vec3 uCamPos;
 uniform float uFocusPart; // -1 = all, else 0..4
+uniform sampler2D uBaseColorTex;
+uniform int uHasBaseTex;
+uniform vec4 uBaseColorFactor;
+uniform float uMetallic;
+uniform float uRoughness;
 
 out vec4 fragColor;
+
+vec3 acesToneMap(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
 
 vec3 heatRamp(float v) {
   float t = clamp(v / 1.35, 0.0, 1.0);
@@ -136,13 +154,58 @@ void main() {
     vec3 hm = heatRamp(vDynamicStretch);
     col = hm * (0.58 + 0.48 * diff1) + vec3(0.18) * rim * smoothstep(0.7, 1.2, vDynamicStretch);
     col = mix(col, vec3(0.08, 0.10, 0.14), wireLine * 0.14);
+  } else if (uShaderMode == 5) {
+    // Full Textured PBR Studio Render (Zero-CDN native GLB baseColor + metallic/roughness)
+    vec3 texLinear = uHasBaseTex == 1 ? texture(uBaseColorTex, vTexUV).rgb : vec3(1.0);
+    vec3 albedo = texLinear * uBaseColorFactor.rgb;
+    float rough = clamp(uRoughness, 0.06, 0.96);
+    float metal = clamp(uMetallic, 0.0, 1.0);
+
+    vec3 Lkey = normalize(vec3(0.45, 0.72, 0.78));
+    vec3 Lfill = normalize(vec3(-0.78, 0.30, 0.42));
+    vec3 Lrim = normalize(vec3(-0.20, 0.55, -0.82));
+
+    float ndlKey = max(dot(N, Lkey), 0.0);
+    float ndlFill = max(dot(N, Lfill), 0.0);
+    float ndlRim = max(dot(N, Lrim), 0.0);
+
+    // Hemisphere studio ambient (cool top sky, subtle slate bounce)
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 envAmb = mix(vec3(0.14, 0.15, 0.20), vec3(0.36, 0.39, 0.46), hemi);
+
+    // Specular Blinn-Phong calibrated by roughness & metallic F0
+    vec3 Hkey = normalize(Lkey + V);
+    vec3 Hfill = normalize(Lfill + V);
+    float shininess = mix(128.0, 8.0, rough * rough);
+    float specNorm = (shininess + 8.0) / 28.0;
+    float specKey = pow(max(dot(N, Hkey), 0.0), shininess) * specNorm * ndlKey;
+    float specFill = pow(max(dot(N, Hfill), 0.0), shininess * 0.6) * (specNorm * 0.45) * ndlFill;
+
+    vec3 F0 = mix(vec3(0.045), albedo, metal);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    vec3 specCol = mix(F0, vec3(1.0), fresnel * (1.0 - rough * 0.65));
+
+    vec3 diffCol = albedo * (1.0 - metal);
+    vec3 directDiff = diffCol * (vec3(1.02, 0.99, 0.95) * ndlKey * 0.92 + vec3(0.84, 0.90, 1.0) * ndlFill * 0.42 + vec3(0.95, 0.96, 1.0) * ndlRim * 0.28);
+    vec3 directSpec = specCol * (specKey * 0.42 + specFill * 0.18 + rim * (0.14 + 0.36 * metal));
+    vec3 envSpec = mix(vec3(0.08, 0.09, 0.14), vec3(0.65, 0.70, 0.80), hemi) * F0 * (1.0 - rough * 0.55) * (0.35 + 0.9 * metal);
+
+    vec3 hdr = diffCol * envAmb + directDiff + directSpec + envSpec;
+    if (uFocusPart >= 0.0 && abs(partId - uFocusPart) > 0.45) {
+      hdr *= 0.45;
+    }
+    vec3 mapped = acesToneMap(hdr * 1.05);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 1.0);
+    return;
   } else {
     // Cel / Toon 3-band shading
     float band = diff1 > 0.62 ? 1.0 : (diff1 > 0.22 ? 0.72 : 0.45);
-    vec3 base = partId < 0.5 ? vec3(0.78, 0.72, 0.92)
+    vec3 texLin = uHasBaseTex == 1 ? pow(texture(uBaseColorTex, vTexUV).rgb, vec3(1.0 / 2.2)) : vec3(1.0);
+    vec3 base = uHasBaseTex == 1 ? texLin * uBaseColorFactor.rgb
+              : (partId < 0.5 ? vec3(0.78, 0.72, 0.92)
               : partId < 2.5 ? vec3(0.92, 0.89, 0.96)
               : partId < 3.5 ? vec3(0.90, 0.78, 0.46)
-              : vec3(0.96, 0.88, 0.85);
+              : vec3(0.96, 0.88, 0.85));
     col = base * band + vec3(0.24, 0.22, 0.34) * step(0.52, rim);
   }
 
@@ -274,17 +337,47 @@ export function parseGlbBinary(arrayBuffer) {
   const meta = [];
   const exp = [];
   const quv = [];
+  const tuv = [];
+  const drawCalls = [];
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+  // Parse embedded GLB materials & image blobs for Full Textured PBR rendering
+  const imageBlobs = (gltf.images || []).map((img) => {
+    if (img.bufferView === undefined) return null;
+    const bv = gltf.bufferViews[img.bufferView];
+    const start = binStart + (bv.byteOffset || 0);
+    const bytes = new Uint8Array(arrayBuffer, start, bv.byteLength);
+    return new Blob([bytes.slice()], { type: img.mimeType || 'image/png' });
+  });
+
+  const materials = (gltf.materials || []).map((m) => {
+    const pbr = m.pbrMetallicRoughness || {};
+    let imageIndex = -1;
+    if (pbr.baseColorTexture && pbr.baseColorTexture.index !== undefined) {
+      const tex = (gltf.textures || [])[pbr.baseColorTexture.index];
+      if (tex && tex.source !== undefined) imageIndex = tex.source;
+    }
+    return {
+      baseColorFactor: Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor.length >= 4
+        ? pbr.baseColorFactor.slice(0, 4)
+        : [1, 1, 1, 1],
+      metallicFactor: typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.0,
+      roughnessFactor: typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.48,
+      imageIndex,
+    };
+  });
 
   gltf.meshes.forEach((mesh, meshIdx) => {
     (mesh.primitives || []).forEach((prim) => {
       if (prim.attributes?.POSITION === undefined) return;
       const pArr = readAccessor(prim.attributes.POSITION);
       const nArr = prim.attributes?.NORMAL !== undefined ? readAccessor(prim.attributes.NORMAL) : null;
+      const uvArr = prim.attributes?.TEXCOORD_0 !== undefined ? readAccessor(prim.attributes.TEXCOORD_0) : null;
       const idxArr = prim.indices !== undefined ? readAccessor(prim.indices) : null;
       const triCount = idxArr ? Math.floor(idxArr.length / 3) : Math.floor(pArr.length / 9);
       const partId = meshIdx % 4;
+      const firstVertex = pos.length / 3;
       for (let t = 0; t < triCount; t++) {
         const i0 = idxArr ? idxArr[t * 3] : t * 3;
         const i1 = idxArr ? idxArr[t * 3 + 1] : t * 3 + 1;
@@ -311,7 +404,17 @@ export function parseGlbBinary(arrayBuffer) {
           meta.push(partId, 0.0, 0.0, 0.35 + 0.55 * Math.abs(fny));
           exp.push((partId - 1.5) * 0.16, 0, 0);
           quv.push(uv[0], uv[1]);
+          if (uvArr) tuv.push(uvArr[vi * 2], uvArr[vi * 2 + 1]);
+          else tuv.push(0.0, 0.0);
         }
+      }
+      const primVerts = pos.length / 3 - firstVertex;
+      if (primVerts > 0) {
+        drawCalls.push({
+          firstVertex,
+          vertexCount: primVerts,
+          materialIndex: typeof prim.material === 'number' ? prim.material : -1,
+        });
       }
     });
   });
@@ -336,6 +439,10 @@ export function parseGlbBinary(arrayBuffer) {
     metas: new Float32Array(meta),
     explodes: new Float32Array(exp),
     quadUVs: new Float32Array(quv),
+    texUVs: new Float32Array(tuv),
+    drawCalls,
+    materials,
+    imageBlobs,
     vertexCount: pos.length / 3,
     label: `Loaded GLB (${Math.round(pos.length / 9)} tris)`,
   };
@@ -359,6 +466,11 @@ export class WebGL2StudioViewport {
       shaderMode: gl.getUniformLocation(this.prog, 'uShaderMode'),
       camPos: gl.getUniformLocation(this.prog, 'uCamPos'),
       focusPart: gl.getUniformLocation(this.prog, 'uFocusPart'),
+      baseColorTex: gl.getUniformLocation(this.prog, 'uBaseColorTex'),
+      hasBaseTex: gl.getUniformLocation(this.prog, 'uHasBaseTex'),
+      baseColorFactor: gl.getUniformLocation(this.prog, 'uBaseColorFactor'),
+      metallic: gl.getUniformLocation(this.prog, 'uMetallic'),
+      roughness: gl.getUniformLocation(this.prog, 'uRoughness'),
     };
     this.gu = {
       proj: gl.getUniformLocation(this.gridProg, 'uProj'),
@@ -368,9 +480,20 @@ export class WebGL2StudioViewport {
 
     this.meshVao = gl.createVertexArray();
     this.meshBuffers = [];
+    this.glTextures = [];
+    this.materials = [];
+    this.drawCalls = [];
+    this.uploadToken = 0;
     this.vertexCount = 0;
     this.meshLabel = '';
     this.isCustomGlb = false;
+
+    // 1x1 white fallback texture for untextured materials
+    this.whiteTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.whiteTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
 
     this._buildGrid();
     // Clean blank release stage: zero procedural dummy meshes by default
@@ -408,8 +531,12 @@ export class WebGL2StudioViewport {
 
   uploadGeometry(geo, isCustom = false) {
     const gl = this.gl;
+    const token = ++this.uploadToken;
     this.meshBuffers.forEach((b) => gl.deleteBuffer(b));
     this.meshBuffers = [];
+    this.glTextures.forEach((tx) => { if (tx) gl.deleteTexture(tx); });
+    this.glTextures = [];
+
     gl.bindVertexArray(this.meshVao);
 
     const bindAttr = (loc, data, size) => {
@@ -426,11 +553,42 @@ export class WebGL2StudioViewport {
     bindAttr(2, geo.metas, 4);
     bindAttr(3, geo.explodes, 3);
     bindAttr(4, geo.quadUVs, 2);
+    bindAttr(5, geo.texUVs || new Float32Array((geo.vertexCount || 0) * 2), 2);
     gl.bindVertexArray(null);
 
     this.vertexCount = geo.vertexCount;
     this.meshLabel = geo.label || '';
     this.isCustomGlb = isCustom;
+    this.materials = Array.isArray(geo.materials) ? geo.materials : [];
+    this.drawCalls = Array.isArray(geo.drawCalls) && geo.drawCalls.length
+      ? geo.drawCalls
+      : [{ firstVertex: 0, vertexCount: geo.vertexCount, materialIndex: -1 }];
+
+    // Asynchronously decode embedded PNG/JPEG textures into sRGB mipmapped WebGL2 textures
+    const blobs = Array.isArray(geo.imageBlobs) ? geo.imageBlobs : [];
+    this.glTextures = new Array(blobs.length).fill(null);
+    blobs.forEach((blob, idx) => {
+      if (!blob || typeof createImageBitmap !== 'function') return;
+      createImageBitmap(blob).then((bmp) => {
+        if (token !== this.uploadToken) { bmp.close?.(); return; }
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        if (this.anisoExt) {
+          const maxA = gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+          gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+        }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        this.glTextures[idx] = tex;
+        bmp.close?.();
+      }).catch(() => {});
+    });
   }
 
   hasMesh() {
@@ -439,8 +597,13 @@ export class WebGL2StudioViewport {
 
   clearMesh() {
     const gl = this.gl;
+    this.uploadToken += 1;
     this.meshBuffers.forEach((b) => gl.deleteBuffer(b));
     this.meshBuffers = [];
+    this.glTextures.forEach((tx) => { if (tx) gl.deleteTexture(tx); });
+    this.glTextures = [];
+    this.materials = [];
+    this.drawCalls = [];
     this.vertexCount = 0;
     this.meshLabel = '';
     this.isCustomGlb = false;
@@ -496,20 +659,33 @@ export class WebGL2StudioViewport {
       return;
     }
 
-    // Main loaded mesh
-    const modeMap = { clay: 0, wire: 1, seam: 2, heat: 3, toon: 4 };
+    // Main loaded mesh (per-primitive material & embedded PBR texture binding)
+    const modeMap = { clay: 0, wire: 1, seam: 2, heat: 3, toon: 4, pbr: 5 };
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.u.proj, false, proj);
     gl.uniformMatrix4fv(this.u.view, false, view);
     gl.uniform1f(this.u.explode, Math.max(0, Math.min(1, explode || 0)));
     gl.uniform1f(this.u.poseAngle, ((poseDeg || 0) * Math.PI) / 180);
     gl.uniform1f(this.u.time, time || 0);
-    gl.uniform1i(this.u.shaderMode, modeMap[shader] ?? 0);
+    gl.uniform1i(this.u.shaderMode, modeMap[shader] ?? 5);
     gl.uniform3f(this.u.camPos, eye[0], eye[1], eye[2]);
     gl.uniform1f(this.u.focusPart, typeof focusPart === 'number' ? focusPart : -1.0);
+    gl.uniform1i(this.u.baseColorTex, 0);
 
     gl.bindVertexArray(this.meshVao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const dc of this.drawCalls) {
+      const mat = dc.materialIndex >= 0 ? this.materials[dc.materialIndex] : null;
+      const tex = (mat && mat.imageIndex >= 0) ? this.glTextures[mat.imageIndex] : null;
+      const bcf = mat?.baseColorFactor || [0.88, 0.87, 0.85, 1.0];
+      gl.bindTexture(gl.TEXTURE_2D, tex || this.whiteTex);
+      gl.uniform1i(this.u.hasBaseTex, tex ? 1 : 0);
+      gl.uniform4f(this.u.baseColorFactor, bcf[0], bcf[1], bcf[2], bcf[3]);
+      gl.uniform1f(this.u.metallic, mat ? mat.metallicFactor : 0.0);
+      gl.uniform1f(this.u.roughness, mat ? mat.roughnessFactor : 0.45);
+      gl.drawArrays(gl.TRIANGLES, dc.firstVertex, dc.vertexCount);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindVertexArray(null);
   }
 }

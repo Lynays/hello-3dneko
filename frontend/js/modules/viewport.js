@@ -47,6 +47,8 @@ async function maybeLoadStageGlb(st) {
     const buf = await res.arrayBuffer();
     const label = vp.loadGlbArrayBuffer(buf, st.asset_path.split(/[\\/]/).pop() || 'stage.glb');
     if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
+    syncSliders();
+    render3DChrome();
   } catch {
     // Keep procedural R0 modular sleeve assembly if stage asset is not readable
   }
@@ -262,7 +264,7 @@ function syncSliders() {
     }
   }
   $('v3d-heat-legend')?.classList.toggle('hidden', ui.shader !== 'heat' || !(glViewport && glViewport.hasMesh()));
-  $('v3d-empty-overlay')?.classList.toggle('hidden', Boolean(glViewport && glViewport.hasMesh()));
+  $('v3d-empty-overlay')?.classList.toggle('hidden', Boolean((glViewport && glViewport.hasMesh()) || ui.emptyOverlayDismissed));
 }
 
 function render3DChrome() {
@@ -286,8 +288,8 @@ function render3DChrome() {
   }
 
   const shaders = ui.lang === 'en'
-    ? [['clay', 'Clay'], ['wire', 'Quad Wire'], ['seam', 'Seam'], ['heat', 'Heatmap'], ['toon', 'Toon']]
-    : [['clay', '白模'], ['wire', '四边面'], ['seam', '接缝'], ['heat', '动态热力图'], ['toon', '赛璐璐']];
+    ? [['pbr', 'Full Render'], ['clay', 'Clay'], ['wire', 'Quad Wire'], ['seam', 'Seam'], ['heat', 'Heatmap'], ['toon', 'Toon']]
+    : [['pbr', '完整渲染'], ['clay', '白模'], ['wire', '四边面'], ['seam', '接缝'], ['heat', '动态热力图'], ['toon', '赛璐璐']];
   const shaderEl = $('shader-pills');
   if (shaderEl) {
     shaderEl.innerHTML = shaders.map(([id, label]) => `<button type="button" data-s="${id}" class="btn ${ui.shader === id ? 'btn-active' : ''}">${label}</button>`).join('');
@@ -313,6 +315,9 @@ function drawWebGL3D() {
     camEl.textContent = `Orbit ${Math.round(((ui.yaw % 360) + 360) % 360)}°/${Math.round(ui.pitch)}° · ${ui.zoom.toFixed(2)}×`;
   }
   const meshEl = $('hud-mesh-label');
+  if (vp.hasMesh()) {
+    $('v3d-empty-overlay')?.classList.add('hidden');
+  }
   if (meshEl) {
     meshEl.textContent = vp.meshLabel
       ? `WebGL2 · ${vp.meshLabel}`
@@ -413,6 +418,10 @@ export function initViewport() {
 
   $('btn-v3d-load-glb')?.addEventListener('click', () => $('v3d-glb-file')?.click());
   $('btn-v3d-empty-load')?.addEventListener('click', () => $('v3d-glb-file')?.click());
+  $('btn-v3d-empty-close')?.addEventListener('click', () => {
+    ui.emptyOverlayDismissed = true;
+    $('v3d-empty-overlay')?.classList.add('hidden');
+  });
   $('v3d-glb-file')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     await loadGlbFile(file);
@@ -443,6 +452,7 @@ export function initViewport() {
     ui.focusUnitPart = -1;
     lastLoadedStageAsset = '';
     lastLocalGlb = null;
+    ui.emptyOverlayDismissed = false;
     syncSliders();
     renderViewport();
     toast('已清空 3D 舞台');
