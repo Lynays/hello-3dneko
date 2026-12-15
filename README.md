@@ -1,5 +1,7 @@
 # Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.3.3)
 
+[English](README_EN.md) | **中文**
+
 > **基于开源项目 [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko) 的增强发行版**  
 > **原作者 / Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel)（[官网 helloneko.cn](https://helloneko.cn) ｜ 许可署名见 [`NOTICE`](NOTICE)）  
 > **本仓库维护（v0.3.3 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[下载 Windows 桌面版 v0.3.3 (.exe)](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
