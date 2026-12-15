@@ -1,12 +1,71 @@
-<!-- LEFT RAIL -->
-<aside class="col-left">
-  <!-- N2: 2D Turnaround Studio Card -->
-  <section id="left-turnaround-card" class="panel-sec stack hidden">
-    <div class="sec-head" style="margin-bottom:0">
-      <div class="row" style="gap:6px;min-width:0"><span class="frame-tag frame-tag-accent">N2</span><h2 id="t-ta-title" class="sec-title" style="white-space:nowrap">2D 三视图制造工坊</h2></div>
-      <span class="badge badge-ok" style="font-size:10px;white-space:nowrap">40° A-Pose</span>
+<!-- LEFT CONTEXTUAL PAPER FOLIO (Collapsible Column + Accordion Sections + Live Progress Bars) -->
+<aside class="col-left" id="left-folio-panel">
+  <!-- Active Stage Context, Collapse Toggle & Pipeline Progress -->
+  <div id="ac-handoff-bar" class="ac-handoff-bar">
+    <div class="ac-handoff-title">
+      <strong id="ac-folio-stage-title">三视图定型</strong>
+      <div class="row" style="gap:5px;flex-shrink:0">
+        <span id="ac-folio-stage-code" class="badge mono">M1</span>
+        <button id="btn-collapse-left" type="button" class="st-collapse-col-btn" title="折叠左侧面板（快捷键 [）" aria-label="折叠左侧面板">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="stack" style="gap:8px">
+    <div id="ac-handoff-flow" class="ac-handoff-flow"></div>
+
+    <!-- Live Progress Bar 1: Overall Pipeline Completion -->
+    <div class="st-prog-block" id="ac-pipe-progress">
+      <div class="st-prog-head">
+        <span id="ac-pipe-prog-lbl">管线推进</span>
+        <span id="ac-pipe-prog-val" class="mono">0/3 · 0%</span>
+      </div>
+      <div class="st-prog-track"><div id="ac-pipe-prog-fill" class="st-prog-fill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <!-- Preset 1: Vintage Van 3D Gaussian Splatting Card -->
+  <section id="left-gaussian-card" class="panel-sec stack hidden" data-collapsible="gaussian_van">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 class="sec-title">老式小面包 · 3DGS 高斯泼溅</h2>
+      </span>
+      <span class="badge mono">3DGS</span>
+    </div>
+    <div class="sec-body stack" style="gap:7px">
+      <p class="left-field-lbl" style="margin:0">
+        面向经典复古微面/实景扫模的高斯泼溅管线：多视角抽帧 → COLMAP 位姿 → 3DGS 训练去浮空噪点 → 2DGS/SuGaR 网格提取。
+      </p>
+      <input id="gs-source-path" class="input mono" placeholder="输入环绕视频或图像文件夹路径（留空则由 Agent 引导）" />
+      <div class="grid-2" style="gap:6px">
+        <select id="gs-iters" class="select">
+          <option value="7000">7k 步 (快速预览)</option>
+          <option value="15000" selected>15k 步 (均衡)</option>
+          <option value="30000">30k 步 (精修)</option>
+        </select>
+        <select id="gs-extract" class="select">
+          <option value="2dgs" selected>2DGS 表面提取</option>
+          <option value="sugar">SuGaR 网格绑定</option>
+          <option value="ply_only">仅保留 .ply/.splat</option>
+        </select>
+      </div>
+      <div class="grid-2" style="gap:6px">
+        <button id="btn-gs-dispatch" type="button" class="btn btn-primary">派发本步 3DGS</button>
+        <button id="btn-gs-preview" type="button" class="btn">WebGL2 小面包</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- M1 / N2: 2D Turnaround Studio Card -->
+  <section id="left-turnaround-card" class="panel-sec stack hidden" data-collapsible="turnaround">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 id="t-ta-title" class="sec-title">2D 三视图制造工坊</h2>
+      </span>
+      <span class="badge badge-ok">40° A-Pose</span>
+    </div>
+    <div class="sec-body stack" style="gap:8px">
       <input id="ta-file-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
       <button id="btn-ta-upload" type="button" class="left-upload-zone">
         <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -14,7 +73,7 @@
       </button>
       <div class="row" style="gap:5px">
         <input id="ta-local-path" class="input mono" placeholder="或填本机三视图路径..." />
-        <button id="btn-ta-ingest-path" type="button" class="btn" style="flex-shrink:0;padding:6px 10px">载入</button>
+        <button id="btn-ta-ingest-path" type="button" class="btn">载入</button>
       </div>
       <div class="stack" style="gap:4px">
         <label for="ta-brief" id="t-ta-brief-lbl" class="left-field-lbl">设计简报（点术语库词条可自动插入）</label>
@@ -33,14 +92,14 @@
       </div>
       <div id="ta-key-panel" class="key-vault-box hidden">
         <div class="between" style="gap:6px">
-          <span id="t-ta-key-title" class="left-field-lbl" style="font-weight:600;color:var(--fg)">图像 API 密钥（仅存本机）</span>
-          <span id="ta-key-badge" class="badge mono" style="font-size:10px">-</span>
+          <span id="t-ta-key-title" class="left-field-lbl" style="font-weight:700">图像 API 密钥（仅存本机）</span>
+          <span id="ta-key-badge" class="badge mono">-</span>
         </div>
-        <input id="ta-api-base" class="input mono" placeholder="Base URL（OpenAI 兼容地址，留空走默认）" />
+        <input id="ta-api-base" class="input mono" placeholder="Base URL（OpenAI 兼容地址）" />
         <input id="ta-api-key" type="password" autocomplete="off" class="input mono" placeholder="粘贴图像 API Key (sk-...)" />
         <div class="row" style="justify-content:flex-end;gap:5px">
-          <button id="btn-ta-key-clear" type="button" class="btn hidden" style="padding:3px 8px;font-size:11px">清除</button>
-          <button id="btn-ta-key-save" type="button" class="btn btn-primary" style="padding:3px 10px;font-size:11px">保存密钥</button>
+          <button id="btn-ta-key-clear" type="button" class="btn hidden">清除</button>
+          <button id="btn-ta-key-save" type="button" class="btn btn-primary">保存密钥</button>
         </div>
       </div>
       <div class="grid-2" style="gap:6px">
@@ -50,14 +109,89 @@
     </div>
   </section>
 
-  <!-- N3: AI 3D Modeling Console Card -->
-  <section id="left-modeling-card" class="panel-sec stack hidden">
-    <div class="sec-head" style="margin-bottom:0">
-      <div class="row" style="gap:6px;min-width:0"><span class="frame-tag frame-tag-accent">N3</span><h2 id="t-mod-title" class="sec-title" style="white-space:nowrap">AI 3D 建模控制台</h2></div>
-      <span id="mod-provider-badge" class="badge mono" style="font-size:10px;white-space:nowrap">-</span>
+  <!-- M2: GPT ImageGen Hidden-Structure Completion Card -->
+  <section id="left-hidden-structure-card" class="panel-sec stack hidden" data-collapsible="hidden_structure">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 class="sec-title">GPT ImageGen 补全隐藏结构</h2>
+      </span>
+      <span class="badge mono">M2</span>
     </div>
-    <div class="stack" style="gap:7px">
-      <div id="mod-images-summary" style="font-size:11px;color:var(--fg-secondary)">尚未绑定切片</div>
+    <div class="sec-body stack" style="gap:6px">
+      <p class="left-field-lbl" style="margin:0">
+        承接 M1 三视图，自动补全被遮挡的内层衣身、袖窿对位锚点、腋下菱形插角（Gusset）与双层包边截面图。
+      </p>
+      <label for="hs-focus" class="left-field-lbl">重点补全部位</label>
+      <input id="hs-focus" class="input" value="袖窿对位锚点、腋下菱形插角、内外双层袖口滚边与被外袍遮挡的交领内裙" />
+      <div class="grid-2" style="gap:6px">
+        <button id="btn-hs-dispatch" type="button" class="btn btn-primary">派发补全隐藏结构</button>
+        <button id="btn-hs-next" type="button" class="btn">进入 M3 拆单元 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- M3–M7: Minimal Modeling Units Roster (R0 Anchored) -->
+  <section id="left-modular-units-card" class="panel-sec stack hidden" data-collapsible="modular_units">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 class="sec-title">R0 最小建模单元清单</h2>
+      </span>
+      <span id="mod-units-count" class="mono left-field-lbl">6 单元</span>
+    </div>
+    <div class="sec-body stack" style="gap:6px">
+      <div class="st-prog-block" id="ac-units-health-progress">
+        <div class="st-prog-head">
+          <span>单元达标率</span>
+          <span id="ac-units-prog-val" class="mono">5/6 · 83%</span>
+        </div>
+        <div class="st-prog-track"><div id="ac-units-prog-fill" class="st-prog-fill is-ok" style="width:83%"></div></div>
+      </div>
+      <div class="left-field-lbl">点击单元可在 WebGL2 视口中单独高亮并绑定返修目标</div>
+      <div id="ac-units-list" class="ac-unit-list"></div>
+      <div class="row" style="gap:5px;margin-top:4px">
+        <input id="ac-unit-new-name" class="input" placeholder="新增单元，如：左侧发束 / 蝴蝶结..." />
+        <button id="btn-ac-unit-add" type="button" class="btn btn-primary">+ 添加</button>
+      </div>
+      <div class="grid-2" style="gap:6px">
+        <button id="btn-ac-unit-toggle" type="button" class="btn">切换红区 / 通过</button>
+        <button id="btn-ac-unit-webgl" type="button" class="btn">打开 WebGL2 检视</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- M7: Local Surgical Repair Card -->
+  <section id="left-local-repair-card" class="panel-sec stack hidden" data-collapsible="local_repair">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 class="sec-title">局部外科返修闭环</h2>
+      </span>
+      <span class="badge badge-err mono">M7 → M6</span>
+    </div>
+    <div class="sec-body stack" style="gap:6px">
+      <p id="ac-repair-summary" class="left-field-lbl" style="margin:0">
+        仅修补目标单元的红区接缝、腋下插角或局部权重，绝不推倒整模重拓扑。
+      </p>
+      <div class="grid-2" style="gap:6px">
+        <button id="btn-ac-repair-dispatch" type="button" class="btn btn-danger">派发局部返修</button>
+        <button id="btn-ac-repair-recheck" type="button" class="btn">← 回 M6 复验热力图</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- N3: AI 3D Modeling Console Card (Lifecycle 5-step) -->
+  <section id="left-modeling-card" class="panel-sec stack hidden" data-collapsible="modeling">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 id="t-mod-title" class="sec-title">AI 3D 建模控制台</h2>
+      </span>
+      <span id="mod-provider-badge" class="badge mono">-</span>
+    </div>
+    <div class="sec-body stack" style="gap:7px">
+      <div id="mod-images-summary" class="left-field-lbl">尚未绑定切片</div>
       <div class="grid-2" style="gap:6px">
         <select id="mod-provider" class="select">
           <option value="hunyuan3d">腾讯混元 3D (Hunyuan3D)</option>
@@ -73,15 +207,15 @@
       </div>
       <div class="between" style="gap:6px;align-items:center">
         <div id="mod-env-hint" class="left-field-lbl" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">支持三视图直出 · 待配密钥</div>
-        <button id="btn-mod-key-toggle" type="button" class="btn" style="padding:3px 8px;font-size:11px;flex-shrink:0">配置密钥</button>
+        <button id="btn-mod-key-toggle" type="button" class="btn">配置密钥</button>
       </div>
       <div id="mod-key-panel" class="key-vault-box hidden">
         <div id="mod-key-fields" class="stack" style="gap:6px"></div>
-        <div id="mod-key-note" class="left-field-lbl" style="font-size:10px">仅保存在本机工作区 .studio_secrets.json，不上传、不回显明文</div>
+        <div id="mod-key-note" class="left-field-lbl">仅保存在本机 .studio_secrets.json</div>
         <div class="row" style="justify-content:flex-end;gap:5px">
-          <button id="btn-mod-key-clear" type="button" class="btn btn-danger hidden" style="padding:3px 8px;font-size:11px">清除</button>
-          <button id="btn-mod-key-cancel" type="button" class="btn" style="padding:3px 8px;font-size:11px">收起</button>
-          <button id="btn-mod-key-save" type="button" class="btn btn-primary" style="padding:3px 10px;font-size:11px">保存密钥</button>
+          <button id="btn-mod-key-clear" type="button" class="btn btn-danger hidden">清除</button>
+          <button id="btn-mod-key-cancel" type="button" class="btn">收起</button>
+          <button id="btn-mod-key-save" type="button" class="btn btn-primary">保存密钥</button>
         </div>
       </div>
       <input id="mod-prompt" class="input" placeholder="可选：补充 3D 建模英文提示词..." />
@@ -96,87 +230,120 @@
   </section>
 
   <!-- N4: Headless Blender Worker Card -->
-  <section class="panel-sec stack">
-    <div class="sec-head" style="margin-bottom:0">
-      <div class="row" style="gap:6px;min-width:0"><span class="frame-tag">N4</span><h2 id="t-bl-panel" class="sec-title" style="white-space:nowrap">Blender 无头实机</h2></div>
-      <button id="btn-blender-probe" type="button" class="btn" style="padding:3px 9px;font-size:11px;flex-shrink:0">探针校验</button>
+  <section id="left-blender-card" class="panel-sec stack" data-collapsible="blender">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 id="t-bl-panel" class="sec-title">Blender 无头实机</h2>
+      </span>
+      <button id="btn-blender-probe" type="button" class="btn">探针校验</button>
     </div>
-    <div class="bl-specs-strip">
-      <div class="bl-spec-cell">
-        <span id="t-bl-exe" class="bl-spec-k">程序</span>
-        <span id="bl-exe" class="bl-spec-v mono">-</span>
+    <div class="sec-body stack" style="gap:8px">
+      <div class="bl-specs-strip">
+        <div class="bl-spec-cell">
+          <span id="t-bl-exe" class="bl-spec-k">程序</span>
+          <span id="bl-exe" class="bl-spec-v mono">-</span>
+        </div>
+        <div class="bl-spec-cell">
+          <span id="t-bl-ver" class="bl-spec-k">版本</span>
+          <span id="bl-ver" class="bl-spec-v mono">-</span>
+        </div>
+        <div class="bl-spec-cell">
+          <span id="t-bl-dev" class="bl-spec-k">Cycles</span>
+          <span id="bl-dev" class="bl-spec-v mono">-</span>
+        </div>
       </div>
-      <div class="bl-spec-cell">
-        <span id="t-bl-ver" class="bl-spec-k">版本</span>
-        <span id="bl-ver" class="bl-spec-v mono">-</span>
+
+      <!-- Live Progress Bar 2: Headless Blender & Worker Job Progress -->
+      <div class="st-prog-block" id="ac-bl-progress">
+        <div class="st-prog-head">
+          <span id="ac-bl-prog-lbl">实机待命</span>
+          <span id="ac-bl-prog-val" class="mono">0%</span>
+        </div>
+        <div class="st-prog-track"><div id="ac-bl-prog-fill" class="st-prog-fill" style="width:0%"></div></div>
       </div>
-      <div class="bl-spec-cell">
-        <span id="t-bl-dev" class="bl-spec-k">Cycles</span>
-        <span id="bl-dev" class="bl-spec-v mono ok-text">-</span>
+
+      <div class="stack" style="gap:7px">
+        <div class="stack" style="gap:4px">
+          <label for="bl-input-path" id="t-bl-path-lbl" class="left-field-lbl">模型路径（留空则渲染内置网格）</label>
+          <input id="bl-input-path" class="input mono" placeholder="留空 = 内置网格，或填本地 .glb/.blend" />
+        </div>
+        <div class="grid-2" style="gap:6px">
+          <select id="bl-res" class="select">
+            <option value="384">384px</option>
+            <option value="512" selected>512px</option>
+            <option value="768">768px</option>
+          </select>
+          <select id="bl-spp" class="select">
+            <option value="8">8 spp</option>
+            <option value="12" selected>12 spp</option>
+            <option value="24">24 spp</option>
+          </select>
+        </div>
+        <button id="btn-blender-render" type="button" class="btn btn-soft-primary btn-full">
+          <span id="bl-render-text">运行无头 Blender 实拍与检测</span>
+        </button>
       </div>
-    </div>
-    <div class="stack" style="gap:7px">
-      <div class="stack" style="gap:4px">
-        <label for="bl-input-path" id="t-bl-path-lbl" class="left-field-lbl">模型路径（留空则渲染内置网格）</label>
-        <input id="bl-input-path" class="input mono" placeholder="留空 = 内置网格，或填本地 .glb/.blend" />
-      </div>
-      <div class="grid-2" style="gap:6px">
-        <select id="bl-res" class="select">
-          <option value="384">384px</option>
-          <option value="512" selected>512px</option>
-          <option value="768">768px</option>
-        </select>
-        <select id="bl-spp" class="select">
-          <option value="8">8 spp</option>
-          <option value="12" selected>12 spp</option>
-          <option value="24">24 spp</option>
-        </select>
-      </div>
-      <button id="btn-blender-render" type="button" class="btn btn-soft-primary btn-full">
-        <svg class="ic ic-sm ic-play" viewBox="0 0 24 24"><polygon class="pt" points="6 4 20 12 6 20 6 4"/></svg>
-        <span id="bl-render-text">运行无头 Blender 实拍与检测</span>
-      </button>
     </div>
   </section>
 
-  <!-- FLOW: Pipeline Stages Card -->
-  <section class="panel-sec">
-    <div class="sec-head">
-      <div class="row" style="gap:6px"><span class="frame-tag">FLOW</span><h2 id="t-stages" class="sec-title">管线阶段</h2></div>
+  <!-- FLOW: Stage Manager Card (collapsible + live stage gate progress) -->
+  <section class="panel-sec" data-collapsible="stages">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 id="t-stages" class="sec-title">阶段编辑与管理</h2>
+      </span>
       <div class="row" style="gap:6px">
-        <span id="left-stages-count" class="mono muted-text" style="font-size:12px">3</span>
-        <button id="stage-add" type="button" class="btn" style="padding:3px 9px;font-size:11px">+ 新增</button>
+        <span id="left-stages-count" class="mono left-field-lbl">3</span>
+        <button id="stage-add" type="button" class="btn">+ 新增</button>
       </div>
     </div>
-    <div id="left-stages" class="stack" style="gap:4px"></div>
-    <div id="stage-editor-home">
-      <div id="stage-delete-confirm" class="stack hidden" role="group" aria-labelledby="stage-delete-label">
-        <span id="stage-delete-label"></span>
-        <div id="stage-delete-error" class="err-text" role="alert"></div>
-        <div class="row" style="gap:6px">
-          <button id="stage-delete-accept" type="button" class="btn btn-danger"></button>
-          <button id="stage-delete-cancel" type="button" class="btn"></button>
+    <div class="sec-body stack" style="gap:8px">
+      <!-- Live Progress Bar 3: Active Stage Gate & Acceptance Progress -->
+      <div class="st-prog-block" id="ac-stage-gate-progress">
+        <div class="st-prog-head">
+          <span id="ac-gate-prog-lbl">当前阶段审核门</span>
+          <span id="ac-gate-prog-val" class="mono">0/0 · 0%</span>
         </div>
+        <div class="st-prog-track"><div id="ac-gate-prog-fill" class="st-prog-fill is-ok" style="width:0%"></div></div>
       </div>
-      <form id="stage-editor" class="stack hidden" novalidate>
-        <label><span id="stage-title-label"></span><input id="stage-title" class="input" required></label>
-        <label><span id="stage-note-label"></span><textarea id="stage-note" class="textarea" rows="2"></textarea></label>
-        <div id="stage-connection" role="status" class="muted-text hidden"></div>
-        <div id="stage-error" role="alert" class="err-text"></div>
-        <div class="row" style="gap:6px">
-          <button id="stage-save" type="submit" class="btn btn-primary"></button>
-          <button id="stage-cancel" type="button" class="btn"></button>
+
+      <div id="left-stages" class="stack" style="gap:4px"></div>
+      <div id="stage-editor-home">
+        <div id="stage-delete-confirm" class="stack hidden" role="group" aria-labelledby="stage-delete-label">
+          <span id="stage-delete-label"></span>
+          <div id="stage-delete-error" class="err-text" role="alert"></div>
+          <div class="row" style="gap:6px">
+            <button id="stage-delete-accept" type="button" class="btn btn-danger"></button>
+            <button id="stage-delete-cancel" type="button" class="btn"></button>
+          </div>
         </div>
-      </form>
+        <form id="stage-editor" class="stack hidden" novalidate>
+          <label><span id="stage-title-label"></span><input id="stage-title" class="input" required></label>
+          <label><span id="stage-note-label"></span><textarea id="stage-note" class="textarea" rows="2"></textarea></label>
+          <div id="stage-connection" role="status" class="left-field-lbl hidden"></div>
+          <div id="stage-error" role="alert" class="err-text"></div>
+          <div class="row" style="gap:6px">
+            <button id="stage-save" type="submit" class="btn btn-primary"></button>
+            <button id="stage-cancel" type="button" class="btn"></button>
+          </div>
+        </form>
+      </div>
     </div>
   </section>
 
   <!-- SNAP: Rollback Snapshots Card -->
-  <section class="panel-sec">
-    <div class="sec-head">
-      <div class="row" style="gap:6px"><span class="frame-tag">SNAP</span><h2 id="t-snaps" class="sec-title">快照回滚点</h2></div>
-      <span id="left-snap-tag" class="mono muted-text" style="font-size:12px">S1</span>
+  <section class="panel-sec" data-collapsible="snaps">
+    <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
+      <span class="st-sec-head-l">
+        <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        <h2 id="t-snaps" class="sec-title">快照回滚点</h2>
+      </span>
+      <span id="left-snap-tag" class="mono left-field-lbl">S1</span>
     </div>
-    <div id="left-snaps" class="stack" style="gap:4px"></div>
+    <div class="sec-body">
+      <div id="left-snaps" class="stack" style="gap:4px"></div>
+    </div>
   </section>
 </aside>

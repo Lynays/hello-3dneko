@@ -14,6 +14,44 @@ import {
   toast,
   ui,
 } from '../core/store.js';
+import { playKeySound, unlockAudio } from './splash.js';
+
+const LEFT_COL_STORAGE = 'hello3dneko.leftCollapsed';
+const LEFT_SEC_STORAGE = 'hello3dneko.collapsedSecs';
+
+function loadCollapsedSecs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LEFT_SEC_STORAGE) || '{}');
+    return (raw && typeof raw === 'object') ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCollapsedSecs(map) {
+  try { localStorage.setItem(LEFT_SEC_STORAGE, JSON.stringify(map)); } catch {}
+}
+
+export function setLeftColumnCollapsed(collapsed) {
+  const ws = document.querySelector('#studio-view .workspace');
+  if (!ws) return;
+  ws.classList.toggle('is-left-collapsed', Boolean(collapsed));
+  try { localStorage.setItem(LEFT_COL_STORAGE, collapsed ? '1' : '0'); } catch {}
+  const railToggle = $('btn-rail-toggle-left');
+  if (railToggle) {
+    railToggle.setAttribute('aria-pressed', String(!collapsed));
+    railToggle.textContent = collapsed
+      ? (ui.lang === 'en' ? 'Expand Panel »' : '展开左侧栏 »')
+      : (ui.lang === 'en' ? '« Hide Panel' : '« 折叠左侧栏');
+  }
+  // Notify WebGL2 canvas / responsive panels on next frame after CSS grid transition
+  window.dispatchEvent(new Event('resize'));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
+}
+
+export function isLeftColumnCollapsed() {
+  return Boolean(document.querySelector('#studio-view .workspace')?.classList.contains('is-left-collapsed'));
+}
 
 // Keep editor/delete panels mounted across SSE state updates to preserve focus and drafts.
 const stageRows = new Map();
@@ -159,7 +197,7 @@ function renderStages(S, statusNames) {
       if (!elements) {
         const row = document.createElement('div');
         row.className = 'stage-row-wrap';
-        row.innerHTML = `<div class="stage-row"><button type="button" class="stage-row-btn"><span class="stage-row-top"><span class="stage-row-left"><span class="stage-dot"></span><span class="stage-row-code mono"></span><span class="stage-row-label stage-text"></span></span><span class="stage-row-status"></span></span><span class="stage-note stage-text hidden"></span></button><button type="button" class="btn stage-edit"></button><button type="button" class="btn stage-delete"></button></div>`;
+        row.innerHTML = `<div class="stage-row"><button type="button" class="stage-row-btn"><span class="stage-row-top"><span class="stage-row-left"><span class="stage-dot"></span><span class="stage-row-code mono"></span><span class="stage-row-label stage-text"></span></span><span class="stage-row-status"></span></span><span class="stage-note stage-text hidden"></span><span class="st-row-micro-prog" aria-hidden="true"><span class="st-row-micro-fill"></span></span></button><button type="button" class="btn stage-edit"></button><button type="button" class="btn stage-delete"></button></div>`;
         const [pick, edit, remove] = row.querySelectorAll('button');
         pick.dataset.lst = s.id;
         pick.addEventListener('click', () => StudioAPI.selectStage(s.id));
@@ -170,11 +208,12 @@ function renderStages(S, statusNames) {
         const label = pick.querySelector('.stage-row-label');
         const status = pick.querySelector('.stage-row-status');
         const note = pick.querySelector('.stage-note');
+        const microFill = pick.querySelector('.st-row-micro-fill');
         stagesEl.append(row);
-        elements = { row, pick, edit, remove, dot, code, label, status, note };
+        elements = { row, pick, edit, remove, dot, code, label, status, note, microFill };
         stageRows.set(s.id, elements);
       }
-      const { pick, edit, remove, dot, code, label, status, note } = elements;
+      const { pick, edit, remove, dot, code, label, status, note, microFill } = elements;
       const dotCls = (s.status === 'passed' || s.status === 'done')
         ? 'ok'
         : ((s.status === 'blocked' || s.status === 'review') ? 'warn' : 'idle');
@@ -189,6 +228,18 @@ function renderStages(S, statusNames) {
       const stTxt = (statusNames && statusNames[s.status]) || s.status_text;
       status.className = `stage-row-status ${dotCls}`;
       status.textContent = stTxt;
+
+      if (microFill) {
+        const gates = Array.isArray(s.gates) ? s.gates : [];
+        const passedGates = gates.filter((g) => g && g.passed).length;
+        const pct = (s.status === 'passed' || s.status === 'done')
+          ? 100
+          : (gates.length > 0 && passedGates > 0
+            ? Math.round((passedGates / gates.length) * 100)
+            : ((s.status === 'review' || s.status === 'blocked') ? 60 : (s.id === S.active_stage ? 22 : 10)));
+        microFill.style.width = `${pct}%`;
+        microFill.className = `st-row-micro-fill ${dotCls}`;
+      }
 
       note.textContent = s.note || '';
       note.classList.toggle('hidden', !s.note);
@@ -260,6 +311,90 @@ export async function triggerBlenderRender() {
   }
 }
 
+function renderLeftProgressBars(S, st) {
+  const isEn = ui.lang === 'en';
+
+  // 1. Overall Pipeline Completion Bar
+  const stages = Object.values(S.stages || {});
+  const totalStages = stages.length || 1;
+  const doneStages = stages.filter((s) => s.status === 'passed' || s.status === 'done').length;
+  const activeBonus = stages.some((s) => s.status === 'review') ? 0.5 : 0;
+  const pipePct = Math.min(100, Math.round(((doneStages + activeBonus) / totalStages) * 100));
+  const pipeLbl = $('ac-pipe-prog-lbl');
+  const pipeVal = $('ac-pipe-prog-val');
+  const pipeFill = $('ac-pipe-prog-fill');
+  if (pipeLbl) pipeLbl.textContent = isEn ? 'Pipeline Progress' : '管线推进';
+  if (pipeVal) pipeVal.textContent = `${doneStages}/${totalStages} · ${pipePct}%`;
+  if (pipeFill) {
+    pipeFill.style.width = `${pipePct}%`;
+    pipeFill.classList.toggle('is-ok', pipePct >= 100);
+  }
+
+  // 2. Headless Blender & Worker Job Progress Bar
+  const jobs = Array.isArray(S.jobs) ? S.jobs : [];
+  const activeJob = jobs.find((j) => j.status === 'running' || j.status === 'queued')
+    || jobs.find((j) => j.kind === 'blender_render' || j.kind === 'retopo');
+  const bl = S.blender || {};
+  const blLbl = $('ac-bl-prog-lbl');
+  const blVal = $('ac-bl-prog-val');
+  const blFill = $('ac-bl-prog-fill');
+  if (blLbl && blVal && blFill) {
+    if (activeJob && (activeJob.status === 'running' || activeJob.status === 'queued')) {
+      const pct = Math.max(8, Math.min(99, Number(activeJob.progress?.percent ?? 35)));
+      blLbl.textContent = activeJob.progress?.detail || (isEn ? 'Rendering / Processing...' : '实机运算中...');
+      blVal.textContent = `${pct}%`;
+      blFill.style.width = `${pct}%`;
+      blFill.className = 'st-prog-fill is-running';
+    } else if (st.renders && st.renders.length > 0) {
+      blLbl.textContent = isEn ? `Rendered (${st.renders.length} passes)` : `已完成实拍 (${st.renders.length} 轮)`;
+      blVal.textContent = '100%';
+      blFill.style.width = '100%';
+      blFill.className = 'st-prog-fill is-ok';
+    } else if (bl.available && bl.probed) {
+      blLbl.textContent = isEn ? `Blender Ready · ${bl.cycles_device || 'CPU'}` : `实机就绪 · ${bl.cycles_device || 'CPU'}`;
+      blVal.textContent = '50%';
+      blFill.style.width = '50%';
+      blFill.className = 'st-prog-fill';
+    } else if (bl.available) {
+      blLbl.textContent = isEn ? 'Binary Found · Pending Probe' : '已发现程序 · 待探针校验';
+      blVal.textContent = '25%';
+      blFill.style.width = '25%';
+      blFill.className = 'st-prog-fill';
+    } else {
+      blLbl.textContent = isEn ? 'Blender Not Configured' : '未检测到 Blender';
+      blVal.textContent = '0%';
+      blFill.style.width = '0%';
+      blFill.className = 'st-prog-fill is-err';
+    }
+  }
+
+  // 3. Active Stage Acceptance Gate Progress Bar
+  const gates = Array.isArray(st.gates) ? st.gates : [];
+  const passedGates = gates.filter((g) => g && g.passed).length;
+  const gatePct = gates.length ? Math.round((passedGates / gates.length) * 100) : (st.status === 'passed' ? 100 : 0);
+  const gateLbl = $('ac-gate-prog-lbl');
+  const gateVal = $('ac-gate-prog-val');
+  const gateFill = $('ac-gate-prog-fill');
+  if (gateLbl) gateLbl.textContent = isEn ? `${st.short} Acceptance Gate` : `${st.short} 审核门达标`;
+  if (gateVal) gateVal.textContent = `${passedGates}/${gates.length} · ${gatePct}%`;
+  if (gateFill) {
+    gateFill.style.width = `${gatePct}%`;
+    gateFill.className = `st-prog-fill ${gatePct >= 100 ? 'is-ok' : ''}`;
+  }
+
+  // 4. Modular R0 Units Health Progress Bar
+  const units = Array.isArray(S.modular_units) ? S.modular_units : [];
+  const okUnits = units.filter((u) => u.status !== 'alert').length;
+  const unitPct = units.length ? Math.round((okUnits / units.length) * 100) : 0;
+  const uVal = $('ac-units-prog-val');
+  const uFill = $('ac-units-prog-fill');
+  if (uVal) uVal.textContent = `${okUnits}/${units.length} · ${unitPct}%`;
+  if (uFill) {
+    uFill.style.width = `${unitPct}%`;
+    uFill.className = `st-prog-fill ${unitPct >= 100 ? 'is-ok' : (okUnits < units.length ? 'is-warn' : '')}`;
+  }
+}
+
 function renderLeftRail(S, st) {
   if (!S || !st) return;
   const bl = S.blender || {};
@@ -269,6 +404,7 @@ function renderLeftRail(S, st) {
   $('bl-ver').textContent = bl.version === 'pending_probe' ? t('blPendingProbe') : (bl.version || '-');
   $('bl-dev').textContent = bl.cycles_device || '-';
 
+  renderLeftProgressBars(S, st);
   renderStages(S, statusNames);
 
   const snapTag = $('left-snap-tag');
@@ -293,6 +429,57 @@ function renderLeftRail(S, st) {
 export function initLeftRail() {
   $('btn-blender-probe')?.addEventListener('click', () => runProbe($('btn-blender-probe'), null));
   $('btn-blender-render')?.addEventListener('click', triggerBlenderRender);
+
+  // Two-level collapsibility: whole column toggle + per-section accordions
+  $('btn-collapse-left')?.addEventListener('click', () => {
+    unlockAudio();
+    playKeySound();
+    setLeftColumnCollapsed(!isLeftColumnCollapsed());
+  });
+  try {
+    if (localStorage.getItem(LEFT_COL_STORAGE) === '1') {
+      setLeftColumnCollapsed(true);
+    }
+  } catch {}
+
+  const secState = loadCollapsedSecs();
+  document.querySelectorAll('#left-folio-panel section[data-collapsible]').forEach((sec) => {
+    const key = sec.dataset.collapsible;
+    const head = sec.querySelector(':scope > .sec-head.st-sec-toggle');
+    if (!head || !key) return;
+    const applySec = (collapsed) => {
+      sec.classList.toggle('is-collapsed', Boolean(collapsed));
+      head.setAttribute('aria-expanded', String(!collapsed));
+    };
+    if (secState[key]) applySec(true);
+    const toggle = (e) => {
+      if (e.target.closest('button, input, select, a')) return;
+      unlockAudio();
+      playKeySound();
+      const next = !sec.classList.contains('is-collapsed');
+      applySec(next);
+      secState[key] = next;
+      saveCollapsedSecs(secState);
+    };
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggle(e);
+      }
+    });
+  });
+
+  // Keyboard shortcut '[' toggles the left contextual panel
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+    e.preventDefault();
+    unlockAudio();
+    playKeySound();
+    setLeftColumnCollapsed(!isLeftColumnCollapsed());
+  });
 
   window.addEventListener('online', checkStageConnection);
   window.addEventListener('offline', checkStageConnection);

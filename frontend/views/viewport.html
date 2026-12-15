@@ -1,37 +1,23 @@
-<!-- CENTER STAGE & VIEWPORTS -->
+<!-- CENTER DARKBOX STAGE & WEBGL2 VIEWPORT -->
 <section class="col-center">
   <div class="stage-bar">
-    <div class="row" style="flex-wrap:wrap" role="tablist">
+    <div class="row" style="gap:10px" role="tablist">
       <button type="button" data-mode="nodegraph" class="btn mode-btn">
-        <span class="frame-tag" style="padding:0 4px">FLOW</span>
         <span id="t-mode-graph">节点画布</span>
       </button>
       <button type="button" data-mode="turnaround2d" class="btn mode-btn">
-        <span id="t-mode-2d">2D 三视图工坊</span>
+        <span id="t-mode-2d">2D 与隐藏补全</span>
       </button>
       <button type="button" data-mode="blender_live" class="btn mode-btn">
-        <svg class="ic ic-sm ic-layers" viewBox="0 0 24 24">
-          <polygon class="lt" points="12 2 2 7 12 12 22 7 12 2"/>
-          <polyline points="2 12 12 17 22 12"/>
-          <polyline class="lb2" points="2 17 12 22 22 17"/>
-        </svg>
         <span id="t-mode-live">无头 Blender 实拍</span>
       </button>
       <button type="button" data-mode="viewport3d" class="btn mode-btn">
-        <svg class="ic ic-sm ic-cube" viewBox="0 0 24 24">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
-          <polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/>
-        </svg>
-        <span id="t-mode-3d">3D 交互视口</span>
+        <span id="t-mode-3d">WebGL2 3D &amp; 热力图</span>
       </button>
     </div>
 
-    <div class="row" style="flex-wrap:wrap">
+    <div class="row" style="gap:6px">
       <button id="btn-pin-mode" type="button" class="btn">
-        <svg class="ic ic-sm ic-pin" viewBox="0 0 24 24">
-          <path class="pb" d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
-          <circle class="pd" cx="12" cy="10" r="2.5"/>
-        </svg>
         <span id="pin-mode-label">圈注打点（P）</span>
       </button>
       <button id="btn-pins-vis" type="button" class="btn">隐藏图钉</button>
@@ -41,21 +27,21 @@
   <!-- Mode 1: Node Graph -->
   <!-- @include views/node_graph.html -->
 
-  <!-- Mode 2: 2D Turnaround Studio -->
-  <div id="panel-turnaround2d" class="hidden stack" style="flex:1;gap:0">
+  <!-- Mode 2: 2D Turnaround & Hidden Structure Studio -->
+  <div id="panel-turnaround2d" class="hidden stack" style="flex:1;min-height:0;gap:0">
     <div class="sub-bar" style="flex-wrap:wrap;gap:6px">
       <div id="ta-checks-bar" class="row" style="flex-wrap:wrap;gap:5px"></div>
-      <button id="btn-ta-send-3d" type="button" class="btn btn-primary hidden" style="padding:4px 10px;font-size:12px">送入 AI 3D 建模 →</button>
+      <button id="btn-ta-send-3d" type="button" class="btn btn-primary hidden">送入下一步建模 →</button>
     </div>
     <div class="viewport-box" id="ta-stage-box" style="flex-direction:column;gap:10px;padding:12px">
       <div id="ta-empty" style="text-align:center;max-width:440px;padding:24px" class="stack">
-        <div id="t-ta-empty-title" style="font-size:15px;font-weight:600">2D 三视图制造与体检舞台</div>
+        <div id="t-ta-empty-title" style="font-size:15px;font-weight:700">2D 三视图与隐藏结构舞台</div>
         <p id="t-ta-empty-desc" style="font-size:13px;color:var(--fg-secondary);margin:0">
-          在左侧直接上传已有三视图 PNG，或写一句角色/道具简报交由 Agent / 图像接口生成；系统会自动切出 3 张 1024px 白底图并检测对齐精度，支持直接打图钉修改。
+          在左侧上传三视图或补全隐藏结构图（袖窿锚点、腋下插角、内外双层壁），支持直接圈注打点流转给 Agent。
         </p>
       </div>
       <div id="ta-gallery" class="hidden stack" style="width:100%;height:100%;align-items:center;justify-content:center;gap:10px">
-        <img id="ta-main-img" alt="2D Turnaround View" style="max-width:100%;max-height:430px;object-fit:contain;background:#fff;border-radius:8px;border:1px solid var(--border)" draggable="false" />
+        <img id="ta-main-img" alt="2D Turnaround View" style="max-width:100%;max-height:460px;object-fit:contain;background:#fff;border:1px solid var(--border)" draggable="false" />
         <div id="ta-slices-strip" class="row" style="flex-wrap:wrap;justify-content:center;gap:6px"></div>
       </div>
       <div id="ta-pins-layer" class="pins-layer"></div>
@@ -63,25 +49,24 @@
   </div>
 
   <!-- Mode 3: Headless Blender Live Renders -->
-  <div id="panel-blender-live" class="stack" style="flex:1;gap:0">
+  <div id="panel-blender-live" class="stack" style="flex:1;min-height:0;gap:0">
     <div class="sub-bar">
-      <div class="row" id="live-angle-tabs">
+      <div class="row" id="live-angle-tabs" style="gap:5px">
         <button type="button" data-ang="front" class="btn ang-btn btn-active" id="t-ang-front">正面</button>
         <button type="button" data-ang="three_quarter" class="btn ang-btn" id="t-ang-34">3/4 斜侧</button>
         <button type="button" data-ang="back" class="btn ang-btn" id="t-ang-back">背面</button>
       </div>
-      <div id="live-render-meta" class="mono sec-text" style="font-size:12px"></div>
+      <div id="live-render-meta" class="mono sec-text" style="font-size:11px"></div>
     </div>
 
     <div class="viewport-box" id="live-stage-box">
       <div id="live-empty" style="text-align:center;max-width:440px;padding:24px" class="stack">
-        <div id="t-empty-title" style="font-size:15px;font-weight:600">无头 Blender 渲染舞台已就绪</div>
+        <div id="t-empty-title" style="font-size:15px;font-weight:700">无头 Blender 渲染舞台已就绪</div>
         <p id="t-empty-desc" style="font-size:13px;color:var(--fg-secondary);margin:0">
           点击下方按钮将真正跨进程拉起本机无头 Blender（Cycles），渲染三视图并回传拓扑统计，之后可直接在实拍图上打图钉发给 Agent。
         </p>
         <div>
           <button id="btn-quick-render" type="button" class="btn btn-primary">
-            <svg class="ic ic-sm ic-play" viewBox="0 0 24 24"><polygon class="pt" points="6 4 20 12 6 20 6 4"/></svg>
             <span id="t-quick-render">立即用无头 Blender 渲染演示网格</span>
           </button>
         </div>
@@ -91,53 +76,97 @@
     </div>
   </div>
 
-  <!-- Mode 4: Interactive 3D Viewport -->
-  <div id="panel-viewport3d" class="hidden stack" style="flex:1;gap:0">
-    <div class="sub-bar">
-      <div class="row" id="pose-pills"></div>
-      <div class="row" id="shader-pills"></div>
+  <!-- Mode 4: Real WebGL2 Interactive 3D, Seam & Dynamic Heatmap Viewport -->
+  <div id="panel-viewport3d" class="hidden stack" style="flex:1;min-height:0;gap:0">
+    <div class="sub-bar" style="flex-wrap:wrap;gap:6px">
+      <div class="row" id="shader-pills" style="gap:4px"></div>
+      <div class="row" style="gap:5px">
+        <div class="row" id="pose-pills" style="gap:4px"></div>
+        <input id="v3d-glb-file" type="file" accept=".glb" class="hidden" />
+        <button id="btn-v3d-load-glb" type="button" class="btn">载入 .glb</button>
+        <button id="btn-v3d-reset-mesh" type="button" class="btn">R0 袖窿模型</button>
+      </div>
     </div>
     <div class="viewport-box" id="v3d-box">
       <canvas id="v3d-canvas" style="width:100%;height:100%;display:block"></canvas>
       <div id="v3d-pins-layer" class="pins-layer"></div>
-      <div class="viewport-hud mono">
-        <div style="font-weight:600">Interactive 3D Preview</div>
-        <div id="hud-cam">Orbit: 205° / 10° · Zoom: 1.00×</div>
+      <div id="v3d-heat-legend" class="ac-heat-legend mono hidden">
+        <span>动态拉伸热力图 (Stretch)</span>
+        <div class="ac-heat-bar"></div>
+        <div class="between"><span>1.00×</span><span>1.25×</span><span>1.45×</span></div>
+      </div>
+      <div class="ac-webgl-hud mono">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <span id="hud-mesh-label" style="font-weight:700">WebGL2 · R0 Sleeve Assembly</span>
+          <span id="hud-cam">Orbit: 24° / 12° · 1.00×</span>
+          <span id="hud-stretch-pill" class="ac-stretch-pill">峰值 1.08×</span>
+        </div>
+        <div class="ac-hud-sliders">
+          <label class="ac-hud-slider">
+            <span>姿态抬臂</span>
+            <input id="v3d-pose-slider" type="range" min="0" max="105" value="0" />
+            <span id="v3d-pose-val">0°</span>
+          </label>
+          <label class="ac-hud-slider">
+            <span>单元拆解</span>
+            <input id="v3d-explode-slider" type="range" min="0" max="100" value="0" />
+            <span id="v3d-explode-val">0%</span>
+          </label>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Shared Visual Pin Ticket Composer -->
+  <!-- Shared Visual Pin / Vermilion Errata Ticket Composer -->
   <div style="position:relative">
     <div id="pin-composer" class="pin-sheet hidden">
       <div class="between" style="margin-bottom:8px">
-        <span id="t-pin-new" style="font-size:13px;font-weight:600">新建视觉圈注工单（实时同步 MCP）</span>
-        <span id="pin-coord-text" class="mono sec-text" style="font-size:12px"></span>
+        <span id="t-pin-new" style="font-size:13px;font-weight:700">新建朱红勘误图钉（实时同步 MCP / 局部返修）</span>
+        <span id="pin-coord-text" class="mono" style="font-size:12px"></span>
       </div>
-      <div style="display:grid;grid-template-columns:150px 1fr;gap:8px;margin-bottom:10px">
+      <div style="display:grid;grid-template-columns:168px 1fr;gap:8px;margin-bottom:8px">
         <select id="pin-part" class="select">
+          <option value="Right_Sleeve_Armhole">Right_Sleeve_Armhole</option>
+          <option value="Armhole_Gusset">Armhole_Gusset</option>
+          <option value="Cuff_Piping">Cuff_Piping</option>
+          <option value="Bodice_Seam">Bodice_Seam</option>
           <option value="Primary_Mesh">Primary_Mesh</option>
-          <option value="Secondary_Part">Secondary_Part</option>
-          <option value="Detail_Piece">Detail_Piece</option>
           <option value="UV_Material">UV_Material</option>
           <option value="Rig_Physics">Rig_Physics</option>
         </select>
-        <input id="pin-note" class="input" placeholder="Describe the visual issue for your Agent..." />
+        <input id="pin-note" class="input" placeholder="描述红区拉伸、自交或局部返修要求..." />
       </div>
       <div class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px">
-        <span id="t-pin-chips-lbl" style="font-size:11px;color:var(--fg-secondary)">术语速插:</span>
-        <button type="button" data-pin-chip="Sheen" class="btn" style="padding:1px 6px;font-size:11px">Sheen</button>
-        <button type="button" data-pin-chip="Roughness / Metalness" class="btn" style="padding:1px 6px;font-size:11px">Roughness</button>
-        <button type="button" data-pin-chip="Normal Mapping" class="btn" style="padding:1px 6px;font-size:11px">Normal</button>
-        <button type="button" data-pin-chip="Beveled Edges" class="btn" style="padding:1px 6px;font-size:11px">Bevel</button>
-        <button type="button" data-pin-chip="Non-Manifold Geometry" class="btn" style="padding:1px 6px;font-size:11px">Non-Manifold</button>
-        <button type="button" data-pin-chip="Silhouette Detail" class="btn" style="padding:1px 6px;font-size:11px">Silhouette</button>
-        <button type="button" id="btn-pin-glossary" class="btn" style="padding:1px 6px;font-size:11px">更多术语...</button>
+        <span id="t-pin-chips-lbl" style="font-size:11px">术语速插:</span>
+        <button type="button" data-pin-chip="Armhole Gusset" class="btn">腋下插角</button>
+        <button type="button" data-pin-chip="Self-Intersection" class="btn">局部自交</button>
+        <button type="button" data-pin-chip="Seam Loop Alignment" class="btn">接缝环对齐</button>
+        <button type="button" data-pin-chip="Weight Falloff" class="btn">权重过渡</button>
+        <button type="button" data-pin-chip="Non-Manifold Geometry" class="btn">Non-Manifold</button>
+        <button type="button" id="btn-pin-glossary" class="btn">更多术语...</button>
       </div>
-      <div class="row" style="justify-content:flex-end">
+      <div class="row" style="justify-content:flex-end;gap:6px">
         <button id="btn-pin-cancel" type="button" class="btn">取消</button>
-        <button id="btn-pin-save" type="button" class="btn btn-primary">保存工单</button>
+        <button id="btn-pin-save" type="button" class="btn btn-primary">保存勘误工单</button>
       </div>
     </div>
+  </div>
+  <!-- Live Agent Reasoning / Murmur Stream Dock (3 states: minimized / compact / expanded) -->
+  <div id="agent-murmur-dock" class="st-murmur-dock" aria-live="polite">
+    <div class="st-murmur-head">
+      <div class="st-murmur-head-l">
+        <span id="murmur-pulse" class="st-murmur-dot"></span>
+        <span id="murmur-title" class="st-murmur-title">模型思考流</span>
+        <span id="murmur-agent-tag" class="st-murmur-chip mono">MCP · default · 自动</span>
+        <span id="murmur-latest-inline" class="st-murmur-inline-preview mono hidden"></span>
+      </div>
+      <div class="st-murmur-actions">
+        <span id="murmur-state-pill" class="st-murmur-state mono">待命中</span>
+        <button id="btn-murmur-expand" type="button" class="st-murmur-btn" title="展开/标准高度">展开</button>
+        <button id="btn-murmur-min" type="button" class="st-murmur-btn" title="收成单行">收起</button>
+        <button id="btn-murmur-stream" type="button" class="st-murmur-btn" title="切换到右侧完整实时流">全部流 →</button>
+      </div>
+    </div>
+    <div id="murmur-feed" class="st-murmur-feed mono"></div>
   </div>
 </section>

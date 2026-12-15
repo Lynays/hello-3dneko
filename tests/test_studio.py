@@ -2069,6 +2069,128 @@ class StudioServerTests(unittest.TestCase):
         persisted = json.loads((Path(self._tmp.name) / "studio_state.json").read_text(encoding="utf-8"))
         self.assertEqual(persisted["custom_blender_exe"], str(fake_blender.resolve()))
 
+    def test_modular_7_pipeline_units_and_stage_glb(self) -> None:
+        code, st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "modular_7"})
+        self.assertEqual(code, 200)
+        self.assertEqual(st["workflow_preset"], "modular_7")
+        self.assertEqual(
+            list(st["stages"].keys()),
+            [
+                "m1_turnaround",
+                "m2_hidden",
+                "m3_units",
+                "m4_model",
+                "m5_assemble",
+                "m6_heatmap",
+                "m7_repair",
+            ],
+        )
+        self.assertGreaterEqual(len(st["modular_units"]), 6)
+
+        # Upsert custom minimal modeling unit and select it
+        code, created = _req(
+            f"{self.base_url}/api/modular/units",
+            method="POST",
+            body={"name": "左侧星光发束", "anchor": "R0_Head_Left", "quads": 1480, "seam_loops": 24, "status": "alert", "stretch": 1.36},
+        )
+        self.assertEqual(code, 200)
+        uid = created["unit"]["id"]
+        self.assertEqual(created["state"]["active_unit_id"], uid)
+
+        # Stage GLB streaming endpoint serves real binary GLB attached to stage
+        glb_path = _write_minimal_glb(Path(self._tmp.name) / "sleeve_r0.glb")
+        self.manager.stages["m5_assemble"]["asset_path"] = str(glb_path)
+        with urllib.request.urlopen(f"{self.base_url}/api/stage/glb/m5_assemble", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Type"), "model/gltf-binary")
+            raw = resp.read()
+            self.assertTrue(raw.startswith(b"glTF"))
+
+        # Delete custom unit cleanly
+        code, after_del = _req(f"{self.base_url}/api/modular/units/{uid}", method="DELETE")
+        self.assertEqual(code, 200)
+        self.assertFalse(any(u["id"] == uid for u in after_del["modular_units"]))
+
+    def test_model_reasoning_efforts_and_gpt_infinite_mode(self) -> None:
+        # 1. Codex / GPT infinite thinking mode persists & maps safely for CLI + task pack
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "codex_cli", "model": "gpt-6.3-astra", "effort": "infinite"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_models"]["codex_cli"], "gpt-6.3-astra")
+        self.assertEqual(st["active_efforts"]["codex_cli"], "infinite")
+
+        argv = self.manager._inject_model_flag("codex_cli", ["codex", "exec", "-"])
+        self.assertIn("model_reasoning_effort=max", argv)
+        self.assertIn("model_reasoning_summary=detailed", argv)
+        self.assertIn("--model", argv)
+        self.assertIn("gpt-6.3-astra", argv)
+
+        self.manager.select_agent("codex_cli")
+        _, pack = self.manager.build_task_pack("s1")
+        self.assertEqual(pack["reasoning_effort"], "infinite")
+        self.assertTrue(pack["infinite_thinking"])
+
+        # 2. Claude Code native xhigh & max pass-through verbatim (no lossy rewrite)
+        for claude_eff in ("low", "medium", "high", "xhigh", "max"):
+            code, st = _req(
+                f"{self.base_url}/api/preferences",
+                method="POST",
+                body={"agent_id": "claude_cli", "model": "claude-opus-5-5", "effort": claude_eff},
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(st["active_efforts"]["claude_cli"], claude_eff)
+            c_argv = self.manager._inject_model_flag("claude_cli", ["claude", "-p", "hi"])
+            self.assertIn("--effort", c_argv)
+            self.assertEqual(c_argv[c_argv.index("--effort") + 1], claude_eff)
+
+        # 3. Non-6.3-Astra GPT models must NOT keep infinite mode (clamped safely to max)
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "codex_cli", "model": "gpt-6.2-sol", "effort": "infinite"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_models"]["codex_cli"], "gpt-6.2-sol")
+        self.assertEqual(st["active_efforts"]["codex_cli"], "max")
+        _, pack2 = self.manager.build_task_pack("s1")
+        self.assertFalse(pack2["infinite_thinking"])
+
+        # 4. Gemini CLI effort persists in payload without injecting unsupported CLI flags
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "gemini_cli", "model": "gemini-4-neon", "effort": "high"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_efforts"]["gemini_cli"], "high")
+        g_argv = self.manager._inject_model_flag("gemini_cli", ["gemini", "-p", "hi"])
+        self.assertNotIn("--effort", g_argv)
+        self.assertIn("gemini-4-neon", g_argv)
+
+    def test_blank_release_and_two_open_source_presets(self) -> None:
+        # Fresh release workspace starts completely blank (0 mock units, 0 tickets)
+        code, init_st = _req(f"{self.base_url}/api/state")
+        self.assertEqual(code, 200)
+        self.assertEqual(init_st["modular_units"], [])
+        self.assertTrue(all(len(s["tickets"]) == 0 for s in init_st["stages"].values()))
+
+        # Preset 1: Vintage Van (3D Gaussian Splatting)
+        code, gs_st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "gaussian_van"})
+        self.assertEqual(code, 200)
+        self.assertEqual(gs_st["workflow_preset"], "gaussian_van")
+        self.assertEqual(list(gs_st["stages"].keys()), ["g1_capture", "g2_sfm", "g3_splat", "g4_extract", "g5_deliver"])
+        self.assertEqual(gs_st["modular_units"], [])
+
+        # Preset 2: Agent From-Scratch Modular (blank units, ready for agent decomposition)
+        code, sc_st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "agent_scratch"})
+        self.assertEqual(code, 200)
+        self.assertEqual(sc_st["workflow_preset"], "agent_scratch")
+        self.assertEqual(len(sc_st["stages"]), 7)
+        self.assertEqual(sc_st["modular_units"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
