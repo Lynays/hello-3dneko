@@ -21,6 +21,18 @@ const PRESET_DEFAULT_TITLES: Record<string, string> = {
   s2_mesh: '几何重拓扑与清理',
   s3_tex: 'UV 烘焙与高清精修',
   s4_qc: '绑骨物理与导出终验',
+  m1_turnaround: '三视图定型',
+  m2_hidden: 'GPT ImageGen 补全隐藏结构',
+  m3_units: '最小建模单元拆分',
+  m4_model: '独立四边面建模',
+  m5_assemble: '接口环拼接总装',
+  m6_heatmap: '动态形变热力图',
+  m7_repair: '局部外科返修',
+  g1_capture: '老式小面包 · 环绕采集与抽帧',
+  g2_sfm: 'COLMAP 位姿与稀疏点云',
+  g3_splat: '3DGS 训练与浮空噪点清理',
+  g4_extract: '2DGS/SuGaR 提取与漆面补洞',
+  g5_deliver: '无头 Blender 复核与交付',
 };
 
 export function isCustomStageTitle(stage: Pick<StudioStage, 'id' | 'title'> | null | undefined): boolean {

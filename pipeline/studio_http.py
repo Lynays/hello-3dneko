@@ -259,7 +259,7 @@ def make_handler(
             if path == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.2"},
+                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.3"},
                 )
                 return
 
@@ -397,6 +397,16 @@ def make_handler(
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "render file not found"})
                 return
 
+            if path.startswith("/api/stage/glb/"):
+                sid = urllib.parse.unquote(path[len("/api/stage/glb/") :]).strip()
+                loaded = manager.load_stage_glb_bytes(sid)
+                if loaded is not None:
+                    _, glb_bytes = loaded
+                    self._send_bytes(HTTPStatus.OK, "model/gltf-binary", glb_bytes)
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "stage GLB asset not found"})
+                return
+
             if path.startswith("/api/workspace/media/"):
                 parts = path[len("/api/workspace/media/") :].split("/")
                 if len(parts) == 3 and parts[0] in ("turnarounds", "modeling") and all(safe_name_re().match(p) for p in parts):
@@ -456,6 +466,14 @@ def make_handler(
 
                 if path == "/api/workflow/preset":
                     self._send_json(HTTPStatus.OK, manager.apply_workflow_preset(str(body.get("preset", ""))))
+                    return
+
+                if path == "/api/modular/units":
+                    self._send_json(HTTPStatus.OK, manager.upsert_modular_unit(body if isinstance(body, dict) else {}))
+                    return
+
+                if path == "/api/modular/units/select":
+                    self._send_json(HTTPStatus.OK, manager.select_modular_unit(str(body.get("unit_id", ""))))
                     return
 
                 if path == "/api/turnaround/prompt":
@@ -599,7 +617,7 @@ def make_handler(
                     res = manager.dispatch_to_agent(
                         stage_id=str(body.get("stage_id") or manager.active_stage),
                         agent_id=body.get("agent_id"),
-                        instruction=str(body.get("instruction", "")),
+                        instruction=str(body.get("instruction") or body.get("extra_instruction") or ""),
                         mode=str(body.get("mode", "dry_run")),
                     )
                     self._send_json(HTTPStatus.OK, res)
@@ -715,6 +733,10 @@ def make_handler(
                 if path.startswith("/api/stages/"):
                     stage_id = urllib.parse.unquote(path.removeprefix("/api/stages/"))
                     self._send_json(HTTPStatus.OK, manager.delete_stage(stage_id))
+                    return
+                if path.startswith("/api/modular/units/"):
+                    uid = urllib.parse.unquote(path.removeprefix("/api/modular/units/"))
+                    self._send_json(HTTPStatus.OK, manager.delete_modular_unit(uid))
                     return
                 if path.startswith("/api/tickets/"):
                     parts = path[len("/api/tickets/") :].split("/")

@@ -4,6 +4,7 @@ import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
 import type { ModelingProviderId } from '../../types/studio';
+import { CollapsibleSection } from './CollapsibleSection';
 
 const ACTION_LABELS: Record<ModelingProviderId, Array<{ id: string; zh: string; en: string }>> = {
   hunyuan3d: [
@@ -218,25 +219,24 @@ export function ModelingCard() {
   };
 
   return (
-    <section id="left-modeling-card" className={`panel-sec stack ${showCard ? '' : 'hidden'}`.trim()}>
-      <div className="sec-head" style={{ marginBottom: 0 }}>
-        <div className="row" style={{ gap: 6, minWidth: 0 }}>
-          <span className="frame-tag frame-tag-accent">N3</span>
-          <h2 id="t-mod-title" className="sec-title" style={{ whiteSpace: 'nowrap' }}>
-            {t('modTitle')}
-          </h2>
-        </div>
+    <CollapsibleSection
+      id="left-modeling-card"
+      sectionKey="modeling"
+      titleId="t-mod-title"
+      title={t('modTitle')}
+      headerRight={
         <span
           id="mod-provider-badge"
           className={`badge mono ${found?.available ? 'badge-ok' : 'badge-warn'}`}
-          style={{ fontSize: 10, whiteSpace: 'nowrap' }}
           title={String(found?.executable_label || '')}
         >
           {found ? (found.available ? (isEn ? 'Ready' : '已就绪') : isEn ? 'Set Key' : '待配密钥') : '-'}
         </span>
-      </div>
-      <div className="stack" style={{ gap: 7 }}>
-        <div id="mod-images-summary" style={{ fontSize: 11, color: 'var(--fg-secondary)' }}>
+      }
+      hidden={!showCard}
+      bodyGap={7}
+    >
+      <div id="mod-images-summary" className="left-field-lbl">
           {sliceCount > 0
             ? isEn
               ? `${sliceCount} turnaround slice(s) bound`
@@ -413,7 +413,6 @@ export function ModelingCard() {
             {t('modSubmitBtn')}
           </button>
         </div>
-      </div>
-    </section>
+    </CollapsibleSection>
   );
 }

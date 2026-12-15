@@ -24,8 +24,12 @@ import {
   buildNodeModels,
   computeFitTransform,
   fallbackPortPoint,
+  getActiveGraphEdges,
   type Point2D,
 } from './graphMath';
+import { StudioAPI } from '../../transport/studioApi';
+import type { CenterMode } from '../../types/studio';
+import type { ViewportShader } from '../../stores/uiStore';
 
 interface LinkingSession {
   nodeId: string;
@@ -43,6 +47,7 @@ export function NodeGraphCanvas() {
   const { lang, t } = useI18n();
   const isEn = lang === 'en';
   const serverState = useServerStore((s) => s.serverState);
+  const setServerState = useServerStore((s) => s.setServerState);
   const activeStage = selectActiveStage(serverState);
 
   const centerMode = useUiStore((s) => s.centerMode);
@@ -50,6 +55,10 @@ export function NodeGraphCanvas() {
   const setRightTab = useUiStore((s) => s.setRightTab);
   const openGlossary = useUiStore((s) => s.openGlossary);
   const setPinMode = useUiStore((s) => s.setPinMode);
+  const setShader = useUiStore((s) => s.setShader);
+  const setExplode = useUiStore((s) => s.setExplode);
+  const setPoseDeg = useUiStore((s) => s.setPoseDeg);
+  const requestViewportMesh = useUiStore((s) => s.requestViewportMesh);
   const taBriefDraft = useUiStore((s) => s.taBriefDraft);
   const showToast = useUiStore((s) => s.showToast);
 
@@ -118,8 +127,13 @@ export function NodeGraphCanvas() {
   const smoothTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSmoothNonceRef = useRef<number>(smoothPanNonce);
   const hasAutoFittedRef = useRef(false);
+  const lastGraphPresetRef = useRef<string | undefined>(undefined);
 
   const isVisible = centerMode === 'nodegraph';
+  const activeEdges = useMemo(
+    () => getActiveGraphEdges(serverState?.workflow_preset, edges),
+    [serverState?.workflow_preset, edges],
+  );
 
   useEffect(() => {
     hydrateFromServer(serverState);
@@ -127,16 +141,16 @@ export function NodeGraphCanvas() {
 
   const models = useMemo(() => {
     if (!serverState) return [];
-    return buildNodeModels(serverState, activeStage, customNodes, nodePorts, edges, {
+    return buildNodeModels(serverState, activeStage, customNodes, nodePorts, activeEdges, {
       lang,
       briefDraft: taBriefDraft,
     });
-  }, [serverState, activeStage, customNodes, nodePorts, edges, lang, taBriefDraft]);
+  }, [serverState, activeStage, customNodes, nodePorts, activeEdges, lang, taBriefDraft]);
 
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
-  const edgesRef = useRef(edges);
-  edgesRef.current = edges;
+  const edgesRef = useRef(activeEdges);
+  edgesRef.current = activeEdges;
 
   const getPortPointDom = useCallback((nodeId: string, portId: string, side: 'in' | 'out'): Point2D => {
     const world = worldRef.current;
@@ -169,7 +183,7 @@ export function NodeGraphCanvas() {
   const recomputeEdgesState = useCallback(() => {
     const validIds = new Set(models.map((m) => m.id));
     const list: ComputedEdgeRender[] = [];
-    for (const edge of edges) {
+    for (const edge of activeEdges) {
       if (!validIds.has(edge.from) || !validIds.has(edge.to)) continue;
       const p1 = getPortPointDom(edge.from, edge.fromPort, 'out');
       const p2 = getPortPointDom(edge.to, edge.toPort, 'in');
@@ -177,7 +191,7 @@ export function NodeGraphCanvas() {
       list.push({ edge, d: geom.d, mid: geom.mid });
     }
     setComputedEdges(list);
-  }, [edges, getPortPointDom, models]);
+  }, [activeEdges, getPortPointDom, models]);
 
   const recomputeEdgesRef = useRef(recomputeEdgesState);
   recomputeEdgesRef.current = recomputeEdgesState;
@@ -301,9 +315,14 @@ export function NodeGraphCanvas() {
     if (!isVisible) return;
     if (dragRef.current || linkingRef.current?.isDrag) return;
     recomputeEdgesState();
-  }, [isVisible, models, edges, positions, panX, panY, zoom, recomputeEdgesState]);
+  }, [isVisible, models, activeEdges, positions, panX, panY, zoom, recomputeEdgesState]);
 
   useEffect(() => {
+    const preset = serverState?.workflow_preset;
+    if (preset !== lastGraphPresetRef.current) {
+      lastGraphPresetRef.current = preset;
+      hasAutoFittedRef.current = false;
+    }
     if (!isVisible || !models.length) return;
     if (!hasAutoFittedRef.current) {
       hasAutoFittedRef.current = true;
@@ -311,7 +330,7 @@ export function NodeGraphCanvas() {
       return () => cancelAnimationFrame(raf);
     }
     return undefined;
-  }, [isVisible, models.length, fitCanvas]);
+  }, [isVisible, models.length, serverState?.workflow_preset, fitCanvas]);
 
   useEffect(() => {
     if (!isVisible || fitRequestNonce === 0) return;
@@ -619,6 +638,31 @@ export function NodeGraphCanvas() {
   };
 
   const handleNodeAction = (act: string) => {
+    if (act.startsWith('mod_stage:')) {
+      const [, sid, mode, shaderArg, expStr, poseStr] = act.split(':');
+      if (sid) {
+        void StudioAPI.selectStage(sid)
+          .then(setServerState)
+          .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
+      }
+      if (shaderArg === 'van') {
+        requestViewportMesh('vintage_van');
+      } else if (
+        shaderArg === 'clay' ||
+        shaderArg === 'wire' ||
+        shaderArg === 'seam' ||
+        shaderArg === 'heat' ||
+        shaderArg === 'toon'
+      ) {
+        setShader(shaderArg as ViewportShader);
+      }
+      if (expStr !== undefined && expStr !== '') setExplode((Number(expStr) || 0) / 100);
+      if (poseStr !== undefined && poseStr !== '') setPoseDeg(Number(poseStr) || 0);
+      if (mode === 'nodegraph' || mode === 'turnaround2d' || mode === 'blender_live' || mode === 'viewport3d') {
+        setCenterMode(mode as CenterMode);
+      }
+      return;
+    }
     if (act.startsWith('run_skill:') || act.startsWith('view_skill:')) {
       const nodeId = act.split(':')[1];
       const cn = customNodes.find((n) => n.id === nodeId);
@@ -788,7 +832,20 @@ export function NodeGraphCanvas() {
                 node={n}
                 pos={positions[n.id] || DEFAULT_POSITIONS[n.id] || { x: 80, y: 80 }}
                 isSelected={selectedId === n.id}
-                onSelect={selectNode}
+                onSelect={(nid) => {
+                  selectNode(nid);
+                  const preset = serverState?.workflow_preset;
+                  if (
+                    (preset === 'modular_7' || preset === 'agent_scratch' || preset === 'gaussian_van') &&
+                    serverState?.stages &&
+                    Object.prototype.hasOwnProperty.call(serverState.stages, nid) &&
+                    serverState.active_stage !== nid
+                  ) {
+                    void StudioAPI.selectStage(nid)
+                      .then(setServerState)
+                      .catch(() => {});
+                  }
+                }}
                 onHeadPointerDown={handleHeadPointerDown}
                 onHeadPointerMove={handleHeadPointerMove}
                 onHeadPointerUp={handleHeadPointerUp}
@@ -821,8 +878,8 @@ export function NodeGraphCanvas() {
         <div className="ng-hud mono">
           <span id="ng-hud-stats">
             {isEn
-              ? `${models.length} Nodes · ${totalPorts} Ports · ${edges.length} Links · Drag ports to wire · BY GuanXuanCS`
-              : `${models.length} 节点 · ${totalPorts} 接入点 · ${edges.length} 连线 · 拖拽端口自由连线 · BY GuanXuanCS`}
+              ? `${models.length} Nodes · ${totalPorts} Ports · ${activeEdges.length} Links · Drag ports to wire · BY GuanXuanCS`
+              : `${models.length} 节点 · ${totalPorts} 接入点 · ${activeEdges.length} 连线 · 拖拽端口自由连线 · BY GuanXuanCS`}
           </span>
         </div>
       </div>

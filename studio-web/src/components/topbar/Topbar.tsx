@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { version } from '../../../package.json';
 import { useI18n } from '../../i18n/useI18n';
 import { isCustomStageTitle, selectActiveAgent, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
-import { ChevronIcon, CubeIcon, LinkIcon } from '../icons/StudioIcons';
+import { fireTactileFeedback } from '../../utils/tactileFeedback';
+import { ChevronIcon, CubeIcon } from '../icons/StudioIcons';
 import { effortLabel } from '../shared/ModelPicker';
 import { AgentDrawer } from './AgentDrawer';
 
@@ -15,6 +16,7 @@ export interface TopbarProps {
 
 export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
   const { lang, t } = useI18n();
+  const isEn = lang === 'en';
   const serverState = useServerStore((s) => s.serverState);
   const sseStatus = useServerStore((s) => s.sseStatus);
   const setServerState = useServerStore((s) => s.setServerState);
@@ -23,19 +25,34 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
   const setRightTab = useUiStore((s) => s.setRightTab);
   const openGlossary = useUiStore((s) => s.openGlossary);
   const showToast = useUiStore((s) => s.showToast);
+  const triggerFolioTransition = useUiStore((s) => s.triggerFolioTransition);
+  const setAuthorEggOpen = useUiStore((s) => s.setAuthorEggOpen);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [eggCharging, setEggCharging] = useState(false);
+  const eggClicksRef = useRef(0);
+  const eggTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (eggTimerRef.current) clearTimeout(eggTimerRef.current);
+    };
+  }, []);
 
   const ag = selectActiveAgent(serverState);
   const bl = serverState?.blender;
   const activeModel = (ag && serverState?.active_models?.[ag.id]) || '';
   const activeEffort = (ag && serverState?.active_efforts?.[ag.id]) || '';
   const stageList = Object.values(serverState?.stages || {});
-  const isLifePreset = serverState?.workflow_preset === 'lifecycle_5';
+  const preset = serverState?.workflow_preset || 'classic_3';
+  const isClassicPreset = preset === 'classic_3';
+  const isGaussianPreset = preset === 'gaussian_van' || preset === 'lifecycle_5';
+  const isModularPreset = preset === 'agent_scratch' || preset === 'modular_7';
+
   const runningCount = (serverState?.active_jobs || []).filter((j) => j.status === 'running').length;
   const mcpHold = Boolean(serverState?.mcp_dispatch_hold);
-  const monitorLabel = `${lang === 'en' ? 'Monitor' : '任务监控'}${
-    mcpHold ? (lang === 'en' ? ' · HOLD' : ' · 已暂停') : runningCount > 0 ? ` (${runningCount})` : ''
+  const monitorLabel = `${isEn ? 'Monitor' : '监控'}${
+    mcpHold ? (isEn ? ' · HOLD' : ' · 暂停') : runningCount > 0 ? ` (${runningCount})` : ''
   }`;
 
   const handleToggleLang = async () => {
@@ -48,12 +65,49 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
     }
   };
 
-  const handlePreset = async (preset: 'classic_3' | 'lifecycle_5') => {
+  const handlePreset = async (
+    nextPreset: 'classic_3' | 'gaussian_van' | 'agent_scratch',
+    el: HTMLButtonElement,
+  ) => {
+    fireTactileFeedback(el, 'key');
     try {
-      const updated = await StudioAPI.applyWorkflowPreset(preset);
+      const updated = await StudioAPI.applyWorkflowPreset(nextPreset);
       setServerState(updated);
+      triggerFolioTransition();
+      if (nextPreset === 'classic_3') {
+        showToast(isEn ? 'Switched to Blank Release Canvas' : '已切换至「空白画布」');
+      } else if (nextPreset === 'gaussian_van') {
+        showToast(
+          isEn
+            ? 'Loaded Preset 1: Vintage Van (3DGS)'
+            : '已载入预设 1：老式小面包（3DGS 高斯泼溅）',
+        );
+      } else {
+        showToast(
+          isEn
+            ? 'Loaded Preset 2: Agent From-Scratch Modular Pipeline'
+            : '已载入预设 2：Agent 平地起模（从零 7 步拼装）',
+        );
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
+    }
+  };
+
+  const handleAuthorEggClick = () => {
+    eggClicksRef.current += 1;
+    if (eggTimerRef.current) clearTimeout(eggTimerRef.current);
+    eggTimerRef.current = setTimeout(() => {
+      eggClicksRef.current = 0;
+      setEggCharging(false);
+    }, 2000);
+    if (eggClicksRef.current >= 3 && eggClicksRef.current < 5) {
+      setEggCharging(true);
+    }
+    if (eggClicksRef.current >= 5) {
+      eggClicksRef.current = 0;
+      setEggCharging(false);
+      setAuthorEggOpen(true);
     }
   };
 
@@ -83,7 +137,15 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
           <div>
             <h1 className="brand-title">Hello 3DNeko Studio</h1>
             <div className="brand-sub">
-              <span className="frame-tag frame-tag-accent">v{version} · BY GuanXuanCS</span>
+              <button
+                id="btn-author-egg"
+                type="button"
+                className={`ac-ver-tag st-egg-trigger ${eggCharging ? 'is-charging' : ''}`.trim()}
+                title={`Hello 3DNeko Studio v${version} · BY GuanXuanCS`}
+                onClick={handleAuthorEggClick}
+              >
+                {`v${version} · BY GuanXuanCS`}
+              </button>
               <span
                 id="top-blender-badge"
                 className={`badge ${bl?.available ? 'badge-ok' : 'badge-err'}`}
@@ -102,55 +164,62 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
           </div>
         </div>
 
-        <div className="box-group">
-          <nav className="stepper" id="stage-stepper" aria-label="Pipeline Stages">
-            {stageList.map((s) => {
-              const displayLabel = isCustomStageTitle(s) ? s.title || s.short : s.short;
-              const isActive = s.id === serverState?.active_stage;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-st={s.id}
-                  className={`step-btn ${isActive ? 'active' : ''}`.trim()}
-                  aria-pressed={isActive}
-                  title={s.note ? `${s.title || s.short}\n${s.note}` : s.title || s.short}
-                  onClick={() => {
-                    void StudioAPI.selectStage(s.id)
-                      .then(setServerState)
-                      .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
-                  }}
-                >
-                  <span className="mono stage-text">{displayLabel}</span>
-                </button>
-              );
-            })}
-          </nav>
-          <div className="row" style={{ gap: 3 }}>
-            <button
-              id="btn-preset-classic"
-              type="button"
-              className={`btn ${!isLifePreset ? 'btn-active' : ''}`.trim()}
-              style={{ padding: '3px 7px', fontSize: 11 }}
-              title="经典 S1-S3 通用槽位"
-              onClick={() => void handlePreset('classic_3')}
-            >
-              {t('presetClassic')}
-            </button>
-            <button
-              id="btn-preset-lifecycle"
-              type="button"
-              className={`btn ${isLifePreset ? 'btn-active' : ''}`.trim()}
-              style={{ padding: '3px 7px', fontSize: 11 }}
-              title="2D三视图 -> AI 3D -> 拓扑 -> UV -> 终验"
-              onClick={() => void handlePreset('lifecycle_5')}
-            >
-              {t('presetLife')}
-            </button>
-          </div>
+        <div className="ac-route-switch" role="group" aria-label="Workflow Presets">
+          <button
+            id="btn-preset-classic"
+            type="button"
+            className={`ac-route-btn ${isClassicPreset ? 'btn-active' : ''}`.trim()}
+            title="空空如也 · 极简空白起始画布"
+            onClick={(e) => void handlePreset('classic_3', e.currentTarget)}
+          >
+            {t('presetClassic')}
+          </button>
+          <button
+            id="btn-preset-lifecycle"
+            type="button"
+            className={`ac-route-btn ${isGaussianPreset ? 'btn-active' : ''}`.trim()}
+            title="预设 1 · 老式小面包（多视角采集 → COLMAP → 3DGS 高斯泼溅 → 网格提取 → 交付）"
+            onClick={(e) => void handlePreset('gaussian_van', e.currentTarget)}
+          >
+            {t('presetLife')}
+          </button>
+          <button
+            id="btn-preset-modular"
+            type="button"
+            className={`ac-route-btn ${isModularPreset ? 'btn-active' : ''}`.trim()}
+            title="预设 2 · Agent 平地起模（三视图 → 补全隐藏结构 → 最小单元 → 独立起模 → 拼接 → 热力图 → 局部返修）"
+            onClick={(e) => void handlePreset('agent_scratch', e.currentTarget)}
+          >
+            {t('presetModular')}
+          </button>
         </div>
 
-        <div className="box-group" style={{ flexWrap: 'wrap' }}>
+        {/* Kept as hidden semantic mirror for existing scripts/tests */}
+        <nav className="stepper hidden" id="stage-stepper" aria-hidden="true">
+          {stageList.map((s) => {
+            const displayLabel = isCustomStageTitle(s) ? s.title || s.short : s.short;
+            const isActive = s.id === serverState?.active_stage;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                data-st={s.id}
+                className={`step-btn ${isActive ? 'active' : ''}`.trim()}
+                aria-pressed={isActive}
+                title={s.note ? `${s.title || s.short}\n${s.note}` : s.title || s.short}
+                onClick={() => {
+                  void StudioAPI.selectStage(s.id)
+                    .then(setServerState)
+                    .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
+                }}
+              >
+                <span className="mono stage-text">{displayLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="ac-top-actions">
           <button
             id="btn-open-glossary"
             type="button"
@@ -158,7 +227,7 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
             title="125+ 图形学与 3D 术语库（快捷键 K）"
             onClick={handleOpenGlossary}
           >
-            {t('glossaryBtn')}
+            {isEn ? 'Glossary' : '术语库'}
           </button>
           <button
             id="btn-open-monitor"
@@ -173,14 +242,14 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
             id="btn-open-setup"
             type="button"
             className="btn"
-            title="打开首次部署检测页"
+            title="重新打开部署向导"
             onClick={() => {
               void StudioAPI.resetOnboarding()
                 .then(setServerState)
                 .catch((err) => showToast(err instanceof Error ? err.message : String(err), true));
             }}
           >
-            {t('setupBtn')}
+            {isEn ? 'Guide' : '引导'}
           </button>
           <button
             id="btn-lang"
@@ -188,25 +257,24 @@ export function Topbar({ onOpenGlossary, onOpenMonitor }: TopbarProps) {
             className="btn mono"
             onClick={() => void handleToggleLang()}
           >
-            {t('langBtn')}
+            {isEn ? '中/EN' : '中/EN'}
           </button>
           <button id="btn-theme" type="button" className="btn" onClick={() => toggleTheme()}>
-            {t('themeBtn')}
+            {isEn ? 'Theme' : '明/暗'}
           </button>
           <button
             id="btn-agent-dock"
             type="button"
             className={`btn ${drawerOpen ? 'is-open' : ''}`.trim()}
             aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen((v) => !v)}
+            onClick={(e) => {
+              fireTactileFeedback(e.currentTarget, 'key');
+              setDrawerOpen((v) => !v);
+            }}
           >
-            <LinkIcon style={{ color: 'var(--primary)' }} />
+            <span id="dock-dot" className={`ac-dock-dot ${ag?.available ? '' : 'warn'}`.trim()} />
             <span id="dock-active-name">{ag?.name || 'MCP Agent Bridge'}</span>
-            <span
-              id="dock-model-pill"
-              className="badge mono"
-              style={{ maxWidth: 128, overflow: 'hidden', textOverflow: 'ellipsis' }}
-            >
+            <span id="dock-model-pill" className="ac-dock-model mono">
               {activeModel || 'default'}
             </span>
             <span id="dock-effort-pill" className="badge mono">

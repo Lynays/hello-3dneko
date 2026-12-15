@@ -9,12 +9,18 @@ export function ToastBanner() {
       className={`${toast ? '' : 'hidden '}badge ${toast?.isErr ? 'badge-err' : 'badge-ok'}`.trim()}
       style={{
         position: 'fixed',
-        bottom: 18,
-        right: 18,
+        top: 62,
+        left: '50%',
+        transform: 'translateX(-50%)',
         zIndex: 120,
         justifyContent: 'center',
-        padding: '6px 10px',
-        borderRadius: 8,
+        padding: '6px 14px',
+        borderRadius: 999,
+        backdropFilter: 'blur(12px)',
+        WebkitBackdropFilter: 'blur(12px)',
+        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.42)',
+        pointerEvents: 'none',
+        maxWidth: 'min(520px, 86vw)',
       }}
     >
       {toast?.msg || ''}

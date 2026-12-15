@@ -5,7 +5,9 @@ import { selectActiveAgent, selectActiveStage, useServerStore } from '../../stor
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
 import { badgeCls, ticketBadgeCls } from '../../utils/studioFormat';
-import { CheckIcon, CopyIcon, SendIcon } from '../icons/StudioIcons';
+import { fireTactileFeedback } from '../../utils/tactileFeedback';
+import { CheckIcon, CopyIcon } from '../icons/StudioIcons';
+import { ConicHalo } from '../shared/ConicHalo';
 
 const METRIC_GLOSSARY_MAP: Record<string, string> = {
   'Mesh Faces': 'Quad Topology',
@@ -106,13 +108,10 @@ export function DispatchTab() {
       style={{ flex: 1, minHeight: 0 }}
     >
       <div className="frame-box">
-        <div className="sec-head" style={{ marginBottom: 0 }}>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="frame-tag">DATA</span>
-            <h3 id="t-metrics" className="sec-title">
-              {t('metrics')}
-            </h3>
-          </div>
+        <div className="between">
+          <h3 id="t-metrics" className="sec-title">
+            {t('metrics')}
+          </h3>
           <span
             id="stage-status-badge"
             className={`badge ${badgeCls(activeStage?.status || 'pending')}`.trim()}
@@ -150,13 +149,10 @@ export function DispatchTab() {
       </div>
 
       <div className="frame-box" style={{ flex: 1, minHeight: 110 }}>
-        <div className="sec-head" style={{ marginBottom: 0 }}>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="frame-tag">PINS</span>
-            <h3 id="t-tickets" className="sec-title">
-              {t('tickets')}
-            </h3>
-          </div>
+        <div className="between">
+          <h3 id="t-tickets" className="sec-title">
+            {t('tickets')}
+          </h3>
           <span id="tickets-count" className="mono sec-text" style={{ fontSize: 12 }}>
             {tickets.length}
           </span>
@@ -165,7 +161,7 @@ export function DispatchTab() {
         <div
           id="tickets-list"
           className="stack"
-          style={{ gap: 8, flex: '1 1 0', minHeight: 96, overflowY: 'auto' }}
+          style={{ gap: 7, flex: '1 1 0', minHeight: 90, overflowY: 'auto' }}
         >
           {tickets.length === 0 ? (
             <div
@@ -273,12 +269,9 @@ export function DispatchTab() {
       </div>
 
       <div className="frame-box" style={{ marginTop: 'auto' }}>
-        <div className="row" style={{ gap: 6 }}>
-          <span className="frame-tag frame-tag-accent">RUN</span>
-          <label htmlFor="dispatch-note" id="t-extra-lbl" className="sec-title">
-            {t('extraLbl')}
-          </label>
-        </div>
+        <label htmlFor="dispatch-note" id="t-extra-lbl" className="sec-title">
+          {t('extraLbl')}
+        </label>
         <textarea
           id="dispatch-note"
           className="textarea"
@@ -318,15 +311,18 @@ export function DispatchTab() {
           id="btn-dispatch"
           type="button"
           className="btn btn-primary btn-full"
-          onClick={() => void handleDispatch()}
+          onClick={(e) => {
+            fireTactileFeedback(e.currentTarget, 'lift');
+            void handleDispatch();
+          }}
         >
-          <SendIcon />
+          <ConicHalo />
           <span id="dispatch-btn-label">
             {activeAgent ? `${t('dispatchPrefix')} ${activeAgent.name}${mTag}` : t('dispatchPrefix')}
           </span>
         </button>
 
-        <div className="grid-2">
+        <div className="grid-2" style={{ gap: 6 }}>
           <button
             id="btn-copy-pack"
             type="button"

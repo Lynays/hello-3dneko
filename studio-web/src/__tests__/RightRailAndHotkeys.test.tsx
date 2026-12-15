@@ -136,6 +136,7 @@ describe('RightRail 4 tabs, Glossary insert priority, and global hotkeys', () =>
 
     const colRight = container.querySelector('aside.col-right')!;
     expect(Array.from(colRight.children).map((c) => c.id || c.className)).toEqual([
+      'acetate-errata-strip',
       'tabs',
       'rpanel-dispatch',
       'rpanel-gate',

@@ -128,7 +128,7 @@ def _builtin_agents() -> list[dict[str, Any]]:
     gemini_exe = _detect_cli(("gemini.cmd", "gemini"))
     probed = _probe_local_models()
 
-    codex_official = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"]
+    codex_official = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"]
     claude_official = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
     gemini_official = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon", "gemini-3.8-flash"]
 
@@ -145,7 +145,8 @@ def _builtin_agents() -> list[dict[str, Any]]:
             "desc": "内置 MCP 双向桥：让 Antigravity / Claude Code / Cursor 直接拉取视觉工单、驱动无头 Blender 并提交候选",
             "resolved_label": "built-in /mcp",
             "probed_models": _dedupe_models(probed["codex_cli"][:2] + probed["claude_cli"][:2] + probed["gemini_cli"][:2], limit=6),
-            "models": ["", "auto (client-managed)", "gemini-4-neon", "claude-opus-5-5", "gpt-6.2-sol"],
+            "models": ["", "auto (client-managed)", "gemini-4-neon", "claude-opus-5-5", "gpt-6.3-astra", "gpt-6.2-sol"],
+            "supported_efforts": ["", "low", "medium", "high", "xhigh", "ultra", "max", "infinite"],
         },
         {
             "id": "codex_cli",
@@ -160,6 +161,7 @@ def _builtin_agents() -> list[dict[str, Any]]:
             "resolved_label": _sanitize_exe_label(codex_exe),
             "probed_models": probed["codex_cli"],
             "models": [""] + _dedupe_models(probed["codex_cli"] + codex_official, limit=14),
+            "supported_efforts": ["", "low", "medium", "high", "xhigh", "ultra", "max", "infinite"],
         },
         {
             "id": "claude_cli",
@@ -174,6 +176,7 @@ def _builtin_agents() -> list[dict[str, Any]]:
             "resolved_label": _sanitize_exe_label(claude_exe),
             "probed_models": probed["claude_cli"],
             "models": [""] + _dedupe_models(probed["claude_cli"] + claude_official, limit=12),
+            "supported_efforts": ["", "low", "medium", "high", "xhigh", "max"],
         },
         {
             "id": "gemini_cli",
@@ -188,6 +191,7 @@ def _builtin_agents() -> list[dict[str, Any]]:
             "resolved_label": _sanitize_exe_label(gemini_exe),
             "probed_models": probed["gemini_cli"],
             "models": [""] + _dedupe_models(probed["gemini_cli"] + gemini_official, limit=12),
+            "supported_efforts": ["", "low", "medium", "high", "max"],
         },
         {
             "id": "manual_pack",

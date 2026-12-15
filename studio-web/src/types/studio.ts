@@ -1,12 +1,40 @@
 export type Lang = 'zh' | 'en';
 export type ThemeMode = 'dark' | 'light';
-export type WorkflowPreset = 'classic_3' | 'lifecycle_5';
+export type WorkflowPreset = 'classic_3' | 'gaussian_van' | 'agent_scratch' | 'lifecycle_5' | 'modular_7';
 export type CenterMode = 'nodegraph' | 'turnaround2d' | 'blender_live' | 'viewport3d';
 export type RightTab = 'dispatch' | 'gate' | 'stream' | 'glossary';
 export type MonitorFilter = 'all' | 'mcp' | 'logs';
-export type EffortLevel = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type EffortLevel = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'ultra' | 'max' | 'infinite';
 export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'wont_fix';
-export type StageKind = 'concept_2d' | 'model_3d' | 'mesh_qc' | 'texture_polish' | 'export_qc';
+export type StageKind =
+  | 'concept_2d'
+  | 'model_3d'
+  | 'mesh_qc'
+  | 'texture_polish'
+  | 'export_qc'
+  | 'hidden_structure'
+  | 'unit_split'
+  | 'unit_model'
+  | 'unit_assemble'
+  | 'dynamic_heatmap'
+  | 'gs_capture'
+  | 'gs_sfm'
+  | 'gs_splat'
+  | 'gs_extract'
+  | 'gs_deliver'
+  | 'local_repair';
+
+export interface ModularUnit {
+  id: string;
+  name: string;
+  name_en?: string;
+  anchor?: string;
+  quads?: number;
+  seam_loops?: number;
+  stretch?: number;
+  status: 'pending' | 'modeling' | 'assembled' | 'alert' | 'passed' | string;
+  note?: string;
+}
 
 export type ModelingProviderId =
   | 'hunyuan3d'
@@ -225,6 +253,9 @@ export interface StudioAgent {
   official_models?: string[];
   probed_models?: string[];
   effort_levels?: string[];
+  supported_efforts?: string[];
+  resolved_label?: string;
+  endpoint?: string;
   [key: string]: unknown;
 }
 
@@ -356,6 +387,8 @@ export interface StudioServerState {
   blender: BlenderInfo;
   agents: StudioAgent[];
   stages: Record<string, StudioStage>;
+  modular_units?: ModularUnit[];
+  active_unit_id?: string;
   turnaround_presets: Record<string, unknown>;
   modeling_providers: ModelingProviderInfo[];
   credentials_summary: CredentialsSummary;

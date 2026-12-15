@@ -175,6 +175,127 @@ def _blank_stage(
             {"text": "AI 3D mesh downloaded and inspected in headless Blender", "ok": False},
             {"text": "Base proportions & part separation approved for topology cleanup", "ok": False},
         ]
+    elif kind == "hidden_structure":
+        metrics = [
+            {"label": "Source Views", "val": "-", "ref": "From M1", "ok": True},
+            {"label": "Anchor Marks", "val": "-", "ref": "Armhole / Seam", "ok": True},
+            {"label": "Gusset Plate", "val": "-", "ref": "Underarm OK", "ok": True},
+            {"label": "Channel", "val": "GPT ImageGen", "ref": "BYOA / BYOK", "ok": True},
+        ]
+        gates = [
+            {"text": "Hidden inner layers, armhole gussets, and double-wall cross-sections generated", "ok": False},
+            {"text": "Interface anchor points aligned with M1 turnaround silhouette", "ok": False},
+        ]
+    elif kind == "unit_split":
+        metrics = [
+            {"label": "R0 Skeleton", "val": "-", "ref": "Frozen Rig", "ok": True},
+            {"label": "Active Units", "val": "0", "ref": "Atomic Parts", "ok": True},
+            {"label": "Interface Rings", "val": "-", "ref": "Matched Loops", "ok": True},
+            {"label": "Symmetry", "val": "-", "ref": "Shared Anchor", "ok": True},
+        ]
+        gates = [
+            {"text": "Minimal modeling units decomposed by deformation boundary", "ok": False},
+            {"text": "Boundary ring coordinates and loop counts locked on reference rig", "ok": False},
+        ]
+    elif kind == "unit_model":
+        metrics = [
+            {"label": "Quad Ratio", "val": "-", "ref": ">= 98.0%", "ok": True},
+            {"label": "Cavity Open", "val": "-", "ref": "Pass-through", "ok": True},
+            {"label": "Self-Intersect", "val": "-", "ref": "Target 0", "ok": True},
+            {"label": "Route Winner", "val": "-", "ref": "A/B/C Race", "ok": True},
+        ]
+        gates = [
+            {"text": "Each minimal unit built as native quad mesh with open inner cavity", "ok": False},
+            {"text": "Independent headless Blender reopen confirms zero clipping at 90-deg bend", "ok": False},
+        ]
+    elif kind == "unit_assemble":
+        metrics = [
+            {"label": "Joined Units", "val": "-", "ref": "R0 Anchored", "ok": True},
+            {"label": "Seam Loop Gap", "val": "-", "ref": "Co-Edge Weld", "ok": True},
+            {"label": "Cross-Clip", "val": "-", "ref": "Target 0", "ok": True},
+            {"label": "Boundary Normals", "val": "-", "ref": "Smooth Seam", "ok": True},
+        ]
+        gates = [
+            {"text": "All units assembled along locked boundary rings with zero cross-part clipping", "ok": False},
+            {"text": "Seam band continuity verified in WebGL2 Seam view", "ok": False},
+        ]
+    elif kind == "dynamic_heatmap":
+        metrics = [
+            {"label": "Peak Stretch", "val": "-", "ref": "<= 1.25x", "ok": True},
+            {"label": "Quad Ratio", "val": "-", "ref": ">= 98.0%", "ok": True},
+            {"label": "Self-Intersect", "val": "-", "ref": "Target 0", "ok": True},
+            {"label": "Critical Frame", "val": "-", "ref": "ROM Audit", "ok": True},
+        ]
+        gates = [
+            {"text": "Extreme ROM poses (elbow 90°, arm raise, twist) audited via dynamic heatmap", "ok": False},
+            {"text": "Every red stress zone pinned and routed to M7 local repair", "ok": False},
+        ]
+    elif kind == "gs_capture":
+        metrics = [
+            {"label": "Source Frames", "val": "-", "ref": "80-150 imgs", "ok": True},
+            {"label": "Sharpness", "val": "-", "ref": "Blur Filtered", "ok": True},
+            {"label": "Coverage", "val": "-", "ref": "360° + Roof", "ok": True},
+            {"label": "Subject", "val": "Vintage Van", "ref": "3DGS Preset", "ok": True},
+        ]
+        gates = [
+            {"text": "Multi-view orbit frames of vintage minivan extracted with motion blur rejected", "ok": False},
+            {"text": "Consistent exposure and full 360-degree + low-angle wheel-arch coverage confirmed", "ok": False},
+        ]
+    elif kind == "gs_sfm":
+        metrics = [
+            {"label": "Registered Cams", "val": "-", "ref": ">= 95%", "ok": True},
+            {"label": "Reproj Error", "val": "-", "ref": "<= 0.8 px", "ok": True},
+            {"label": "Sparse Points", "val": "-", "ref": "COLMAP SfM", "ok": True},
+            {"label": "Scale Anchor", "val": "-", "ref": "Wheelbase Ref", "ok": True},
+        ]
+        gates = [
+            {"text": "COLMAP / SfM camera poses converged with low reprojection error", "ok": False},
+            {"text": "Ground plane aligned and real-world scale anchored to vehicle wheelbase", "ok": False},
+        ]
+    elif kind == "gs_splat":
+        metrics = [
+            {"label": "Gaussians", "val": "-", "ref": "300k-1.2M", "ok": True},
+            {"label": "PSNR", "val": "-", "ref": ">= 28 dB", "ok": True},
+            {"label": "Floaters", "val": "-", "ref": "Cleaned", "ok": True},
+            {"label": "SH Degree", "val": "-", "ref": "3 (Spec)", "ok": True},
+        ]
+        gates = [
+            {"text": "3D Gaussian Splatting training converged with crisp headlights, grille, and trim", "ok": False},
+            {"text": "Sky/background floaters cropped cleanly around the van silhouette", "ok": False},
+        ]
+    elif kind == "gs_extract":
+        metrics = [
+            {"label": "Surface Method", "val": "-", "ref": "2DGS / SuGaR", "ok": True},
+            {"label": "Glass / Chrome", "val": "-", "ref": "Holes Patched", "ok": True},
+            {"label": "Underbody", "val": "-", "ref": "Closed Base", "ok": True},
+            {"label": "Mesh Polycount", "val": "-", "ref": "Target Budget", "ok": True},
+        ]
+        gates = [
+            {"text": "Reflective windshield and chrome bumper concavities reconstructed cleanly", "ok": False},
+            {"text": "Extracted mesh watertight and aligned with baked albedo/roughness maps", "ok": False},
+        ]
+    elif kind == "gs_deliver":
+        metrics = [
+            {"label": "Splat PLY", "val": "-", "ref": "Compressed", "ok": True},
+            {"label": "Proxy GLB", "val": "-", "ref": "Collider/Bake", "ok": True},
+            {"label": "Lighting Check", "val": "-", "ref": "Blender Cycles", "ok": True},
+            {"label": "Export Pack", "val": "-", "ref": "Release Ready", "ok": True},
+        ]
+        gates = [
+            {"text": "Headless Blender multi-angle verification passed for extracted van asset", "ok": False},
+            {"text": "Final .ply / .splat and .glb bundle archived as release snapshot", "ok": False},
+        ]
+    elif kind == "local_repair":
+        metrics = [
+            {"label": "Open Errata", "val": "-", "ref": "Target 0", "ok": True},
+            {"label": "Repair Scope", "val": "Local Patch", "ref": "No Full Remesh", "ok": True},
+            {"label": "Skill Bound", "val": "Auto-Match", "ref": "SKILL.md", "ok": True},
+            {"label": "Re-Verify Loop", "val": "M7 -> M6", "ref": "Heatmap Gate", "ok": True},
+        ]
+        gates = [
+            {"text": "Targeted local seam/gusset/weight patch applied without disturbing passing units", "ok": False},
+            {"text": "M6 dynamic heatmap re-verified green below 1.25x stretch threshold", "ok": False},
+        ]
     else:
         metrics = [
             {"label": "Mesh Faces", "val": "-", "ref": "Run Blender", "ok": True},
@@ -281,6 +402,109 @@ def _lifecycle_stages() -> dict[str, dict[str, Any]]:
     }
 
 
+def _modular_stages() -> dict[str, dict[str, Any]]:
+    return {
+        "m1_turnaround": _blank_stage("m1_turnaround", "M1", label="三视图", title="三视图定型", kind="concept_2d"),
+        "m2_hidden": _blank_stage("m2_hidden", "M2", label="隐藏结构补全", title="GPT ImageGen 补全隐藏结构", kind="hidden_structure"),
+        "m3_units": _blank_stage("m3_units", "M3", label="最小建模单元", title="最小建模单元拆分", kind="unit_split"),
+        "m4_model": _blank_stage("m4_model", "M4", label="独立建模", title="独立四边面建模", kind="unit_model"),
+        "m5_assemble": _blank_stage("m5_assemble", "M5", label="拼接总装", title="接口环拼接总装", kind="unit_assemble"),
+        "m6_heatmap": _blank_stage("m6_heatmap", "M6", label="动态热力图", title="动态形变热力图", kind="dynamic_heatmap"),
+        "m7_repair": _blank_stage("m7_repair", "M7", label="局部返修", title="局部外科返修", kind="local_repair"),
+    }
+
+
+def _default_modular_units() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "u_sleeve_r",
+            "name": "右袖筒 · 双裁片",
+            "name_en": "Right Sleeve (Dual Panel)",
+            "anchor": "R0_Arm_Right (214/200mm)",
+            "quads": 2418,
+            "seam_loops": 32,
+            "stretch": 1.42,
+            "status": "alert",
+            "note": "前袖窿 90° 抬臂存在 1.42x 拉伸红带，待 M7 扩宽菱形插角",
+        },
+        {
+            "id": "u_armhole_r",
+            "name": "右袖窿 · 菱形插角",
+            "name_en": "Right Armhole Gusset",
+            "anchor": "R0_Shoulder_Ring_32",
+            "quads": 512,
+            "seam_loops": 32,
+            "stretch": 1.18,
+            "status": "passed",
+            "note": "32 段边界环已对齐共边缝合",
+        },
+        {
+            "id": "u_bodice",
+            "name": "交领内裙衣身",
+            "name_en": "Cross-Collar Bodice",
+            "anchor": "R0_Torso_Center",
+            "quads": 4120,
+            "seam_loops": 48,
+            "stretch": 1.09,
+            "status": "passed",
+            "note": "领口与腰线接口环闭合，0 自交",
+        },
+        {
+            "id": "u_coat",
+            "name": "大貂外袍",
+            "name_en": "Outer Fur Coat",
+            "anchor": "R0_Outer_Shell",
+            "quads": 6840,
+            "seam_loops": 56,
+            "stretch": 1.14,
+            "status": "passed",
+            "note": "相对内裙预留 14mm 运动裕量",
+        },
+        {
+            "id": "u_obi",
+            "name": "封腰束带",
+            "name_en": "Waist Corset / Obi",
+            "anchor": "R0_Waist_Ring",
+            "quads": 1280,
+            "seam_loops": 36,
+            "stretch": 1.05,
+            "status": "passed",
+            "note": "贴合腰线无权重渗透",
+        },
+        {
+            "id": "u_cuff_r",
+            "name": "袖口滚边",
+            "name_en": "Cuff Piping Ring",
+            "anchor": "R0_Wrist_Right",
+            "quads": 640,
+            "seam_loops": 24,
+            "stretch": 1.06,
+            "status": "passed",
+            "note": "双层壁贯通袖腔，滚边转折已修",
+        },
+    ]
+
+
+def _gaussian_van_stages() -> dict[str, dict[str, Any]]:
+    return {
+        "g1_capture": _blank_stage("g1_capture", "G1", label="多视角采集", title="老式小面包 · 环绕采集与抽帧", kind="gs_capture"),
+        "g2_sfm": _blank_stage("g2_sfm", "G2", label="SfM 标定", title="COLMAP 位姿与稀疏点云", kind="gs_sfm"),
+        "g3_splat": _blank_stage("g3_splat", "G3", label="高斯泼溅", title="3DGS 训练与浮空噪点清理", kind="gs_splat"),
+        "g4_extract": _blank_stage("g4_extract", "G4", label="网格提取", title="2DGS/SuGaR 提取与漆面补洞", kind="gs_extract"),
+        "g5_deliver": _blank_stage("g5_deliver", "G5", label="实拍交付", title="无头 Blender 复核与交付", kind="gs_deliver"),
+    }
+
+
+def _preset_stages(preset_id: str) -> dict[str, dict[str, Any]]:
+    if preset_id == "gaussian_van":
+        return _gaussian_van_stages()
+    if preset_id in ("agent_scratch", "modular_7"):
+        return _modular_stages()
+    if preset_id == "lifecycle_5":
+        return _lifecycle_stages()
+    return _default_stages()
+
+
 class StudioStateManager(StudioJobs):
     """Thread-safe state, headless Blender runner, BYOA dispatcher, and SSE broadcaster."""
 
@@ -302,6 +526,8 @@ class StudioStateManager(StudioJobs):
         self._active_procs: dict[str, subprocess.Popen[str]] = {}
 
         self.stages: dict[str, dict[str, Any]] = _default_stages()
+        self.modular_units: list[dict[str, Any]] = []
+        self.active_unit_id: str = ""
         self.next_stage_number: int = 4
         self.workflow_preset: str = "classic_3"
         self.active_stage: str = "s1"
@@ -358,12 +584,11 @@ class StudioStateManager(StudioJobs):
             return
         try:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
-            if raw.get("workflow_preset") in ("classic_3", "lifecycle_5"):
+            if raw.get("workflow_preset") in ("classic_3", "gaussian_van", "agent_scratch", "lifecycle_5", "modular_7"):
                 self.workflow_preset = str(raw["workflow_preset"])
-                if self.workflow_preset == "lifecycle_5":
-                    self.stages = _lifecycle_stages()
-                    self.active_stage = "s0_2d"
-            preset_defaults = _lifecycle_stages() if self.workflow_preset == "lifecycle_5" else _default_stages()
+                self.stages = _preset_stages(self.workflow_preset)
+                self.active_stage = next(iter(self.stages.keys()))
+            preset_defaults = _preset_stages(self.workflow_preset)
             saved_stages = raw.get("stages")
             if isinstance(saved_stages, dict):
                 restored: dict[str, dict[str, Any]] = {}
@@ -444,6 +669,10 @@ class StudioStateManager(StudioJobs):
                 self.graph_layout = self._sanitize_graph_layout(raw["graph_layout"], merge_existing=False)
             if isinstance(raw.get("custom_agents"), list):
                 self.custom_agents = raw["custom_agents"]
+            if isinstance(raw.get("modular_units"), list) and raw["modular_units"]:
+                self.modular_units = [u for u in raw["modular_units"] if isinstance(u, dict) and u.get("id")]
+            if isinstance(raw.get("active_unit_id"), str) and raw["active_unit_id"].strip():
+                self.active_unit_id = raw["active_unit_id"].strip()
             if isinstance(raw.get("custom_blender_exe"), str) and raw["custom_blender_exe"].strip():
                 self.custom_blender_exe = raw["custom_blender_exe"].strip()
                 if not self._explicit_blender_override:
@@ -466,6 +695,8 @@ class StudioStateManager(StudioJobs):
             "mcp_dispatch_hold": self.mcp_dispatch_hold,
             "graph_layout": self.graph_layout,
             "custom_agents": self.custom_agents,
+            "modular_units": self.modular_units,
+            "active_unit_id": self.active_unit_id,
             "custom_blender_exe": self.custom_blender_exe,
             "stages": self.stages,
         }
@@ -787,6 +1018,8 @@ class StudioStateManager(StudioJobs):
                 "blender": copy.deepcopy(self.blender_info),
                 "agents": copy.deepcopy(agents),
                 "stages": copy.deepcopy(self.stages),
+                "modular_units": copy.deepcopy(self.modular_units),
+                "active_unit_id": self.active_unit_id,
                 "turnaround_presets": copy.deepcopy(TURNAROUND_POSE_PRESETS),
                 "modeling_providers": self.list_modeling_providers(),
                 "credentials_summary": self.get_credentials_summary(),
@@ -813,6 +1046,11 @@ class StudioStateManager(StudioJobs):
             "ready": blender_ok and agent_ok,
         }
 
+    @staticmethod
+    def _supports_infinite_effort(model_id: str) -> bool:
+        low = str(model_id or "").strip().lower()
+        return "6.3" in low and "astra" in low
+
     def set_preferences(
         self,
         lang: str | None = None,
@@ -830,9 +1068,14 @@ class StudioStateManager(StudioJobs):
                     self.active_models[target] = cleaned
                 else:
                     self.active_models.pop(target, None)
+                if self.active_efforts.get(target) == "infinite" and not self._supports_infinite_effort(cleaned):
+                    self.active_efforts[target] = "max"
             if effort is not None:
                 eff = str(effort).strip().lower()
-                if eff in ("low", "medium", "high", "xhigh", "max"):
+                cur_model = self.active_models.get(target, "")
+                if eff == "infinite" and not self._supports_infinite_effort(cur_model):
+                    eff = "max"
+                if eff in ("low", "medium", "high", "xhigh", "ultra", "max", "infinite"):
                     self.active_efforts[target] = eff
                 else:
                     self.active_efforts.pop(target, None)
@@ -879,12 +1122,23 @@ class StudioStateManager(StudioJobs):
                 elif agent_id in ("claude_cli", "gemini_cli"):
                     out = [out[0], "--model", model, *out[1:]]
 
-        if effort in ("low", "medium", "high", "xhigh", "max"):
+        if effort in ("low", "medium", "high", "xhigh", "ultra", "max", "infinite"):
             if agent_id == "codex_cli" and len(out) >= 2 and out[1] == "exec":
-                codex_eff = "xhigh" if effort == "max" else effort
-                out = [out[0], out[1], "-c", f"model_reasoning_effort={codex_eff}", *out[2:]]
+                if effort == "infinite" and self._supports_infinite_effort(model):
+                    out = [
+                        out[0],
+                        out[1],
+                        "-c",
+                        "model_reasoning_effort=max",
+                        "-c",
+                        "model_reasoning_summary=detailed",
+                        *out[2:],
+                    ]
+                else:
+                    safe_eff = "max" if effort == "infinite" else effort
+                    out = [out[0], out[1], "-c", f"model_reasoning_effort={safe_eff}", *out[2:]]
             elif agent_id == "claude_cli" and "--effort" not in out:
-                claude_eff = "max" if effort == "xhigh" else effort
+                claude_eff = "max" if effort in ("ultra", "infinite") else effort
                 out = [out[0], "--effort", claude_eff, *out[1:]]
         return out
 
@@ -970,18 +1224,143 @@ class StudioStateManager(StudioJobs):
 
     def apply_workflow_preset(self, preset_id: str) -> dict[str, Any]:
         pid = str(preset_id or "").strip()
-        if pid not in ("classic_3", "lifecycle_5"):
-            raise ValueError("Unsupported workflow preset (expected 'classic_3' or 'lifecycle_5')")
+        if pid not in ("classic_3", "gaussian_van", "agent_scratch", "lifecycle_5", "modular_7"):
+            raise ValueError(
+                "Unsupported workflow preset (expected 'classic_3', 'gaussian_van', 'agent_scratch', 'lifecycle_5', or 'modular_7')"
+            )
         with self._lock:
             if self.workflow_preset != pid:
                 self.workflow_preset = pid
-                self.stages = _lifecycle_stages() if pid == "lifecycle_5" else _default_stages()
+                self.stages = _preset_stages(pid)
                 self.active_stage = next(iter(self.stages.keys()))
+                if pid == "modular_7":
+                    if not self.modular_units:
+                        self.modular_units = _default_modular_units()
+                        self.active_unit_id = self.modular_units[0]["id"]
+                else:
+                    # Clean blank release presets start completely empty of mock units
+                    self.modular_units = []
+                    self.active_unit_id = ""
                 self._save_persisted()
-        self.add_log("STAGE", f"已切换工作流模板 -> {'全生命周期 5 阶段' if pid == 'lifecycle_5' else '经典 3 阶段'}")
+        labels = {
+            "classic_3": "空空如也 · 空白 3 步画布",
+            "gaussian_van": "预设 1 · 老式小面包（3DGS 高斯泼溅）",
+            "agent_scratch": "预设 2 · Agent 平地起模（7 步从零拼装）",
+            "lifecycle_5": "全生命周期 5 阶段",
+            "modular_7": "模块化拼装 7 阶段",
+        }
+        self.add_log("STAGE", f"已切换工作流预设 -> {labels.get(pid, pid)}")
         snap = self.snapshot_state()
         self.broadcast("state", snap)
         return snap
+
+    def upsert_modular_unit(self, body: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise ValueError("Invalid unit payload")
+        name = str(body.get("name") or "").strip()
+        uid = str(body.get("id") or "").strip()
+        with self._lock:
+            existing = next((u for u in self.modular_units if uid and u.get("id") == uid), None)
+            if existing is not None:
+                if name:
+                    existing["name"] = name[:48]
+                if "name_en" in body:
+                    existing["name_en"] = str(body["name_en"] or "")[:64]
+                if "anchor" in body:
+                    existing["anchor"] = str(body["anchor"] or "")[:64]
+                if "quads" in body:
+                    try:
+                        existing["quads"] = max(0, int(body["quads"]))
+                    except (TypeError, ValueError):
+                        pass
+                if "seam_loops" in body:
+                    try:
+                        existing["seam_loops"] = max(0, int(body["seam_loops"]))
+                    except (TypeError, ValueError):
+                        pass
+                if "stretch" in body:
+                    try:
+                        existing["stretch"] = round(max(0.5, min(5.0, float(body["stretch"]))), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if body.get("status") in ("pending", "modeling", "assembled", "alert", "passed"):
+                    existing["status"] = str(body["status"])
+                if "note" in body:
+                    existing["note"] = str(body["note"] or "")[:160]
+                self.active_unit_id = existing["id"]
+                unit_out = copy.deepcopy(existing)
+            else:
+                if not name:
+                    raise ValueError("Unit name is required")
+                new_id = uid if (uid and SAFE_NAME_RE.fullmatch(uid)) else f"u_{int(time.time() * 1000) % 100000}"
+                unit_out = {
+                    "id": new_id,
+                    "name": name[:48],
+                    "name_en": str(body.get("name_en") or name)[:64],
+                    "anchor": str(body.get("anchor") or "R0_Anchor")[:64],
+                    "quads": max(0, int(body.get("quads") or 0)),
+                    "seam_loops": max(0, int(body.get("seam_loops") or 24)),
+                    "stretch": round(max(0.5, min(5.0, float(body.get("stretch") or 1.0))), 2),
+                    "status": str(
+                        body.get("status")
+                        if body.get("status") in ("pending", "modeling", "assembled", "alert", "passed")
+                        else "pending"
+                    ),
+                    "note": str(body.get("note") or "")[:160],
+                }
+                self.modular_units.append(unit_out)
+                self.active_unit_id = new_id
+            if "m3_units" in self.stages:
+                self.stages["m3_units"]["metrics"][1]["val"] = str(len(self.modular_units))
+            self._save_persisted()
+        self.add_log("UNIT", f"更新最小建模单元：{unit_out['name']} [{unit_out['status']}]")
+        snap = self.snapshot_state()
+        self.broadcast("state", snap)
+        return {"unit": unit_out, "state": snap}
+
+    def select_modular_unit(self, unit_id: str) -> dict[str, Any]:
+        uid = str(unit_id or "").strip()
+        with self._lock:
+            if not any(u.get("id") == uid for u in self.modular_units):
+                raise KeyError(f"Unknown unit: {uid}")
+            self.active_unit_id = uid
+            self._save_persisted()
+        snap = self.snapshot_state()
+        self.broadcast("state", snap)
+        return snap
+
+    def delete_modular_unit(self, unit_id: str) -> dict[str, Any]:
+        uid = str(unit_id or "").strip()
+        with self._lock:
+            before = len(self.modular_units)
+            self.modular_units = [u for u in self.modular_units if u.get("id") != uid]
+            if len(self.modular_units) == before:
+                raise KeyError(f"Unknown unit: {uid}")
+            if self.active_unit_id == uid:
+                self.active_unit_id = self.modular_units[0]["id"] if self.modular_units else ""
+            if "m3_units" in self.stages:
+                self.stages["m3_units"]["metrics"][1]["val"] = str(len(self.modular_units))
+            self._save_persisted()
+        snap = self.snapshot_state()
+        self.broadcast("state", snap)
+        return snap
+
+    def load_stage_glb_bytes(self, stage_id: str) -> tuple[str, bytes] | None:
+        with self._lock:
+            st = self.stages.get(stage_id)
+            if not st:
+                return None
+            raw_path = str(st.get("asset_path") or "").strip()
+        if not raw_path:
+            return None
+        p = Path(raw_path).expanduser()
+        if not p.is_absolute():
+            p = (self.workspace_dir / p).resolve()
+        if not p.is_file() or p.suffix.lower() != ".glb":
+            return None
+        if p.stat().st_size > 64 * 1024 * 1024:
+            return None
+        return p.name, p.read_bytes()
 
     def register_turnaround(
         self,
@@ -1634,6 +2013,10 @@ class StudioStateManager(StudioJobs):
             "agent_name": ag["name"],
             "selected_model": self.active_models.get(ag["id"], "") or "default",
             "reasoning_effort": self.active_efforts.get(ag["id"], "") or "auto",
+            "infinite_thinking": (
+                self.active_efforts.get(ag["id"], "") == "infinite"
+                and self._supports_infinite_effort(self.active_models.get(ag["id"], ""))
+            ),
             "asset_path": st.get("asset_path") or "(procedural demo)",
             "blender": self.blender_info,
             "latest_render_summary": latest_render.get("summary") if isinstance(latest_render, dict) else None,

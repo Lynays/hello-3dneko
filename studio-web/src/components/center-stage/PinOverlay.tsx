@@ -37,7 +37,7 @@ export function PinOverlay({ id, tickets }: PinOverlayProps) {
                     width: 26,
                     height: 26,
                     borderRadius: 999,
-                    border: '2px solid var(--primary)',
+                    border: '2px solid var(--ac-vermilion)',
                     pointerEvents: 'none',
                   }}
                 />
@@ -66,16 +66,15 @@ export function PinOverlay({ id, tickets }: PinOverlayProps) {
             left: `${pendingPin.x}%`,
             top: `${pendingPin.y}%`,
             transform: 'translate(-50%,-50%)',
-            width: 26,
-            height: 26,
-            borderRadius: 999,
-            background: 'var(--primary)',
+            width: 24,
+            height: 24,
+            background: 'var(--ac-vermilion)',
             color: '#fff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             fontWeight: 700,
-            border: '2px solid var(--bg)',
+            border: '2px solid #faf8f3',
           }}
         >
           +

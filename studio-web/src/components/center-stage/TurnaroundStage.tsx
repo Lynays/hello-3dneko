@@ -73,6 +73,19 @@ export function TurnaroundStage() {
     if (!views.length) return;
     const paths = views.map((v) => String(v.path || '')).filter(Boolean);
     try {
+      if (
+        (serverState?.workflow_preset === 'modular_7' || serverState?.workflow_preset === 'agent_scratch') &&
+        serverState?.stages?.m2_hidden
+      ) {
+        const updated = await StudioAPI.selectStage('m2_hidden');
+        setServerState(updated);
+        showToast(
+          isEn
+            ? 'Sent turnaround to M2 Hidden-Structure Completion'
+            : '已将三视图送入 M2 补全隐藏结构',
+        );
+        return;
+      }
       if (serverState?.stages?.s1_gen) {
         const updated = await StudioAPI.selectStage('s1_gen');
         setServerState(updated);

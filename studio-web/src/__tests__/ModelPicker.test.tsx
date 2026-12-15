@@ -74,7 +74,7 @@ describe('ModelPicker component', () => {
     useUiStore.getState().clearToast();
   });
 
-  it('selects model chip and submits custom model input', () => {
+  it('selects model chip and submits custom model input', async () => {
     const baseState = makeMockServerState();
     const agent = baseState.agents[0];
     const setPrefSpy = vi.spyOn(StudioAPI, 'setPreferences').mockResolvedValue(baseState);
@@ -84,12 +84,16 @@ describe('ModelPicker component', () => {
     );
 
     const chip = container.querySelector('[data-pm="claude-4.5-sonnet"]')!;
-    fireEvent.click(chip);
+    await act(async () => {
+      fireEvent.click(chip);
+    });
     expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', model: 'claude-4.5-sonnet' });
 
     const customInput = container.querySelector('.prism-custom-input') as HTMLInputElement;
     fireEvent.change(customInput, { target: { value: 'gemini-4-hydrogen-high' } });
-    fireEvent.click(container.querySelector('.prism-custom-apply')!);
+    await act(async () => {
+      fireEvent.click(container.querySelector('.prism-custom-apply')!);
+    });
     expect(setPrefSpy).toHaveBeenCalledWith({ agent_id: 'mcp_bridge', model: 'gemini-4-hydrogen-high' });
   });
 });

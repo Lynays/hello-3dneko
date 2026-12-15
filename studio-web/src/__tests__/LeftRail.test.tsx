@@ -28,11 +28,12 @@ describe('LeftRail and all 5 functional cards (N2, N3, N4, FLOW, SNAP)', () => {
     }
   });
 
-  it('keeps all 5 <section class="panel-sec"> as direct children of .col-left', () => {
+  it('keeps #ac-handoff-bar and all 9 collapsible <section class="panel-sec"> cards as direct children of .col-left', () => {
     const { container } = render(<LeftRail />);
     const colLeft = container.querySelector('aside.col-left')!;
-    expect(colLeft.children.length).toBe(5);
-    for (const child of Array.from(colLeft.children)) {
+    expect(colLeft.children.length).toBe(10);
+    expect(colLeft.children[0].id).toBe('ac-handoff-bar');
+    for (const child of Array.from(colLeft.children).slice(1)) {
       expect(child.tagName).toBe('SECTION');
       expect(child).toHaveClass('panel-sec');
     }
@@ -237,7 +238,7 @@ describe('LeftRail and all 5 functional cards (N2, N3, N4, FLOW, SNAP)', () => {
       const url = String(input);
       const headers = new Headers(init?.headers);
       if (url.endsWith('/api/health')) {
-        return new Response(JSON.stringify({ ok: true, version: '0.3.2' }), {
+        return new Response(JSON.stringify({ ok: true, version: '0.3.3' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });

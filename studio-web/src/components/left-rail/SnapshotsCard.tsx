@@ -2,6 +2,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { desktopBridge } from '../../platform/desktopBridge';
 import { isCustomStageTitle, selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
+import { CollapsibleSection } from './CollapsibleSection';
 
 export function SnapshotsCard() {
   const { lang, t } = useI18n();
@@ -16,23 +17,20 @@ export function SnapshotsCard() {
   const tagText = st ? (isCustomStageTitle(st) ? st.title || st.short : st.short) : 'S1';
 
   return (
-    <section className="panel-sec">
-      <div className="sec-head">
-        <div className="row" style={{ gap: 6 }}>
-          <span className="frame-tag">SNAP</span>
-          <h2 id="t-snaps" className="sec-title">
-            {t('snaps')}
-          </h2>
-        </div>
+    <CollapsibleSection
+      sectionKey="snaps"
+      titleId="t-snaps"
+      title={t('snaps')}
+      headerRight={
         <span
           id="left-snap-tag"
-          className="mono muted-text stage-text"
-          style={{ fontSize: 12 }}
+          className="mono left-field-lbl stage-text"
           title={st ? st.note || st.title || st.short : ''}
         >
           {tagText}
         </span>
-      </div>
+      }
+    >
       <div id="left-snaps" className="stack" style={{ gap: 4 }}>
         {snapshots.length > 0 ? (
           snapshots.map((sn, idx) => {
@@ -87,6 +85,6 @@ export function SnapshotsCard() {
           </div>
         )}
       </div>
-    </section>
+    </CollapsibleSection>
   );
 }
