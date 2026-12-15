@@ -60,7 +60,7 @@ function makeGaussianState() {
   });
 }
 
-function makeModularState(activeStage = 'm3_split') {
+function makeModularState(activeStage = 'm3_units') {
   return makeMockServerState({
     workflow_preset: 'agent_scratch',
     active_stage: activeStage,
@@ -90,8 +90,8 @@ function makeModularState(activeStage = 'm3_split') {
     stages: {
       m1_turnaround: makeStage('m1_turnaround', 'M1', '三视图定型', 'turnaround_2d', 'passed'),
       m2_hidden: makeStage('m2_hidden', 'M2', '补全隐藏结构', 'hidden_structure', 'passed'),
-      m3_split: makeStage('m3_split', 'M3', '最小单元拆分', 'unit_split', 'in_progress'),
-      m4_units: makeStage('m4_units', 'M4', '独立单元起模', 'unit_model', 'pending'),
+      m3_units: makeStage('m3_units', 'M3', '最小单元拆分', 'unit_split', 'in_progress'),
+      m4_model: makeStage('m4_model', 'M4', '独立单元起模', 'unit_model', 'pending'),
       m5_assemble: makeStage('m5_assemble', 'M5', 'R0 锚点拼接', 'unit_assemble', 'pending'),
       m6_heatmap: makeStage('m6_heatmap', 'M6', '动态形变热力图', 'dynamic_heatmap', 'pending'),
       m7_repair: makeStage('m7_repair', 'M7', '局部外科返修', 'local_repair', 'pending'),
@@ -166,7 +166,7 @@ describe('Obsidian v0.3.0 Workbench features', () => {
   });
 
   it('renders StageRail keycaps, shows repair alert dot, and toggles left panel collapse', async () => {
-    const modState = makeModularState('m3_split');
+    const modState = makeModularState('m3_units');
     useServerStore.getState().setServerState(modState);
     const selectStageSpy = vi.spyOn(StudioAPI, 'selectStage').mockResolvedValue(modState);
 
@@ -248,7 +248,7 @@ describe('Obsidian v0.3.0 Workbench features', () => {
   });
 
   it('shows Vermilion Errata Strip in RightRail when units need repair and jumps M3 -> M7 -> M6', async () => {
-    const modState = makeModularState('m3_split');
+    const modState = makeModularState('m3_units');
     useServerStore.getState().setServerState(modState);
     vi.spyOn(StudioAPI, 'searchGlossary').mockResolvedValue({
       total_catalog: 125,
