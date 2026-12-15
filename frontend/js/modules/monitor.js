@@ -14,8 +14,11 @@ const state = {
 };
 
 const actionKeys = { triage: 'pipelineTriage', retopo: 'pipelineRetopo', 'uv-bake': 'pipelineUvBake' };
+const localBlenderKinds = new Set(['blender_preview', 'retopo', 'triage']);
 const isPipeline = (job) => job.source === 'pipeline_action';
-const pipelineRunning = (S) => Boolean(state.accepted || S?.active_jobs?.some((j) => isPipeline(j) && j.status === 'running'));
+const pipelineRunning = (S) => Boolean(
+  state.accepted || S?.active_jobs?.some((j) => (isPipeline(j) || localBlenderKinds.has(j.kind)) && j.status === 'running'),
+);
 const tr = (key) => translate(ui.lang, key);
 const pipelineKey = (name) => 'pipeline' + name[0].toUpperCase() + name.slice(1);
 

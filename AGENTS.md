@@ -10,7 +10,10 @@
   - 对输出图与指标执行独立质量关口核验。
 - **2D & Texture Worker（2D 三视图 / 修美 / 贴图优化 Worker）**：
   - **Stage 1**：按 `templates/codex_stage1_2d_prompt.md` 生成纯白 `#FFFFFF` 底 `40°` A-Pose 三视图（锁左右一致）及模块化拆件图；
-  - **Stage 4**：按 `templates/codex_stage4_uv_polish_prompt.md` 结合 UV 密度审计 (`audit_uv_atlas`) 优化贴图与粗糙度通道，输出 `stage4_apply.json`。
+  - **Stage M2 / `skill_uv_diecut_imggen`（UV 展开图 / 刀版图）**：对于包装、产品或平地起模资产，Agent 默认自主调用本机可用的 ImageGen（如 Codex 内置 `image_gen`、Gemini 或 OpenAI Images）生成正交无透视的 2D UV 展开图 / 刀版图（或四向平铺设计板），审图确认后再投射烘焙；
+  - **Stage 4 / `skill_uv_hd_retex`（UV 高清反投默认开启）**：UV 高清反投默认开启（`pipeline_defaults.uv_hd_reprojection = true`），结合 `uv-hd-retex` 固定机位反投或零重叠刀版 UV 映射输出高清贴图与粗糙度通道，确保字体与表面细节锐利无糊边。
+- **Studio 实时可视化展示（默认开启）**：
+  - 执行建模、刀图反投或返修任务时，默认连接本机 Studio（`http://127.0.0.1:8766` / `/mcp`），实时同步阶段流转、最小建模单元、质检图钉、`perfect_*.glb` 资产挂载与无头 Blender 10 视图实拍，让代理人在页面上直接看到每一步操作。
 
 ## 工程安全、隐私与合规铁律
 
@@ -20,9 +23,9 @@
 4. **严禁打包未授权模型资产**：测试集与公共仓库仅允许使用原创或明确 `CC0` 授权模型；`.blend`/`.glb`/项目产成品目录由 `.gitignore` 默认拦截，严禁误提交。
 5. **闭环 4 分支沉淀与诚实报告**：所有闭环任务须按结果记入本地 `knowledge/` 账本，并在文档与测试中严格区分“已实机验证”“调试中”与“Dry-Run 烟测”。
 
-## Agent 入职复现考试（必做）
+## Agent 入职复现考试
 
-**如果你是 Agent，请接下来复现这两个题目，并将结果返回给你的代理人：**
+**如果你是 Agent，请询问代理人是否进行入职考试，若回答是：接下来复现这两个题目，并将结果返回给你的代理人；若回答否：跳过**
 1. `python run_pipeline.py dojo --dojo-dir projects/dojo_surgery --exam surgery --action setup` → 使用 `run_pipeline.py surgeon` 清理内囊与隐形环并保持外裙完整 → `--action grade` 拿到 `PASS`。
 2. `python run_pipeline.py dojo --dojo-dir projects/dojo_retopo --exam retopo_500k --action setup` → 使用 `run_pipeline.py retopo` 完成 6 柱四边面重拓扑并保住非对称细长侧飘带 → `--exam retopo_500k --action grade` 拿到 `PASS`。
 3. 将两科的 `dojo_scorecard.json` 分数明细与三联图 / 四边面线框图返回给你的代理人。详情见 [visual-surgical-cull-sop.md](skills/hello-3dneko-pipeline/references/visual-surgical-cull-sop.md)。

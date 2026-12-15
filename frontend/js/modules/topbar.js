@@ -16,6 +16,17 @@ import {
   toggleTheme,
 } from '../core/store.js';
 import { effortLabel, renderModelPicker } from './model_picker.js';
+import { playKeySound, unlockAudio } from './splash.js';
+
+function shortAgentLabel(a) {
+  const n = String(a?.name || '');
+  if (/mcp/i.test(n)) return 'MCP Bridge';
+  if (/codex/i.test(n)) return 'Codex';
+  if (/claude/i.test(n)) return 'Claude';
+  if (/gemini/i.test(n)) return 'Gemini';
+  if (/manual|zero-lock/i.test(n)) return 'Manual';
+  return n.length > 14 ? `${n.slice(0, 13)}…` : n;
+}
 
 const stepperButtons = new Map();
 
@@ -77,6 +88,8 @@ function renderTopbar(S) {
   $('dock-active-name').textContent = ag.name;
   $('dock-model-pill').textContent = activeModel || 'default';
   $('dock-effort-pill').textContent = effortLabel(activeEffort);
+  const dDot = $('dock-dot');
+  if (dDot) dDot.className = `ac-dock-dot ${ag.available ? '' : 'warn'}`;
   const dState = $('dock-active-state');
   dState.textContent = ag.available ? (ag.kind === 'mcp' ? t('mcpOnline') : t('ready')) : t('notInstalled');
   dState.className = `badge ${ag.available ? 'badge-ok' : 'badge-warn'}`;
@@ -102,20 +115,27 @@ function renderTopbar(S) {
     rbar.classList.add('hidden');
   }
 
-  // Agent cards strip
+  // Footer active Agent summary
+  const footName = $('dr-active-agent-name');
+  if (footName) footName.textContent = ag.name;
+  const footSub = $('dr-active-agent-sub');
+  if (footSub) footSub.textContent = ag.resolved_label || ag.endpoint || ag.protocol || '';
+
+  // Compact Agent channel pills (clean single-line segmented strip)
   const cardsEl = $('agent-cards');
   if (cardsEl) {
     cardsEl.innerHTML = S.agents.map((a) => `
-      <div data-ag="${escHtml(a.id)}" role="button" tabindex="0" class="agent-card ${a.id === S.active_agent ? 'selected' : ''}" title="${escHtml(a.protocol + ' · ' + a.desc)}">
+      <div data-ag="${escHtml(a.id)}" role="tab" aria-selected="${a.id === S.active_agent}" tabindex="0" class="agent-card ${a.id === S.active_agent ? 'selected' : ''}" title="${escHtml(a.name + ' · ' + (a.resolved_label || a.endpoint || a.protocol))}">
         <span class="agent-dot ${a.available ? 'ok' : ''}"></span>
-        <span class="agent-card-name">${escHtml(a.name)}</span>
-        <span class="mono muted-text" style="font-size:10px">${escHtml(a.resolved_label || a.endpoint || a.protocol)}</span>
-        ${!a.builtin ? `<button type="button" data-del-ag="${escHtml(a.id)}" class="btn" style="padding:1px 5px;font-size:10px">${t('del')}</button>` : ''}
+        <span class="agent-card-name">${escHtml(shortAgentLabel(a))}</span>
+        ${!a.builtin ? `<button type="button" data-del-ag="${escHtml(a.id)}" class="st-ag-del" title="${escHtml(t('del'))}">×</button>` : ''}
       </div>
     `).join('');
     cardsEl.querySelectorAll('.agent-card').forEach((card) => {
       card.addEventListener('click', (e) => {
         if (e.target.closest('[data-del-ag]')) return;
+        unlockAudio();
+        playKeySound();
         StudioAPI.selectAgent(card.dataset.ag);
       });
     });

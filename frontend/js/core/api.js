@@ -33,6 +33,11 @@ export const StudioAPI = {
   deleteStage: (stageId) => del(`/api/stages/${encodeURIComponent(stageId)}`),
   applyWorkflowPreset: (preset) => post('/api/workflow/preset', { preset }),
 
+  // Modular 7-step minimal unit roster
+  upsertModularUnit: (payload) => post('/api/modular/units', payload),
+  selectModularUnit: (unitId) => post('/api/modular/units/select', { unit_id: unitId }),
+  deleteModularUnit: (unitId) => del(`/api/modular/units/${encodeURIComponent(unitId)}`),
+
   // BYOA agents & models
   selectAgent: (agentId) => post('/api/agents/select', { agent_id: agentId }),
   upsertCustomAgent: (payload) => post('/api/agents', payload),
@@ -42,6 +47,7 @@ export const StudioAPI = {
 
   // Headless Blender worker
   probeBlender: () => post('/api/blender/probe', {}),
+  setBlenderPath: (path) => post('/api/blender/set-path', { path }),
   renderBlender: (payload) => post('/api/blender/render', payload),
 
   // 2D Turnaround workbench

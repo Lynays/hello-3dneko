@@ -19,46 +19,53 @@ export const I18N = {
     splashSndHint: '默认采用零依赖猫铃铛；可导入任意猫叫或二次元语音本地试听卡点效果（保存于当前浏览器）。',
     splashSndLoaded: '已导入开屏音效',
     splashSndLoadedSession: '已导入开屏音效（仅本次会话有效）',
-    obSubtitle: '首次部署检验门禁 · 不成功不给进入下一步',
+    obSubtitle: '部署向导',
+    obSkipCaption: '跳过字幕动画',
     obHeadline: '如果你是 AI Agent，请完成此 Studio 的部署',
     obHowTo: '如何使用：请将此页面截图给你的 Agent',
     obCopyGuide: '复制部署指令',
     obCopied: '已复制指令',
-    obChk1: '1. 无头 Blender 隔离进程',
-    obChk2: '2. 链接 Agent、选择模型并完成握手',
+    obChk1: '无头 Blender',
+    obGuideLeftTitle: '定位本机 Blender。',
+    obGuideRightTitle: '连接本地 Agent。',
+    obGuideLeft: '找到 Blender 的可执行文件，供 Agent 后续调用。若通过 Steam 或其他方式安装，请手动指定路径。',
+    obGuideRight: '选择一个本地 Agent 并发起握手。推荐通过 MCP 连接，使用 MCP 时可跳过思考强度设置。',
+    obChk2: 'Agent 握手',
     obUnchecked: '未检验',
     obPassed: '已通过',
     obNotHandshaked: '未握手',
     obBlExe: '可执行文件',
     obBlVer: '版本与 Cycles',
-    obProbeBtn: '立即探针校验无头 Blender',
+    obProbeBtn: '检验无头 Blender',
     obProbing: '探针校验中...',
+    obPathSummary: '手动指定路径',
+    obPathApply: '应用',
     obAgentLbl: '选择 Agent',
     obModelLbl: '选择模型',
-    obHelloBtn: '握手 / 发「你好」实测',
+    obHelloBtn: '握手',
     obTesting: '发送「你好」中...',
     obMcpBtn: '实测 /mcp 握手',
     obLockHintLocked: '两项部署检验全部亮绿灯前，无法进入下一步（不成功不给放行）。',
     obLockHintReady: '两项硬检验全部通过！现在可以进入 Hello 3DNeko Studio。',
     obEnterLocked: '未满足条件 · 请先完成上方 2 项检验',
-    obEnterReady: '全部就绪 · 进入 Hello 3DNeko Studio',
+    obEnterReady: '进入工作台',
     modelDefault: '默认（沿用本地配置）',
     modelCustomOpt: '自定义模型...',
     modelGrpProbed: '本机探针发现',
     modelGrpOfficial: '2026 官方最新',
     probeModelsBtn: '刷新模型探针',
     blPendingProbe: '待探针校验',
-    drTitle: '自行选择或新增 Agent（实时探测本机 CLI + 内置 MCP JSON-RPC 2.0）',
-    drSub: '点击卡片切换当前推进引擎；支持模型选择、自定义 CLI 与实机延迟握手。',
+    drTitle: '模型与通道',
+    drSub: '点击切换推进通道，支持模型覆盖、自定义 CLI 与延迟握手。',
     drModelLabel: '当前 Agent 模型选择',
     drModelHint: '将自动随 CLI (--model) 与 MCP 载荷透传',
     drSaveModel: '保存模型',
-    hsPending: '握手延迟：待测',
+    hsPending: '待测',
     hsOk: '握手成功',
     hsFail: '握手失败',
-    helloBtn: '发「你好」实测',
-    mcpBtn: '实测 /mcp 握手',
-    addAgentBtn: '+ 新增自定义 Agent',
+    helloBtn: '握手实测',
+    mcpBtn: '/mcp',
+    addAgentBtn: '+ Agent',
     caTitle: '添加自定义 Agent 通道（持久化到本地工作区）',
     cancel: '取消',
     saveSwitch: '保存并切换',
@@ -76,7 +83,7 @@ export const I18N = {
     blDev: 'Cycles',
     blPathLbl: '模型路径（留空则渲染内置网格）',
     blPathPh: '留空 = 内置网格，或填本地 .glb/.blend',
-    blRenderBtn: '运行无头 Blender 实拍与检测',
+    blRenderBtn: '无头 Blender · 十视图实拍',
     blRendering: '无头 Blender 渲染中...',
     stages: '管线阶段',
     snaps: '快照回滚点',
@@ -91,8 +98,8 @@ export const I18N = {
     q34: '3/4 斜侧',
     back: '背面',
     emptyTitle: '无头 Blender 渲染舞台已就绪',
-    emptyDesc: '点击下方按钮将真正跨进程拉起本机无头 Blender（Cycles），渲染三视图并回传拓扑统计，之后可直接在实拍图上打图钉发给 Agent。',
-    quickRender: '立即用无头 Blender 渲染演示网格',
+    emptyDesc: '点击下方按钮将真正跨进程拉起本机无头 Blender（Cycles），渲染十个角度并回传拓扑统计，之后可直接在实拍图上打图钉发给 Agent。',
+    quickRender: '开始十视图实拍',
     noRenderYet: '尚未触发本次无头渲染 · 点击按钮立刻跨进程拉起 Blender 实拍',
     pinNew: '新建视觉圈注工单（实时同步 MCP）',
     pinPh: '输入给 Agent 的具体修模意见，例如：检查这里法线翻转或穿插',
@@ -156,8 +163,9 @@ export const I18N = {
     statusNames: { passed: '已签收', pending: '待处理', blocked: '待修通', locked: '待解锁' },
     ticketStatuses: { open: '待修', in_progress: '修复中', resolved: '已解决', wont_fix: '无需修改' },
     ticketResolutionPrefix: '修复回执：',
-    presetClassic: '3步',
-    presetLife: '全流程5步',
+    presetClassic: '空白画布',
+    presetLife: '老式小面包 · 高斯泼溅',
+    presetModular: 'Agent 平地起模',
     modeGraph: '节点画布',
     mode2d: '2D 三视图工坊',
     taTitle: '2D 三视图制造工坊',
@@ -283,46 +291,53 @@ export const I18N = {
     splashSndHint: 'Defaults to zero-dependency Neko Bell; import any local meow or voice clip to audition synced with the reveal (stored in this browser).',
     splashSndLoaded: 'Imported splash audio',
     splashSndLoadedSession: 'Imported splash audio (session only)',
-    obSubtitle: 'First-Run Deployment Gate · All checks must pass before continuing',
+    obSubtitle: 'Setup guide',
+    obSkipCaption: 'Skip text animation',
     obHeadline: 'If you are an AI Agent, please complete the deployment of this Studio',
     obHowTo: 'How to use: Please screenshot this page and send it to your Agent',
     obCopyGuide: 'Copy Setup Prompt',
     obCopied: 'Copied',
-    obChk1: '1. Headless Blender Isolated Worker',
-    obChk2: '2. Link Agent, Pick Model & Pass Handshake',
+    obChk1: 'Headless Blender',
+    obGuideLeftTitle: 'Locate Blender.',
+    obGuideRightTitle: 'Connect your agent.',
+    obGuideLeft: 'Locate your Blender executable so your agent can use it. For Steam or a custom installation, specify the path manually.',
+    obGuideRight: 'Select your local agent and test the connection. We recommend MCP. With MCP, you can skip the thinking effort setting.',
+    obChk2: 'Agent Handshake',
     obUnchecked: 'Pending',
     obPassed: 'Passed',
     obNotHandshaked: 'Not Tested',
     obBlExe: 'Executable',
     obBlVer: 'Version & Cycles',
-    obProbeBtn: 'Probe Headless Blender Now',
+    obProbeBtn: 'Check Blender',
     obProbing: 'Probing Blender...',
+    obPathSummary: 'Specify a path',
+    obPathApply: 'Apply',
     obAgentLbl: 'Select Agent',
     obModelLbl: 'Select Model',
-    obHelloBtn: 'Send "Hello" Handshake',
+    obHelloBtn: 'Handshake',
     obTesting: 'Sending "Hello"...',
-    obMcpBtn: 'Test /mcp Handshake',
+    obMcpBtn: 'Test /mcp',
     obLockHintLocked: 'Both checks must turn green before unlocking the Studio.',
     obLockHintReady: 'All checks passed! You can now enter Hello 3DNeko Studio.',
     obEnterLocked: 'Blocked · Complete both checks above first',
-    obEnterReady: 'All Ready · Enter Hello 3DNeko Studio',
+    obEnterReady: 'Enter Studio',
     modelDefault: 'Default (local CLI config)',
     modelCustomOpt: 'Custom model...',
     modelGrpProbed: 'Detected on Host',
     modelGrpOfficial: '2026 Official Models',
     probeModelsBtn: 'Probe Models',
     blPendingProbe: 'Pending probe',
-    drTitle: 'Agent & Model Switcher',
-    drSub: 'Click any card to switch engine; configure model override, custom CLI, and live latency handshake.',
+    drTitle: 'Models & Agent',
+    drSub: 'Switch channel, pick model override, custom CLI, or test latency.',
     drModelLabel: 'Active Agent Model',
     drModelHint: 'Automatically passed via CLI (--model) and MCP payload',
     drSaveModel: 'Save Model',
-    hsPending: 'Latency: Untested',
-    hsOk: 'Handshake OK',
-    hsFail: 'Handshake Failed',
-    helloBtn: 'Send "Hello" Test',
-    mcpBtn: 'Test /mcp',
-    addAgentBtn: '+ Custom',
+    hsPending: 'Untested',
+    hsOk: 'OK',
+    hsFail: 'Failed',
+    helloBtn: 'Ping',
+    mcpBtn: '/mcp',
+    addAgentBtn: '+ Agent',
     caTitle: 'Add Custom Agent Channel (Saved to local workspace)',
     cancel: 'Cancel',
     saveSwitch: 'Save & Select',
@@ -340,7 +355,7 @@ export const I18N = {
     blDev: 'Cycles',
     blPathLbl: 'Model path (blank = open demo mesh)',
     blPathPh: 'Blank = demo mesh, or local .glb/.blend path',
-    blRenderBtn: 'Run Headless Blender Render & Audit',
+    blRenderBtn: 'Headless Blender · 10 Views',
     blRendering: 'Rendering in Blender...',
     stages: 'Pipeline Stages',
     snaps: 'Rollback Snapshots',
@@ -355,8 +370,8 @@ export const I18N = {
     q34: '3/4 View',
     back: 'Back',
     emptyTitle: 'Headless Blender Stage Ready',
-    emptyDesc: 'Click below to launch headless Blender (Cycles) in an isolated subprocess, render 3 studio views, and inspect mesh topology.',
-    quickRender: 'Render Open Demo Mesh with Blender',
+    emptyDesc: 'Click below to launch headless Blender (Cycles) in an isolated subprocess, render 10 studio views, and inspect mesh topology.',
+    quickRender: 'Render 10 views',
     noRenderYet: 'No render yet · Click to run real headless Blender preview',
     pinNew: 'New Visual Pin Ticket (Synced to MCP)',
     pinPh: 'Describe the issue for your Agent, e.g. check hem normals or overlap',
@@ -420,8 +435,9 @@ export const I18N = {
     statusNames: { passed: 'Approved', pending: 'Pending', blocked: 'Needs Fix', locked: 'Locked' },
     ticketStatuses: { open: 'Open', in_progress: 'In Progress', resolved: 'Resolved', wont_fix: "Won't Fix" },
     ticketResolutionPrefix: 'Resolution: ',
-    presetClassic: '3-Step',
-    presetLife: '5-Stage',
+    presetClassic: 'Blank Canvas',
+    presetLife: 'Vintage Van · 3DGS',
+    presetModular: 'Agent From Scratch',
     modeGraph: 'Node Graph',
     mode2d: '2D Turnaround',
     taTitle: '2D Turnaround Studio',
@@ -543,7 +559,8 @@ export function applyStaticI18n(lang) {
 
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   setTxt('splash-skip-text', 'splashSkip');
-  setTxt('ob-btn-splash-sound', 'splashSoundBtn');
+  const soundBtn = $('ob-btn-splash-sound');
+  if (soundBtn) soundBtn.textContent = t('splashSoundBtn').replace(/^🔔\s*/, '');
   setTxt('splash-snd-title', 'splashSndTitle');
   setTxt('splash-snd-opt-bell', 'splashSndBell');
   setTxt('splash-snd-opt-kitten', 'splashSndKitten');
@@ -561,6 +578,9 @@ export function applyStaticI18n(lang) {
   setTxt('btn-open-setup', 'setupBtn');
 
   setTxt('ob-subtitle', 'obSubtitle');
+  const progressEl = $('ob-progress');
+  if (progressEl) progressEl.setAttribute('aria-label', t('obSubtitle'));
+  setTxt('ob-skip-btn', 'obSkipCaption');
   setTxt('ob-ai-headline', 'obHeadline');
   setTxt('ob-howto-line', 'obHowTo');
   setTxt('ob-copy-guide-text', 'obCopyGuide');
@@ -568,10 +588,14 @@ export function applyStaticI18n(lang) {
   setTxt('ob-chk2-title', 'obChk2');
   setTxt('ob-lbl-blexe', 'obBlExe');
   setTxt('ob-lbl-blver', 'obBlVer');
+  setTxt('ob-path-summary', 'obPathSummary');
+  setTxt('ob-path-apply', 'obPathApply');
+  const pathInput = $('ob-path-input');
+  if (pathInput) pathInput.setAttribute('aria-label', t('obBlExe'));
   setTxt('ob-lbl-agent', 'obAgentLbl');
   if ($('ob-btn-probe') && !$('ob-btn-probe').disabled) setTxt('ob-btn-probe-text', 'obProbeBtn');
   if ($('ob-btn-hello') && !$('ob-btn-hello').disabled) setTxt('ob-btn-hello-text', 'obHelloBtn');
-  setTxt('ob-btn-mcp-text', 'obMcpBtn');
+  if ($('ob-btn-mcp') && !$('ob-btn-mcp').disabled) setTxt('ob-btn-mcp-text', 'obMcpBtn');
 
   setTxt('dr-title', 'drTitle');
   setTxt('dr-sub', 'drSub');
@@ -636,6 +660,7 @@ export function applyStaticI18n(lang) {
 
   setTxt('btn-preset-classic', 'presetClassic');
   setTxt('btn-preset-lifecycle', 'presetLife');
+  setTxt('btn-preset-modular', 'presetModular');
   setTxt('t-mode-graph', 'modeGraph');
   setTxt('t-mode-2d', 'mode2d');
   setTxt('t-ta-title', 'taTitle');

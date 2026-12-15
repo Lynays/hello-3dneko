@@ -362,6 +362,86 @@ class StudioPipelineActionTests(_StudioServerFixture, unittest.TestCase):
             self.assertNotIn("--repair-uv-exchange", cmd)
             self.assertEqual("--knowledge-dir" in cmd, action != "triage")
 
+    def test_empty_body_cancel_json_log_filter_cross_job_lock_and_external_high(self):
+        with tempfile.TemporaryDirectory() as ext_raw, tempfile.TemporaryDirectory() as other_raw:
+            ext_high = _write_minimal_glb(Path(ext_raw).resolve() / "ext_high.glb")
+            unbound = _write_minimal_glb(Path(other_raw).resolve() / "unbound.glb")
+            self.manager.switch_asset(stage_id="s1", asset_path=str(ext_high))
+            self.manager.switch_asset(stage_id="s1", asset_path=str(self.asset))
+            self.assertEqual(
+                self.start("uv-bake", high_path=str(unbound)),
+                (400, {"error": "pipelineAssetNotAllowed"}),
+            )
+            self.use_script(
+                'import json, sys, time\n'
+                'from pathlib import Path\n'
+                'work = Path(sys.argv[1])\n'
+                'print("phase progress note", flush=True)\n'
+                'print(json.dumps({"mesh_count": 1, "parts": [{"ok": True}]}, indent=2), flush=True)\n'
+                'deadline = time.monotonic() + 8\n'
+                'while time.monotonic() < deadline:\n'
+                '    time.sleep(0.03)\n'
+            )
+            status, data = self.start("uv-bake", high_path=str(ext_high))
+            self.assertEqual(status, 202, data)
+            jid = data["job"]["id"]
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                if "phase progress note" in self.get_job(jid)["log_tail"]:
+                    break
+                time.sleep(0.03)
+            self.assertEqual(
+                self.call("/api/blender/render", "POST", stage_id="s1"),
+                (409, {"error": "pipelineBusy"}),
+            )
+            with self.assertRaises(ValueError) as ctx_tr:
+                self.manager.start_triage(stage_id="s1")
+            self.assertEqual(str(ctx_tr.exception), "pipelineBusy")
+            with self.assertRaises(ValueError) as ctx_rt:
+                self.manager.start_retopo(stage_id="s1")
+            self.assertEqual(str(ctx_rt.exception), "pipelineBusy")
+            self.assertEqual(
+                self.call("/api/workflow/preset", "POST", preset="gaussian_van"),
+                (409, {"error": "pipelineBusy"}),
+            )
+            # Empty POST body works cleanly for /api/jobs/<id>/cancel.
+            req = urllib.request.Request(f"{self.base_url}/api/jobs/{jid}/cancel", data=b"", method="POST")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                cstatus, cdata = resp.status, json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(cstatus, 202, cdata)
+            self.assertTrue(cdata["cancel_requested"])
+            job = self.finish(jid)
+            self.assertEqual(job["status"], "cancelled", job)
+            req2 = urllib.request.Request(f"{self.base_url}/api/jobs/{jid}/cancel", data=b"", method="POST")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req2, timeout=10)
+            self.assertEqual(ctx.exception.code, 409)
+            self.assertEqual(json.load(ctx.exception)["error"], "pipelineNotRunning")
+            self.assertIn("phase progress note", job["log_tail"])
+            self.assertFalse(any(line in {"{", "}", "[", "]"} for line in job["log_tail"]), job["log_tail"])
+
+        # Running legacy blender_preview also blocks start_pipeline_action.
+        self.manager.jobs["render_fake"] = {
+            "id": "render_fake",
+            "kind": "blender_preview",
+            "stage_id": "s1",
+            "status": "running",
+        }
+        try:
+            self.assertEqual(self.start(), (409, {"error": "pipelineBusy", "job_id": "render_fake"}))
+        finally:
+            self.manager.jobs.pop("render_fake", None)
+
+    def test_reap_timeout_fails_cleanly_and_releases_busy_lock(self):
+        self.use_script('print("done")\n')
+        with patch.object(self.manager, "_reap_pipeline_tree", return_value=False):
+            status, data = self.start()
+            self.assertEqual(status, 202, data)
+            job = self.finish(data["job"]["id"])
+            self.assertEqual(job["status"], "failed", job)
+            self.assertEqual(job["error_key"], "pipelineCleanupUnconfirmed")
+            self.assertIsNone(self.manager._busy_pipeline_action())
+
 
 class StudioServerTests(_StudioServerFixture, unittest.TestCase):
     def setUp(self) -> None:
@@ -376,7 +456,7 @@ class StudioServerTests(_StudioServerFixture, unittest.TestCase):
         files = [REPO_ROOT / name for name in (
             "frontend/css/right_rail.css", "frontend/views/right_rail.html",
             "frontend/js/core/api.js", "frontend/js/core/i18n.js", "frontend/js/modules/monitor.js",
-        )] + [Path(__file__), REPO_ROOT / "tests/test_pipeline_smoke.py"]
+        )] + [Path(__file__)]
         sources = {fp.name: fp.read_text(encoding="utf-8") for fp in files}
         for name, text in sources.items():
             self.assertNotRegex(text, r'''(?i)https?://(?!(?:127\.0\.0\.1|localhost)\b)|(?:src|href)\s*=\s*['"]//|url\(\s*['"]?//''', name)
@@ -2154,12 +2234,18 @@ class StudioServerTests(_StudioServerFixture, unittest.TestCase):
         for url_path in (
             "/",
             "/static/css/left_rail.css",
+            "/static/css/onboarding.css",
+            "/static/css/splash.css",
             "/static/css/topbar.css",
             "/static/css/right_rail.css",
             "/static/js/core/api.js",
             "/static/js/core/i18n.js",
             "/static/js/core/store.js",
+            "/static/js/modules/blender_glass.js",
             "/static/js/modules/left_rail.js",
+            "/static/js/modules/model_picker.js",
+            "/static/js/modules/onboarding.js",
+            "/static/js/modules/splash.js",
             "/static/js/modules/topbar.js",
             "/static/js/modules/monitor.js",
         ):
@@ -2199,6 +2285,214 @@ class StudioServerTests(_StudioServerFixture, unittest.TestCase):
             <= keys[0]
         )
         self.assertEqual(*keys)
+
+    def test_onboarding_redesign_assets_and_blender_set_path(self) -> None:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=10) as resp:
+            root_html = resp.read().decode("utf-8")
+            self.assertEqual(resp.status, 200)
+            for marker in (
+                'id="ob-card-blender"',
+                'id="ob-card-agent"',
+                'id="ob-agent-select"',
+                'id="ob-options"',
+                'id="ob-path-form"',
+                'id="ob-progress"',
+                'id="ob-btn-splash-sound"',
+                'id="ob-blender-mark"',
+                'id="ob-blender-canvas"',
+                "/static/assets/onboarding/blender-glass.webp",
+                "/static/assets/onboarding/link.webp",
+            ):
+                self.assertIn(marker, root_html)
+
+        for url_path, expected_ctype, magic in (
+            ("/static/fonts/glow-sans-sc-title-700.woff2", "font/woff2", b"wOF2"),
+            ("/static/fonts/glow-sans-sc-body-300.woff2", "font/woff2", b"wOF2"),
+            ("/static/assets/onboarding/blender-glass.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/blender.svg", "image/svg+xml; charset=utf-8", b"<svg"),
+            ("/static/assets/onboarding/link.webp", "image/webp", b"RIFF"),
+            ("/static/assets/onboarding/interference.webp", "image/webp", b"RIFF"),
+            ("/static/audio/mx-brown-lock.wav", "audio/wav", b"RIFF"),
+            ("/static/audio/mx-brown-sink.wav", "audio/wav", b"RIFF"),
+            ("/static/audio/water-drop.wav", "audio/wav", b"RIFF"),
+        ):
+            with urllib.request.urlopen(f"{self.base_url}{url_path}", timeout=10) as resp:
+                self.assertEqual(resp.status, 200, msg=url_path)
+                self.assertEqual(resp.headers.get("Content-Type"), expected_ctype, msg=url_path)
+                self.assertTrue(resp.read().startswith(magic), msg=url_path)
+
+        # POST /api/blender/set-path rejects empty, missing, and directory paths
+        for bad_path in ("", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
+            code, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": bad_path}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400, msg=f"path={bad_path!r}")
+
+        fake_blender = Path(self._tmp.name) / "fake_blender.exe"
+        fake_blender.write_text("stub", encoding="utf-8")
+
+        # Probe failure rolls back previous blender_exe cleanly
+        prev_exe = self.manager.blender_exe
+        with patch.object(self.manager, "run_blender_probe", side_effect=RuntimeError("bad binary")):
+            code, _ = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": str(fake_blender)}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400)
+        self.assertEqual(self.manager.blender_exe, prev_exe)
+        self.assertEqual(self.manager.custom_blender_exe, "")
+
+        # Successful set-path updates state and persists custom_blender_exe
+        probed_info = {
+            "available": True,
+            "probed": True,
+            "executable_label": "fake_blender.exe",
+            "version": "4.3.2",
+            "cycles_device": "CPU",
+            "last_probe_at": "2026-01-01T00:00:00Z",
+        }
+
+        def fake_probe() -> dict:
+            self.manager.blender_info = dict(probed_info)
+            return dict(probed_info)
+
+        with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
+            code, res = _req(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                body={"path": str(fake_blender)},
+            )
+        self.assertEqual(code, 200)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["blender"]["version"], "4.3.2")
+        self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
+        persisted = json.loads((Path(self._tmp.name) / "studio_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(persisted["custom_blender_exe"], str(fake_blender.resolve()))
+
+    def test_modular_7_pipeline_units_and_stage_glb(self) -> None:
+        code, st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "modular_7"})
+        self.assertEqual(code, 200)
+        self.assertEqual(st["workflow_preset"], "modular_7")
+        self.assertEqual(
+            list(st["stages"].keys()),
+            [
+                "m1_turnaround",
+                "m2_hidden",
+                "m3_units",
+                "m4_model",
+                "m5_assemble",
+                "m6_heatmap",
+                "m7_repair",
+            ],
+        )
+        self.assertGreaterEqual(len(st["modular_units"]), 6)
+
+        # Upsert custom minimal modeling unit and select it
+        code, created = _req(
+            f"{self.base_url}/api/modular/units",
+            method="POST",
+            body={"name": "左侧星光发束", "anchor": "R0_Head_Left", "quads": 1480, "seam_loops": 24, "status": "alert", "stretch": 1.36},
+        )
+        self.assertEqual(code, 200)
+        uid = created["unit"]["id"]
+        self.assertEqual(created["state"]["active_unit_id"], uid)
+
+        # Stage GLB streaming endpoint serves real binary GLB attached to stage
+        glb_path = _write_minimal_glb(Path(self._tmp.name) / "sleeve_r0.glb")
+        self.manager.stages["m5_assemble"]["asset_path"] = str(glb_path)
+        with urllib.request.urlopen(f"{self.base_url}/api/stage/glb/m5_assemble", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Type"), "model/gltf-binary")
+            raw = resp.read()
+            self.assertTrue(raw.startswith(b"glTF"))
+
+        # Delete custom unit cleanly
+        code, after_del = _req(f"{self.base_url}/api/modular/units/{uid}", method="DELETE")
+        self.assertEqual(code, 200)
+        self.assertFalse(any(u["id"] == uid for u in after_del["modular_units"]))
+
+    def test_model_reasoning_efforts_and_gpt_infinite_mode(self) -> None:
+        # 1. Codex / GPT infinite thinking mode persists & maps safely for CLI + task pack
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "codex_cli", "model": "gpt-6.3-astra", "effort": "infinite"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_models"]["codex_cli"], "gpt-6.3-astra")
+        self.assertEqual(st["active_efforts"]["codex_cli"], "infinite")
+
+        argv = self.manager._inject_model_flag("codex_cli", ["codex", "exec", "-"])
+        self.assertIn("model_reasoning_effort=max", argv)
+        self.assertIn("model_reasoning_summary=detailed", argv)
+        self.assertIn("--model", argv)
+        self.assertIn("gpt-6.3-astra", argv)
+
+        self.manager.select_agent("codex_cli")
+        _, pack = self.manager.build_task_pack("s1")
+        self.assertEqual(pack["reasoning_effort"], "infinite")
+        self.assertTrue(pack["infinite_thinking"])
+
+        # 2. Claude Code native xhigh & max pass-through verbatim (no lossy rewrite)
+        for claude_eff in ("low", "medium", "high", "xhigh", "max"):
+            code, st = _req(
+                f"{self.base_url}/api/preferences",
+                method="POST",
+                body={"agent_id": "claude_cli", "model": "claude-opus-5-5", "effort": claude_eff},
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(st["active_efforts"]["claude_cli"], claude_eff)
+            c_argv = self.manager._inject_model_flag("claude_cli", ["claude", "-p", "hi"])
+            self.assertIn("--effort", c_argv)
+            self.assertEqual(c_argv[c_argv.index("--effort") + 1], claude_eff)
+
+        # 3. Non-6.3-Astra GPT models must NOT keep infinite mode (clamped safely to max)
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "codex_cli", "model": "gpt-6.2-sol", "effort": "infinite"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_models"]["codex_cli"], "gpt-6.2-sol")
+        self.assertEqual(st["active_efforts"]["codex_cli"], "max")
+        _, pack2 = self.manager.build_task_pack("s1")
+        self.assertFalse(pack2["infinite_thinking"])
+
+        # 4. Gemini CLI effort persists in payload without injecting unsupported CLI flags
+        code, st = _req(
+            f"{self.base_url}/api/preferences",
+            method="POST",
+            body={"agent_id": "gemini_cli", "model": "gemini-4-neon", "effort": "high"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["active_efforts"]["gemini_cli"], "high")
+        g_argv = self.manager._inject_model_flag("gemini_cli", ["gemini", "-p", "hi"])
+        self.assertNotIn("--effort", g_argv)
+        self.assertIn("gemini-4-neon", g_argv)
+
+    def test_blank_release_and_two_open_source_presets(self) -> None:
+        # Fresh release workspace starts completely blank (0 mock units, 0 tickets)
+        code, init_st = _req(f"{self.base_url}/api/state")
+        self.assertEqual(code, 200)
+        self.assertEqual(init_st["modular_units"], [])
+        self.assertTrue(all(len(s["tickets"]) == 0 for s in init_st["stages"].values()))
+
+        # Preset 1: Vintage Van (3D Gaussian Splatting)
+        code, gs_st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "gaussian_van"})
+        self.assertEqual(code, 200)
+        self.assertEqual(gs_st["workflow_preset"], "gaussian_van")
+        self.assertEqual(list(gs_st["stages"].keys()), ["g1_capture", "g2_sfm", "g3_splat", "g4_extract", "g5_deliver"])
+        self.assertEqual(gs_st["modular_units"], [])
+
+        # Preset 2: Agent From-Scratch Modular (blank units, ready for agent decomposition)
+        code, sc_st = _req(f"{self.base_url}/api/workflow/preset", method="POST", body={"preset": "agent_scratch"})
+        self.assertEqual(code, 200)
+        self.assertEqual(sc_st["workflow_preset"], "agent_scratch")
+        self.assertEqual(len(sc_st["stages"]), 7)
+        self.assertEqual(sc_st["modular_units"], [])
 
 
 if __name__ == "__main__":

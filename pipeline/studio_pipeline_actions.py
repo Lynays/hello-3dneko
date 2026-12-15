@@ -19,7 +19,9 @@ from pipeline.studio_process_tree import ProcessTree
 
 ACTION_SOURCE = "pipeline_action"
 ACTIONS = {"triage", "retopo", "uv-bake"}
+LOCAL_BLENDER_KINDS = {"blender_preview", "retopo", "triage"}
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_JSON_KEYVAL = re.compile(r'^"[A-Za-z0-9_.-]+"\s*:\s*(?:[\{\[\"\d\-]|true\b|false\b|null\b)')
 
 
 class PipelineActionError(ValueError):
@@ -135,12 +137,40 @@ class StudioPipelineActions:
     def _busy_pipeline_action(self):
         return next((j for j in self.jobs.values() if j.get("source") == ACTION_SOURCE and j["status"] == "running"), None)
 
+    def _busy_local_blender_job(self):
+        return next(
+            (j for j in self.jobs.values()
+             if j["status"] == "running" and (j.get("source") == ACTION_SOURCE or j.get("kind") in LOCAL_BLENDER_KINDS)),
+            None,
+        )
+
+    def _allowed_asset_roots(self):
+        roots = [self.workspace_dir]
+        sources = [stage.get("asset_path") for stage in self.stages.values() if isinstance(stage, dict)]
+        for draft in getattr(self, "preset_drafts", {}).values():
+            for stage in (draft.get("stages") or {}).values():
+                if isinstance(stage, dict):
+                    sources.append(stage.get("asset_path"))
+        for raw in sources:
+            text = str(raw or "").strip()
+            if text and not text.startswith(("//", "\\\\")) and Path(text).is_absolute():
+                try:
+                    resolved = Path(text).resolve(strict=True)
+                    if resolved.is_file() and not resolved.drive.startswith("\\\\"):
+                        roots.append(resolved.parent)
+                except (OSError, ValueError, RuntimeError):
+                    pass
+        for folder in getattr(self, "_trusted_asset_dirs", ()):
+            if isinstance(folder, Path) and folder.is_dir():
+                roots.append(folder)
+        return tuple(dict.fromkeys(roots))
+
     def start_pipeline_action(self, body):
         if not isinstance(body, dict) or not all(isinstance(v, str) for v in body.values()):
             raise PipelineActionError(400, "pipelineInvalidRequest")
-        action, sid = body.get("action"), body.get("stage_id", "")
+        action, sid = body.get("action"), body.get("stage_id", "").strip()
         fields = {"high_path", "low_path"} if action == "uv-bake" else {"input_path"}
-        if action not in ACTIONS or not sid.strip() or body.keys() - (fields | {"action", "stage_id"}):
+        if action not in ACTIONS or not sid or body.keys() - (fields | {"action", "stage_id"}):
             raise PipelineActionError(400, "pipelineInvalidRequest")
         if action == "uv-bake" and not body.get("high_path", "").strip():
             raise PipelineActionError(400, "pipelineHighRequired")
@@ -150,18 +180,11 @@ class StudioPipelineActions:
             stage = self.stages.get(sid)
             if stage is None:
                 raise PipelineActionError(404, "stageNotFound")
-            busy = self._busy_pipeline_action()
+            busy = self._busy_local_blender_job()
             if busy:
                 raise PipelineActionError(409, "pipelineBusy", busy["id"])
             bound_text = str(stage.get("asset_path") or "").strip()
-            roots = (self.workspace_dir,)
-            if bound_text and not bound_text.startswith(("//", "\\\\")) and Path(bound_text).is_absolute():
-                try:
-                    bound = Path(bound_text).resolve(strict=True)
-                    if bound.is_file() and not bound.drive.startswith("\\\\"):
-                        roots += (bound.parent,)
-                except (OSError, ValueError, RuntimeError):
-                    pass
+            roots = self._allowed_asset_roots()
             main = body.get("low_path" if action == "uv-bake" else "input_path", "").strip() or bound_text
             if not main:
                 raise PipelineActionError(400, "pipelineAssetRequired")
@@ -205,18 +228,18 @@ class StudioPipelineActions:
             job = self.jobs.get(jid)
             if job is None or job.get("source") != ACTION_SOURCE:
                 return None
-            if job["progress"]["phase"] == "cancelling":
+            if (job.get("progress") or {}).get("phase") == "cancelling":
                 return self._sanitize_job(job)
             proc = self._active_procs.get(jid)
             if job["status"] != "running" or (proc and proc.poll() is not None):
                 raise PipelineActionError(409, "pipelineNotRunning", jid)
-            job["progress"]["phase"] = "cancelling"
+            job.setdefault("progress", {})["phase"] = "cancelling"
             self.broadcast("state", self.snapshot_state())
             return self._sanitize_job(job)
 
     def _finish_pipeline_action(self, job, status, error=None, *, result=None, exit_code=None):
         with self._lock:
-            if job["progress"]["phase"] == "cancelling":
+            if (job.get("progress") or {}).get("phase") == "cancelling" and error != "pipelineCleanupUnconfirmed":
                 status, error, result = "cancelled", None, None
             self._active_procs.pop(job["id"], None)
             job.update(status=status, progress={"phase": status}, result=result, exit_code=exit_code,
@@ -233,10 +256,11 @@ class StudioPipelineActions:
         with stream:
             for raw in iter(lambda: stream.readline(8192), b""):
                 text = _safe_log(raw.decode("utf-8", errors="replace"))
-                if text:
-                    with self._lock:
-                        job["log_tail"] = (job["log_tail"] + [text])[-40:]
-                        self.add_log("PIPELINE", f"[{job['id']}] {text}")
+                if not text or text in {"{", "}", "[", "]", "},", "],"} or _JSON_KEYVAL.match(text):
+                    continue
+                with self._lock:
+                    job["log_tail"] = (job["log_tail"] + [text])[-40:]
+                    self.add_log("PIPELINE", f"[{job['id']}] {text}")
 
     def _run_pipeline_action(self, job, inputs, work, blender):
         tree = reader = code = None
@@ -282,7 +306,10 @@ class StudioPipelineActions:
             self.add_log("PIPELINE", f"[{job['id']}] {_safe_log(str(exc))}")
         finally:
             if tree:
-                self._reap_pipeline_tree(tree, job)
+                reaped = self._reap_pipeline_tree(tree, job)
+                if not reaped:
+                    self.add_log("PIPELINE", f"[{job['id']}] pipelineCleanupUnconfirmed")
+                    code, error = None, "pipelineCleanupUnconfirmed"
                 if reader and reader.ident is not None:
                     reader.join(timeout=2)
                     if reader.is_alive():
@@ -302,22 +329,30 @@ class StudioPipelineActions:
 
     def _reap_pipeline_tree(self, tree, job):
         deadline = time.monotonic() + 2
+        hard_deadline = deadline + 3
         warned = False
+        reaped = False
         while True:
             try:
                 if not tree.active():
+                    reaped = True
                     break
                 tree.terminate(force=time.monotonic() >= deadline)
             except OSError:
                 pass
-            if not warned and time.monotonic() >= deadline:
+            now = time.monotonic()
+            if not warned and now >= deadline:
                 with self._lock:
                     job["error_key"] = "pipelineCleanupUnconfirmed"
                     self.broadcast("state", self.snapshot_state())
                 warned = True
+            if now >= hard_deadline:
+                break
             time.sleep(0.05)
         tree.close()
-        tree.process.wait()
+        if reaped:
+            tree.process.wait()
+        return reaped
 
     def stop_pipeline_actions(self):
         with self._lock:

@@ -14,6 +14,7 @@ import { initViewport, startViewportLoop } from './modules/viewport.js';
 import { initRightRail } from './modules/right_rail.js';
 import { initMonitor } from './modules/monitor.js';
 import { initGlossary } from './modules/glossary.js';
+import { initModularWorkflow } from './modules/modular_workflow.js';
 
 function connectEvents() {
   StudioAPI.connectSSE({
@@ -65,6 +66,7 @@ async function boot() {
   initRightRail();
   initMonitor();
   initGlossary();
+  initModularWorkflow();
 
   playHelloNekoSplash(false);
   ui.serverState = await StudioAPI.getState();

@@ -31,13 +31,10 @@ function renderTurnaround(S, st) {
     }
   }
 
-  // Workflow preset toggle pills
-  const presetClassic = $('btn-preset-classic');
-  const presetLife = $('btn-preset-lifecycle');
-  if (presetClassic && presetLife) {
-    presetClassic.classList.toggle('btn-active', S.workflow_preset !== 'lifecycle_5');
-    presetLife.classList.toggle('btn-active', S.workflow_preset === 'lifecycle_5');
-  }
+  // Workflow preset toggle buttons (3-way synced with modular_workflow.js)
+  $('btn-preset-classic')?.classList.toggle('btn-active', S.workflow_preset === 'classic_3');
+  $('btn-preset-lifecycle')?.classList.toggle('btn-active', S.workflow_preset === 'gaussian_van' || S.workflow_preset === 'lifecycle_5');
+  $('btn-preset-modular')?.classList.toggle('btn-active', S.workflow_preset === 'agent_scratch' || S.workflow_preset === 'modular_7');
 
   // Show/hide 2D left card based on mode/stage
   const taCard = $('left-turnaround-card');
@@ -165,10 +162,17 @@ function readFileAsDataUrl(file) {
 
 export function initTurnaround() {
   $('btn-preset-classic')?.addEventListener('click', () => {
-    StudioAPI.applyWorkflowPreset('classic_3').catch((e) => toast(e.message, true));
+    StudioAPI.applyWorkflowPreset('classic_3')
+      .then(() => toast(ui.lang === 'en' ? 'Switched to Blank Release Canvas' : '已切换至「空白画布」'))
+      .catch((e) => toast(t(e.message), true));
   });
   $('btn-preset-lifecycle')?.addEventListener('click', () => {
-    StudioAPI.applyWorkflowPreset('lifecycle_5').catch((e) => toast(e.message, true));
+    StudioAPI.applyWorkflowPreset('gaussian_van')
+      .then(() => {
+        toast(ui.lang === 'en' ? 'Loaded Preset 1: Vintage Van (3DGS)' : '已载入预设 1：老式小面包（3DGS 高斯泼溅）');
+        StudioApp.openVanConnectModal?.();
+      })
+      .catch((e) => toast(t(e.message), true));
   });
 
   const fileInput = $('ta-file-input');
@@ -283,6 +287,11 @@ export function initTurnaround() {
     const bundle = st && st.turnaround_bundle;
     if (!bundle || !Array.isArray(bundle.views) || !bundle.views.length) return;
     const paths = bundle.views.map((v) => v.path);
+    if (S && S.workflow_preset === 'modular_7' && S.stages && S.stages.m2_hidden) {
+      await StudioAPI.selectStage('m2_hidden');
+      toast(ui.lang === 'en' ? 'Sent turnaround to M2 Hidden-Structure Completion' : '已将三视图送入 M2 补全隐藏结构');
+      return;
+    }
     if (S && S.stages && S.stages.s1_gen) {
       await StudioAPI.selectStage('s1_gen');
     }

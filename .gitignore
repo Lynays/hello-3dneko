@@ -17,9 +17,14 @@ mcp-test/
 !assets/
 !assets/showcase/
 !assets/showcase/*.png
+!assets/showcase/v03/
+!assets/showcase/v03/*.png
 *.jpg
 *.jpeg
 *.webp
+!frontend/assets/
+!frontend/assets/onboarding/
+!frontend/assets/onboarding/*.webp
 *.exr
 *.tga
 

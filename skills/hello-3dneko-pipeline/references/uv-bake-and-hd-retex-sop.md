@@ -24,6 +24,24 @@ The worker rejects impossible area budgets and checks the effective density of e
 
 Audit texel density and matched-camera closeups before editing. If the eye, a motif, or another focal island lacks pixels, give it a dedicated material and UV region. Keep welded geometry and face-corner UV seams intact during edits. Use the reference render and approved 2D design to fix framing and feature placement during image editing, then inspect alpha and landmark alignment before reprojection. Use the texture channels or Toon shader to control metallic accents and specular glare. Verify the result by reloading the baked glTF and rendering the same cameras.
 
+## Default-ON UV HD Reprojection & ImageGen UV Die-Cut Sheet (UV 展开图 / 刀版图)
+
+In Hello 3DNeko v0.3+, **UV HD Reprojection (`uv_hd_reprojection: true`)**, **ImageGen UV Die-Cut / Unwrap Sheet (`imggen_uv_diecut_sheet: true`)**, and **Studio Live Showcase (`studio_live_showcase: true`)** are **enabled by default** (`pipeline_defaults` in Studio state & `skill_uv_diecut_imggen` / `skill_uv_hd_retex` in `studio_skills`).
+
+When any Agent on any machine builds a textured product, packaged good (e.g. a milk carton, snack box, bottle label), or scratch prop without pre-supplied texture files:
+
+1. **Generate the UV Unwrap / Die-Cut Sheet via ImageGen (`M2` / `S-DIE`)**:
+   - Use the host Agent's native ImageGen backend (e.g. Codex built-in `image_gen`, Gemini image generator, or OpenAI Images API). Never hardcode local machine paths or API keys into prompts or scripts.
+   - Request a **flat 2D orthographic packaging die-cut / UV unwrap sheet** (or matched flat front/back/left/right/top orthographic design plates) with zero perspective distortion, crisp typography/logo placement, clean solid margins, and uniform studio lighting (no cast shadows).
+   - Inspect the generated image visually before projection to verify text readability, panel proportions, and color fidelity.
+2. **Build 100% Pure-Quad Watertight Geometry (`M3 -> M4 -> M5`)**:
+   - Decompose into minimal modeling units (e.g. carton body, top folded ridge/gable flaps, cap/straw port, inner seal) with **100% quads and 0 non-manifold edges**.
+   - Assign dedicated non-overlapping UV islands whose aspect ratios match the generated die-cut / orthographic plates (or use `uv-hd-retex prepare -> align -> bake` for curved/organic shells).
+3. **Apply UV HD Reprojection & Pack Portable GLB (`S-RTX`, Default ON)**:
+   - Reproject the high-resolution ImageGen artwork onto the clean zero-overlap UV atlas (with 16 px dilation and roughness/bump micro-relief such as paperboard grain & laminated sheen), bake/pack textures directly into the `.glb`, and verify on re-import that no UV overlap or seam bleed occurs.
+4. **Live-Showcase Every Step in Hello 3DNeko Studio**:
+   - Connect to the active Studio server (`/api/workflow/preset` → `agent_scratch`, `/api/stage/select`, `/api/modular/units`, `/mcp` `studio_switch_asset`, `studio_create_ticket`, and `studio_trigger_blender_preview` for 10-view Cycles verification) so the user watches the live build, multi-view renders, and WebGL2 3D viewport directly in their browser.
+
 ## HD reprojection
 
 当服装或配件的低模拓扑已经达标（例如四边面率 > 99%），但原有贴图发糊、需要**严格保留原几何轮廓与布线**并换上一套高清纹理时，按本流程执行多视角拍摄 → 锁轮廓透明重绘 → 遮挡安全反投烘焙。

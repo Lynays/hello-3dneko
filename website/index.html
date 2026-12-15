@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hello 3DNeko v0.2.1: 3D 资产自愈闭环与多 Agent 协同工坊</title>
-  <meta name="description" content="Hello 3DNeko (helloneko.cn) 是完全离线免费的 3D 角色与硬表面管线引擎，内置闭环四边面重拓扑、4K UV 高清重绘反投、物理绑骨、9 大 Skill 修复节点与 19 个 MCP 工具。" />
+  <title>Hello 3DNeko v0.3.0: Agent 平地起模、3DGS 开源路线与 10 视图 Studio 工坊</title>
+  <meta name="description" content="Hello 3DNeko (helloneko.cn) v0.3.0 是完全离线免费的 AI 3D 生产与质检工作台，内置 Agent 平地起模（默认开启 UV 高清反投与 ImageGen 刀版图）、老式小面包 3DGS 路线、10 视图无头 Blender OPTIX 实拍、原生 WebGL2 完整渲染与 10 大 Skill 修复节点。" />
   <link rel="canonical" href="https://helloneko.cn/" />
   <link rel="icon" type="image/png" href="./assets/cinematic/hero_neon_catgirl.png" />
-  <meta property="og:title" content="Hello 3DNeko v0.2.1" />
-  <meta property="og:description" content="Deterministic 3D quad retopology, 4K UV HD reprojection, cloth rigging, and multi-Agent MCP Studio." />
+  <meta property="og:title" content="Hello 3DNeko v0.3.0" />
+  <meta property="og:description" content="Agent scratch modeling with default UV HD reprojection & ImageGen die-cut sheets, 3DGS roadmap, 10-view OPTIX Studio, and native WebGL2 PBR viewport." />
   <meta property="og:url" content="https://helloneko.cn/" />
   <meta property="og:image" content="https://helloneko.cn/assets/cinematic/hero_helloworld_blender.jpg" />
   <link rel="stylesheet" href="./styles.css" />
@@ -23,8 +23,9 @@
 
       <nav aria-label="主导航">
         <ul class="nav-links">
+          <li><a href="#v03-release" data-i18n="navV03">v0.3.0 新品</a></li>
+          <li><a href="#compare" data-i18n="navCompare">激光对比</a></li>
           <li><a href="#turnaround" data-i18n="navTurnaround">角色三视图</a></li>
-          <li><a href="#compare" data-i18n="navCompare">真实对比</a></li>
           <li><a href="#skills" data-i18n="navSkills">Skill 节点</a></li>
           <li><a href="#projects" data-i18n="navProjects">更多项目</a></li>
           <li><a href="#launch" data-i18n="navLaunch">立即启动</a></li>
@@ -44,26 +45,26 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <h1 class="hero-title" data-i18n="heroTitle">把粗糙 3D 炼成可进引擎的成品</h1>
-          <p class="hero-lead" data-i18n="heroLead">确定性四边面重拓扑、4K 高清 UV 反投、物理绑骨与多 Agent 协同，全程离线免费运行。</p>
+          <h1 class="hero-title" data-i18n="heroTitle">让 Agent 直接在 Blender 里造出商拍级纯四边 3D</h1>
+          <p class="hero-lead" data-i18n="heroLead">v0.3.0 正式开源：默认开启 UV 高清反投 + ImageGen 刀版图、老式小面包 3DGS 与 Agent 平地起模双主线、10 视图 OPTIX 实拍与原生 WebGL2 全彩视口，核心 100% 离线免费。</p>
 
           <div class="hero-actions">
             <button id="btn-hero-copy" type="button" class="btn btn--primary" data-i18n="heroCopyBtn">复制 Studio 启动命令</button>
-            <a class="btn" href="https://github.com/caishi490-pixel/hello-3dneko/releases/tag/v0.2.1" target="_blank" rel="noreferrer" data-i18n="heroReleaseBtn">查看 v0.2.1 发布页</a>
+            <a class="btn" href="https://github.com/caishi490-pixel/hello-3dneko/releases/tag/v0.3.0" target="_blank" rel="noreferrer" data-i18n="heroReleaseBtn">查看 v0.3.0 发布页</a>
           </div>
 
           <dl class="hero-facts" aria-label="项目实测规模">
             <div class="hero-fact">
-              <dd>105</dd>
-              <dt data-i18n="factTests">离线单元测试</dt>
+              <dd>145+</dd>
+              <dt data-i18n="factTests">回归单元测试</dt>
+            </div>
+            <div class="hero-fact">
+              <dd>10</dd>
+              <dt data-i18n="factViews">视图实拍 / Skill</dt>
             </div>
             <div class="hero-fact">
               <dd>19</dd>
               <dt data-i18n="factMcp">MCP 工具</dt>
-            </div>
-            <div class="hero-fact">
-              <dd>9</dd>
-              <dt data-i18n="factSkills">Skill 节点</dt>
             </div>
             <div class="hero-fact">
               <dd>0</dd>
@@ -89,6 +90,73 @@
               <span>helloneko.cn</span>
             </figcaption>
           </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1.2: v0.3.0 Two Open-Source Tracks & Flagship Showcases -->
+    <section id="v03-release" class="band band--surface">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="v03Title">v0.3.0 两条开源主线与最新实机成片</h2>
+          <p class="sec-desc" data-i18n="v03Desc">纯净空白画布启动，默认开启 UV 高清反投、ImageGen 刀版图与 Studio 10 视图直播验收。以下成品全部由 Agent 通过本仓管线闭环生成并经无头 Blender 5.1.1 (OPTIX) 实机验真。</p>
+        </div>
+
+        <div class="v03-tracks-grid">
+          <article class="v03-track-card">
+            <div class="v03-track-top">
+              <span class="skill-code">TRACK 01 · 3DGS</span>
+              <span class="v03-pill" data-i18n="v03Track1Tag">全开源推进中</span>
+            </div>
+            <h3 data-i18n="v03Track1Title">老式小面包（3DGS 高斯泼溅）</h3>
+            <p data-i18n="v03Track1Desc">多视角环绕采集 → COLMAP/SfM 位姿标定 → 3DGS 训练去浮空噪点 → 2DGS/SuGaR 网格提取与漆面补洞 → 无头 Blender 10 视图复核交付，内置 BYOK 密钥与厂商官方 3D MCP 联通检测弹窗。</p>
+          </article>
+
+          <article class="v03-track-card v03-track-card--accent">
+            <div class="v03-track-top">
+              <span class="skill-code">TRACK 02 · SCRATCH</span>
+              <span class="v03-pill v03-pill--live" data-i18n="v03Track2Tag">已全链路实机跑通</span>
+            </div>
+            <h3 data-i18n="v03Track2Title">Agent 平地起模 · 默认 UV 高清反投</h3>
+            <p data-i18n="v03Track2Desc">三视图 / ImageGen 正交刀版图 → 最小建模单元 100% 纯四边独立起模 → 4K UV 高清反投（默认开启）→ Studio 实时节点同步、10 视图 OPTIX 实拍、原生 WebGL2 完整渲染与一键下载模型。</p>
+          </article>
+        </div>
+
+        <div class="v03-gallery-grid scroll-cinema">
+          <figure class="v03-card">
+            <img src="./assets/showcase/v03_01_Wondersun_Milk_DieCut_UV.png" alt="完达山纯牛奶 ImageGen 正交 UV 刀版展开图" loading="lazy" style="object-fit:contain;background:#ffffff;padding:8px" />
+            <figcaption>
+              <strong data-i18n="v03Card1T">ImageGen 正交 UV 刀版图</strong>
+              <span data-i18n="v03Card1S">Codex image_gen 零错字平铺刀图，直连 4K 反投</span>
+            </figcaption>
+          </figure>
+          <figure class="v03-card">
+            <img src="./assets/showcase/v03_02_Wondersun_Milk_Hero_Front.png" alt="完达山纯牛奶 250mL 利乐砖商拍正面" loading="lazy" />
+            <figcaption>
+              <strong data-i18n="v03Card2T">完达山纯牛奶 · 4K UV 反投</strong>
+              <span data-i18n="v03Card2S">2,106 面 100% 纯四边 · 0 非流形 · 实尺折耳与铝箔孔</span>
+            </figcaption>
+          </figure>
+          <figure class="v03-card">
+            <img src="./assets/showcase/v03_03_Wondersun_Milk_Back_Straw.png" alt="完达山纯牛奶背面营养成分表与波纹折弯吸管" loading="lazy" />
+            <figcaption>
+              <strong data-i18n="v03Card3T">背面 14 节波纹吸管与营养表</strong>
+              <span data-i18n="v03Card3S">经 M7 视觉返修让出文字，Studio 10 视图直出</span>
+            </figcaption>
+          </figure>
+          <figure class="v03-card">
+            <img src="./assets/showcase/v03_07_Fuji_Apple_Macro_Leaf_Dew.png" alt="红富士苹果叶片叶脉与晨露微距特写" loading="lazy" />
+            <figcaption>
+              <strong data-i18n="v03Card4T">完美红富士苹果 · 默认测试标尺</strong>
+              <span data-i18n="v03Card4S">4,236 面 100% 纯四边 · 0 非流形 · Voronoi 叶脉与水珠</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="v03-foot-links">
+          <a class="btn btn--primary" href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/SHOWCASE_V03.md" target="_blank" rel="noreferrer" data-i18n="v03GalleryBtn">查看完整 v0.3.0 成品画廊</a>
+          <a class="btn" href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/ROADMAP_V03.md" target="_blank" rel="noreferrer" data-i18n="v03RoadmapBtn">阅读两条开源路线详解</a>
+          <a class="btn" href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/ARCHIVE_LEGACY.md" target="_blank" rel="noreferrer" data-i18n="v03ArchiveBtn">浏览 v0.1–v0.2 历史归档</a>
         </div>
       </div>
     </section>
@@ -129,7 +197,9 @@
 
         <div class="compare-controls">
           <div class="seg-group" role="tablist" aria-label="对比镜头切换">
-            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-shot="corset" data-i18n="shotCorset">束腰重拓扑</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-shot="milk" data-i18n="shotMilk">完达山纯牛奶</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-shot="apple" data-i18n="shotApple">红富士苹果</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-shot="corset" data-i18n="shotCorset">束腰重拓扑</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-shot="dress" data-i18n="shotDress">多层百褶内裙</button>
             <button type="button" class="seg-btn" role="tab" aria-selected="false" data-shot="retex" data-i18n="shotRetex">4K UV 重绘反投</button>
           </div>
@@ -138,14 +208,14 @@
 
         <div class="compare-stage" id="compare-stage">
           <div class="compare-layer">
-            <img id="cmp-img-right" src="./assets/showcase/09_Corset_Quad_Wireframe_Front.png" alt="四边面拓扑线框实拍" />
+            <img id="cmp-img-right" src="./assets/showcase/v03_04_Wondersun_Milk_Quad_Wireframe.png" alt="完达山纯牛奶纯四边线框实拍" />
           </div>
           <div class="compare-layer compare-layer--top" id="cmp-top-layer">
-            <img id="cmp-img-left" src="./assets/showcase/07_Corset_Retopo_UV_Shaded_Front.png" alt="烘焙材质成品实拍" />
+            <img id="cmp-img-left" src="./assets/showcase/v03_02_Wondersun_Milk_Hero_Front.png" alt="完达山纯牛奶 4K UV 高清反投成片" />
           </div>
           <div class="compare-labels">
-            <span class="compare-tag" id="cmp-lbl-left">烘焙着色成品</span>
-            <span class="compare-tag" id="cmp-lbl-right">纯四边面线框</span>
+            <span class="compare-tag" id="cmp-lbl-left">4K UV 高清反投成片</span>
+            <span class="compare-tag" id="cmp-lbl-right">100% 纯四边线框</span>
           </div>
           <div class="compare-divider" id="cmp-divider" aria-hidden="true">
             <div class="compare-handle">
@@ -252,16 +322,16 @@
       </div>
     </section>
 
-    <!-- Section 4: 9 Skill-Driven Repair Nodes Theater -->
+    <!-- Section 4: 10 Skill-Driven Repair Nodes Theater -->
     <section id="skills" class="band band--surface">
       <div class="container">
         <div class="sec-head">
-          <h2 data-i18n="skillsTitle">九大能力全部节点化，让模型先读 Skill 再修模型</h2>
-          <p class="sec-desc" data-i18n="skillsDesc">在 Studio 画布拖入任意能力节点，系统自动挂载对应 SKILL.md 规范、当前模型路径与视觉图钉，派发给你的模型严格按 SOP 执行。</p>
+          <h2 data-i18n="skillsTitle">十大能力全部节点化，让模型先读 Skill 再起模修模</h2>
+          <p class="sec-desc" data-i18n="skillsDesc">在 Studio 画布拖入任意能力节点，系统默认开启 UV 高清反投与 ImageGen 刀版图规范，自动挂载对应 SKILL.md、当前资产路径与视觉图钉派发执行。</p>
         </div>
 
         <div class="pipeline-beam-wrap" aria-label="Skill 节点信号流架构图">
-          <svg class="pipeline-svg" viewBox="0 0 1120 76" role="img" aria-label="2D 三视图流向 AI 3D、无头 Blender、9 大 Skill 修复节点与审核交付">
+          <svg class="pipeline-svg" viewBox="0 0 1120 76" role="img" aria-label="ImageGen UV 刀图与三视图流向 AI 3D、无头 Blender 10 视图、10 大 Skill 修复节点与 WebGL2 交付">
             <line class="pipe-track" x1="48" y1="28" x2="1072" y2="28"></line>
             <line class="pipe-flow" x1="48" y1="28" x2="1072" y2="28"></line>
             <circle class="pipe-node-dot" cx="48" cy="28" r="6"></circle>
@@ -270,12 +340,12 @@
             <circle class="pipe-node-dot" cx="664" cy="28" r="6"></circle>
             <circle class="pipe-node-dot" cx="870" cy="28" r="6"></circle>
             <circle class="pipe-node-dot" cx="1072" cy="28" r="6"></circle>
-            <text class="pipe-node-text" x="48" y="58" text-anchor="middle">2D 三视图</text>
-            <text class="pipe-node-text" x="252" y="58" text-anchor="middle">5 厂商 AI 3D</text>
-            <text class="pipe-node-text" x="458" y="58" text-anchor="middle">无头 Blender</text>
-            <text class="pipe-node-text" x="664" y="58" text-anchor="middle">9 大 Skill 修复节点</text>
-            <text class="pipe-node-text" x="870" y="58" text-anchor="middle">视觉图钉 MCP</text>
-            <text class="pipe-node-text" x="1072" y="58" text-anchor="middle">GLB / VRM 交付</text>
+            <text class="pipe-node-text" x="48" y="58" text-anchor="middle">ImageGen 刀图/三视图</text>
+            <text class="pipe-node-text" x="252" y="58" text-anchor="middle">BYOK / 官方 3D MCP</text>
+            <text class="pipe-node-text" x="458" y="58" text-anchor="middle">Blender 10 视图 OPTIX</text>
+            <text class="pipe-node-text" x="664" y="58" text-anchor="middle">10 大 Skill 节点</text>
+            <text class="pipe-node-text" x="870" y="58" text-anchor="middle">WebGL2 全彩 / MCP</text>
+            <text class="pipe-node-text" x="1072" y="58" text-anchor="middle">一键下载 GLB / ZIP</text>
           </svg>
         </div>
 
@@ -356,16 +426,16 @@
           <table class="spec-table">
             <tbody>
               <tr>
-                <th data-i18n="specCore">离线几何核心</th>
-                <td data-i18n="specCoreVal">全部重拓扑、UV 烘焙、服装绑骨、视觉外科与 GRE 精修 100% 离线免费运行，不消耗任何 API 额度。</td>
+                <th data-i18n="specCore">离线几何与 10 视图核心</th>
+                <td data-i18n="specCoreVal">平地起模、10 视图无头 Blender OPTIX 实拍与 PNG/ZIP/模型一键下载、原生 WebGL2 完整渲染、重拓扑、UV 反投、绑骨与 GRE 全部 100% 离线免费运行。</td>
               </tr>
               <tr>
-                <th data-i18n="specVendors">五大 BYOK 3D 厂商</th>
-                <td data-i18n="specVendorsVal">原生内置腾讯混元 3D、Tripo3D v3、Meshy v2、Hyper3D Rodin CLI 与自建 HTTP，密钥仅存本地工作区 .studio_secrets.json。</td>
+                <th data-i18n="specVendors">BYOK 密钥库 & 官方 3D MCP</th>
+                <td data-i18n="specVendorsVal">全预设常驻 3D 建模控制台：支持腾讯混元 3D、Tripo3D v3、Meshy v2、Hyper3D Rodin CLI、自建 HTTP 与厂商官方 3D MCP 双模式，密钥仅存本地 .studio_secrets.json。</td>
               </tr>
               <tr>
-                <th data-i18n="specAgents">开放 Agent 协同</th>
-                <td data-i18n="specAgentsVal">内置 19 个 MCP JSON-RPC 2.0 工具，自由接入 Claude Code、Codex CLI、Gemini CLI 或任意自定义模型。</td>
+                <th data-i18n="specAgents">开放 Agent 协同与默认策略</th>
+                <td data-i18n="specAgentsVal">内置 19 个 MCP JSON-RPC 2.0 工具、实时状态同步节点画布、星尘推理滑块（GPT-6.3 Astra 专属 ∞ 无限思考）与默认开启的 UV 高清反投 / ImageGen 刀图策略。</td>
               </tr>
               <tr>
                 <th data-i18n="specLicense">双许可隔离边界</th>
@@ -403,7 +473,7 @@ python run_pipeline.py studio --open</pre>
       <div>
         <div class="footer-heading" data-i18n="footerContrib">社区贡献者致谢</div>
         <ul class="footer-list">
-          <li><a href="https://github.com/Lynays" target="_blank" rel="noreferrer">@Lynays (PR #21, #27, #29)</a></li>
+          <li><a href="https://github.com/Lynays" target="_blank" rel="noreferrer">@Lynays (PR #21, #27, #29–#32)</a></li>
           <li><a href="https://github.com/Cyrene-zhi" target="_blank" rel="noreferrer">@Cyrene-zhi (PR #28, Closes #5)</a></li>
           <li><a href="https://github.com/stoneforcolor-netizen" target="_blank" rel="noreferrer">@stoneforcolor-netizen (PR #22 to #26)</a></li>
           <li><a href="https://github.com/sanda-tt" target="_blank" rel="noreferrer">@sanda-tt (PR #2, #3, #20)</a></li>
@@ -413,10 +483,11 @@ python run_pipeline.py studio --open</pre>
       <div>
         <div class="footer-heading" data-i18n="footerLinks">项目入口</div>
         <ul class="footer-list">
-          <li><a href="https://github.com/caishi490-pixel/hello-3dneko/releases/tag/v0.2.1" target="_blank" rel="noreferrer">Release v0.2.1</a></li>
+          <li><a href="https://github.com/caishi490-pixel/hello-3dneko/releases/tag/v0.3.0" target="_blank" rel="noreferrer">Release v0.3.0</a></li>
+          <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/SHOWCASE_V03.md" target="_blank" rel="noreferrer" data-i18n="footerShowcase">v0.3.0 成品画廊</a></li>
+          <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/ARCHIVE_LEGACY.md" target="_blank" rel="noreferrer" data-i18n="footerArchive">v0.1–v0.2 历史归档</a></li>
           <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/NOTICE" target="_blank" rel="noreferrer">NOTICE / Attribution</a></li>
           <li><a href="mailto:caishi490@gmail.com" data-i18n="footerContact">求职与商务联系 (caishi490@gmail.com)</a></li>
-          <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">CONTRIBUTING.md</a></li>
           <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/skills/hello-3dneko-pipeline/SKILL.md" target="_blank" rel="noreferrer">Pipeline SKILL.md</a></li>
           <li><a href="https://github.com/caishi490-pixel/hello-3dneko/blob/main/docs/GRAPHICS_AND_3D_GLOSSARY.md" target="_blank" rel="noreferrer" data-i18n="footerGlossary">125 项图形学与 3D 术语表</a></li>
         </ul>
@@ -427,6 +498,30 @@ python run_pipeline.py studio --open</pre>
   <script>
     (() => {
       const SHOTS = {
+        milk: {
+          single: false,
+          left: './assets/showcase/v03_02_Wondersun_Milk_Hero_Front.png',
+          right: './assets/showcase/v03_04_Wondersun_Milk_Quad_Wireframe.png',
+          lblLeft: { zh: '4K UV 高清反投成片', en: '4K UV HD reprojected render' },
+          lblRight: { zh: '100% 纯四边线框', en: '100% pure-quad wireframe' },
+          metrics: [
+            { val: { zh: '2,106 纯四边', en: '2,106 quads' }, lbl: { zh: '4 最小单元 100.0% 纯四边拓扑', en: '4 modular units, 100.0% pure quads' } },
+            { val: { zh: '0 非流形边', en: '0 non-manifold' }, lbl: { zh: 'GLB 重载与 Studio 10 视图全通过', en: 'Verified on re-imported GLB & 10 views' } },
+            { val: { zh: '4096×2048', en: '4096×2048' }, lbl: { zh: 'ImageGen 零错字刀图 + 24px 扩边反投', en: 'ImageGen die-cut UV atlas + 24px bleed' } },
+          ],
+        },
+        apple: {
+          single: false,
+          left: './assets/showcase/v03_06_Fuji_Apple_Hero_Front.png',
+          right: './assets/showcase/v03_08_Fuji_Apple_Quad_Wireframe.png',
+          lblLeft: { zh: '红富士静物主视角', en: 'Fuji apple hero render' },
+          lblRight: { zh: '4,236 面纯四边线框', en: '4,236 pure-quad wireframe' },
+          metrics: [
+            { val: { zh: '4,236 纯四边', en: '4,236 quads' }, lbl: { zh: '果体/宿萼/果蒂/叶脉/露珠 5 单元', en: 'Body/calyx/stem/leaf/dewdrops 5 units' } },
+            { val: { zh: '0 非流形边', en: '0 non-manifold' }, lbl: { zh: 'Coons 纯四边补丁归零全部开口', en: 'Deterministic Coons quad caps, 0 holes' } },
+            { val: { zh: '9.77s OPTIX', en: '9.77s OPTIX' }, lbl: { zh: '零重叠 BakeUV 烘焙直出便携 GLB', en: 'Zero-overlap BakeUV packed into GLB' } },
+          ],
+        },
         corset: {
           single: false,
           left: './assets/showcase/07_Corset_Retopo_UV_Shaded_Front.png',
@@ -507,11 +602,21 @@ python run_pipeline.py studio --open</pre>
           gateEn: 'Gate: zero UV overlap, verify bake ray hits and zero-tangent repair.',
         },
         {
-          id: 'skill_uv_hd_retex', code: 'S-RTX',
-          zh: 'UV 高清重绘反投', en: 'UV HD Retexture',
+          id: 'skill_uv_diecut_imggen', code: 'S-DIE',
+          zh: 'ImageGen UV 刀版图（默认）', en: 'ImageGen UV Die-Cut (ON)',
           file: 'uv-bake-and-hd-retex-sop.md',
-          descZh: '固定机位实拍，交由图像模型高清重绘，再按视线与法线遮挡安全反投回 4K 贴图，专治糊眼与残渍。',
-          descEn: 'Fixed-camera capture, AI HD repaint, and occlusion-safe multi-view reprojection into clean 4K UVs.',
+          descZh: '默认开启：自主调用本机 ImageGen（Codex image_gen / Gemini / OpenAI）生成正交无透视 UV 展开图或包装刀版图，直连 UV 高清反投。',
+          descEn: 'Default ON: invoke host ImageGen to generate flat orthographic UV unwrap or packaging die-cut sheets feeding directly into UV HD reprojection.',
+          cli: 'python run_pipeline.py uv-hd-retex prepare --input "asset.glb" --out "outputs/uv_diecut" --size 2048',
+          gateZh: '验收门禁：正交平面零透视畸变、文字与版式清晰零错字、与四边面 UV 逐格对齐。',
+          gateEn: 'Gate: flat orthographic layout, zero perspective distortion, crisp typography aligned to quad UV islands.',
+        },
+        {
+          id: 'skill_uv_hd_retex', code: 'S-RTX',
+          zh: 'UV 高清重绘反投（默认）', en: 'UV HD Retexture (ON)',
+          file: 'uv-bake-and-hd-retex-sop.md',
+          descZh: '默认开启：支持多视角固定机位高清反投及 ImageGen 刀版图直投烘焙，专治糊眼、糊字、花脸与包装残渍。',
+          descEn: 'Default ON: fixed-camera multi-view HD reprojection & ImageGen die-cut projection baking into crisp 4K atlases.',
           cli: 'python run_pipeline.py uv-hd-retex prepare --input "asset.glb" --out "outputs/hd_retex"',
           gateZh: '验收门禁：严格固定相机参数与对齐基准，反投后无接缝错位与重影。',
           gateEn: 'Gate: locked camera intrinsics and alignment with zero ghosting or seam drift.',
@@ -560,7 +665,20 @@ python run_pipeline.py studio --open</pre>
 
       const I18N = {
         zh: {
-          navTurnaround: '角色三视图', navCompare: '真实对比', navCinema: '光学三幕', navSkills: 'Skill 节点', navProjects: '更多项目', navLaunch: '立即启动', navCta: '启动 Studio',
+          navV03: 'v0.3.0 新品', navTurnaround: '角色三视图', navCompare: '激光对比', navCinema: '光学三幕', navSkills: 'Skill 节点', navProjects: '更多项目', navLaunch: '立即启动', navCta: '启动 Studio',
+          v03Title: 'v0.3.0 两条开源主线与最新实机成片',
+          v03Desc: '纯净空白画布启动，默认开启 UV 高清反投、ImageGen 刀版图与 Studio 10 视图直播验收。以下成品全部由 Agent 通过本仓管线闭环生成并经无头 Blender 5.1.1 (OPTIX) 实机验真。',
+          v03Track1Tag: '全开源推进中',
+          v03Track1Title: '老式小面包（3DGS 高斯泼溅）',
+          v03Track1Desc: '多视角环绕采集 → COLMAP/SfM 位姿标定 → 3DGS 训练去浮空噪点 → 2DGS/SuGaR 网格提取与漆面补洞 → 无头 Blender 10 视图复核交付，内置 BYOK 密钥与厂商官方 3D MCP 联通检测弹窗。',
+          v03Track2Tag: '已全链路实机跑通',
+          v03Track2Title: 'Agent 平地起模 · 默认 UV 高清反投',
+          v03Track2Desc: '三视图 / ImageGen 正交刀版图 → 最小建模单元 100% 纯四边独立起模 → 4K UV 高清反投（默认开启）→ Studio 实时节点同步、10 视图 OPTIX 实拍、原生 WebGL2 完整渲染与一键下载模型。',
+          v03Card1T: 'ImageGen 正交 UV 刀版图', v03Card1S: 'Codex image_gen 零错字平铺刀图，直连 4K 反投',
+          v03Card2T: '完达山纯牛奶 · 4K UV 反投', v03Card2S: '2,106 面 100% 纯四边 · 0 非流形 · 实尺折耳与铝箔孔',
+          v03Card3T: '背面 14 节波纹吸管与营养表', v03Card3S: '经 M7 视觉返修让出文字，Studio 10 视图直出',
+          v03Card4T: '完美红富士苹果 · 默认测试标尺', v03Card4S: '4,236 面 100% 纯四边 · 0 非流形 · Voronoi 叶脉与水珠',
+          v03GalleryBtn: '查看完整 v0.3.0 成品画廊', v03RoadmapBtn: '阅读两条开源路线详解', v03ArchiveBtn: '浏览 v0.1–v0.2 历史归档',
           taTitle: '从一张 40 度 A-Pose 三视图出发，直达可动 3D 成品',
           taDesc: '正、侧、背三视图等高对齐。上传至 Hello 3DNeko Studio 即自动切出三张 1024 方图并体检纯白底与头脚对齐。',
           taCap1: '正视图、侧视图、背视图基准设定',
@@ -572,15 +690,15 @@ python run_pipeline.py studio --open</pre>
           proj4Desc: '移动大肥鱼：把 DeepSeek Harness 完整装进便携盘随身运行，零安装、零系统盘污染，自带独立全文索引与跨机沙箱防护。',
           projOpen: '打开仓库',
           btnPauseMotion: '暂停动效', btnResumeMotion: '恢复动效',
-          heroTitle: '把粗糙 3D 炼成可进引擎的成品',
-          heroLead: '确定性四边面重拓扑、4K 高清 UV 反投、物理绑骨与多 Agent 协同，全程离线免费运行。',
-          heroCopyBtn: '复制 Studio 启动命令', heroReleaseBtn: '查看 v0.2.1 发布页',
-          factTests: '离线单元测试', factMcp: 'MCP 工具', factSkills: 'Skill 节点', factCdn: '外网 CDN',
+          heroTitle: '让 Agent 直接在 Blender 里造出商拍级纯四边 3D',
+          heroLead: 'v0.3.0 正式开源：默认开启 UV 高清反投 + ImageGen 刀版图、老式小面包 3DGS 与 Agent 平地起模双主线、10 视图 OPTIX 实拍与原生 WebGL2 全彩视口，核心 100% 离线免费。',
+          heroCopyBtn: '复制 Studio 启动命令', heroReleaseBtn: '查看 v0.3.0 发布页',
+          factTests: '回归单元测试', factViews: '视图实拍 / Skill', factMcp: 'MCP 工具', factSkills: 'Skill 节点', factCdn: '外网 CDN',
           heroCapBlender: 'Blender 5.1.1 默认方块破屏主视觉',
           launchPosterCap: '从 Blender 5.1.1 默认方块出发，点亮整套 Studio',
           cmpTitle: '拖动激光切分线，看真实网格与 4K 贴图变化',
-          cmpDesc: '以下画面全部来自本机无头 Blender 实拍产出。左右拖动切分线，实时比对烘焙着色与纯净四边面拓扑。',
-          shotCorset: '束腰重拓扑', shotDress: '多层百褶内裙', shotRetex: '4K UV 重绘反投',
+          cmpDesc: '以下画面全部来自本机无头 Blender 实拍产出。左右拖动切分线，实时比对 4K UV 高清反投成片与 100% 纯四边线框。',
+          shotMilk: '完达山纯牛奶', shotApple: '红富士苹果', shotCorset: '束腰重拓扑', shotDress: '多层百褶内裙', shotRetex: '4K UV 重绘反投',
           cmpDragHint: '左右拖动或使用方向键移动切分面',
           actsTitle: '三幕实景管线，每一帧都可回滚验证',
           actsDesc: '把确定性几何算法锁进无头 Blender 工人进程，让外部多模态模型专心看图决策与按手册修模。',
@@ -593,21 +711,34 @@ python run_pipeline.py studio --open</pre>
           act3Title: '服装四姿态压测与纯 Python 物理骨注入',
           act3Body: '拉普拉斯谐波场求解衣物权重，经过举手、转身、深蹲、大跨步与多层 BVH 穿透审计，最后以纯 Python 注入 VRMC_springBone 1.0 骨链与碰撞体。',
           act3Cap1: '多姿态动作防穿模实拍', act3Cap2: '40 度开放 A-Pose 三视图基准',
-          skillsTitle: '九大能力全部节点化，让模型先读 Skill 再修模型',
-          skillsDesc: '在 Studio 画布拖入任意能力节点，系统自动挂载对应 SKILL.md 规范、当前模型路径与视觉图钉，派发给你的模型严格按 SOP 执行。',
+          skillsTitle: '十大能力全部节点化，让模型先读 Skill 再起模修模',
+          skillsDesc: '在 Studio 画布拖入任意能力节点，系统默认开启 UV 高清反投与 ImageGen 刀版图规范，自动挂载对应 SKILL.md、当前资产路径与视觉图钉派发执行。',
           launchTitle: '两条命令，在你电脑上点亮整套 Studio',
           launchDesc: '无需前端构建工具，无需 Node 打包。只需要 Python 3.10 以上与原生 Blender 4.x 或 5.x。',
-          specCore: '离线几何核心', specCoreVal: '全部重拓扑、UV 烘焙、服装绑骨、视觉外科与 GRE 精修 100% 离线免费运行，不消耗任何 API 额度。',
-          specVendors: '五大 BYOK 3D 厂商', specVendorsVal: '原生内置腾讯混元 3D、Tripo3D v3、Meshy v2、Hyper3D Rodin CLI 与自建 HTTP，密钥仅存本地工作区 .studio_secrets.json。',
-          specAgents: '开放 Agent 协同', specAgentsVal: '内置 19 个 MCP JSON-RPC 2.0 工具，自由接入 Claude Code、Codex CLI、Gemini CLI 或任意自定义模型。',
+          specCore: '离线几何与 10 视图核心', specCoreVal: '平地起模、10 视图无头 Blender OPTIX 实拍与 PNG/ZIP/模型一键下载、原生 WebGL2 完整渲染、重拓扑、UV 反投、绑骨与 GRE 全部 100% 离线免费运行。',
+          specVendors: 'BYOK 密钥库 & 官方 3D MCP', specVendorsVal: '全预设常驻 3D 建模控制台：支持腾讯混元 3D、Tripo3D v3、Meshy v2、Hyper3D Rodin CLI、自建 HTTP 与厂商官方 3D MCP 双模式，密钥仅存本地 .studio_secrets.json。',
+          specAgents: '开放 Agent 协同与默认策略', specAgentsVal: '内置 19 个 MCP JSON-RPC 2.0 工具、实时状态同步节点画布、星尘推理滑块（GPT-6.3 Astra 专属 ∞ 无限思考）与默认开启的 UV 高清反投 / ImageGen 刀图策略。',
           specLicense: '双许可隔离边界', specLicenseVal: '主编排器、前端与 GRE 纯数学核为 Apache-2.0；Blender 与 PyMeshLab 工人进程按 GPL-3.0 跨进程严格隔离。',
           launchCopyBtn: '复制启动命令', launchGhBtn: '前往 GitHub 仓库', launchTaskBtn: '认领社区 PR 任务',
           footerTagline: '官方站点 helloneko.cn，由独立开发者 GuanXuanCS 原创维护。开放 AI 3D 管线求职、商业合作、赞助与厂商官方集成洽谈：caishi490@gmail.com。',
-          footerContrib: '社区贡献者致谢', footerLinks: '项目入口', footerGlossary: '125 项图形学与 3D 术语表', footerContact: '求职与商务联系 (caishi490@gmail.com)',
+          footerContrib: '社区贡献者致谢', footerLinks: '项目入口', footerShowcase: 'v0.3.0 成品画廊', footerArchive: 'v0.1–v0.2 历史归档', footerGlossary: '125 项图形学与 3D 术语表', footerContact: '求职与商务联系 (caishi490@gmail.com)',
           copied: '已复制启动命令到剪贴板',
         },
         en: {
-          navTurnaround: 'Turnaround', navCompare: 'Compare', navCinema: 'Pipeline', navSkills: 'Skill Nodes', navProjects: 'Projects', navLaunch: 'Launch', navCta: 'Launch Studio',
+          navV03: 'v0.3.0 New', navTurnaround: 'Turnaround', navCompare: 'Compare', navCinema: 'Pipeline', navSkills: 'Skill Nodes', navProjects: 'Projects', navLaunch: 'Launch', navCta: 'Launch Studio',
+          v03Title: 'v0.3.0 Open-Source Tracks & Verified Showcases',
+          v03Desc: 'Starts on a clean blank stage with UV HD Reprojection, ImageGen UV Die-Cut Sheets, and live 10-view OPTIX Studio enabled by default. Every render below was produced end-to-end by an Agent in headless Blender 5.1.1.',
+          v03Track1Tag: 'Open-Source Roadmap',
+          v03Track1Title: 'Vintage Van (3DGS Gaussian Splatting)',
+          v03Track1Desc: 'Multi-view orbit capture → COLMAP/SfM poses → 3DGS training & floater cleanup → 2DGS/SuGaR surface extraction → 10-view headless Blender QA, with BYOK + Official 3D MCP connectivity modal.',
+          v03Track2Tag: 'Verified End-to-End',
+          v03Track2Title: 'Agent Scratch Modeling · Default UV HD Reprojection',
+          v03Track2Desc: 'Turnaround / ImageGen orthographic die-cut sheet → minimal-unit 100% pure-quad modeling → default-ON 4K UV HD reprojection → live state-synced Node Graph, 10-view OPTIX preview, WebGL2 Full Render & 1-click Model Download.',
+          v03Card1T: 'ImageGen Orthographic Die-Cut', v03Card1S: 'Zero-typo flat UV blueprint feeding 4K reprojection',
+          v03Card2T: 'Wondersun Pure Milk · 4K UV', v03Card2S: '2,106 pure quads · 0 non-manifold · folded ears & foil seal',
+          v03Card3T: '14-Rib Bendy Straw & Nutrition', v03Card3S: 'M7 visually repaired & streamed to Studio 10-view',
+          v03Card4T: 'Fuji Apple · Default Test Asset', v03Card4S: '4,236 pure quads · 0 non-manifold · Voronoi veins & dew',
+          v03GalleryBtn: 'Open v0.3.0 Showcase Gallery', v03RoadmapBtn: 'Read Open-Source Roadmap', v03ArchiveBtn: 'Browse v0.1–v0.2 Archive',
           taTitle: 'From one 40-degree A-Pose turnaround to full 3D delivery',
           taDesc: 'Front, side, and back views aligned at matching height. Upload to Studio to auto-slice three 1024 squares and verify white background.',
           taCap1: 'Front, side, and back orthographic baseline',
@@ -619,15 +750,15 @@ python run_pipeline.py studio --open</pre>
           proj4Desc: 'Portable USB-ready DeepSeek Harness runtime with zero C-drive footprint, built-in Node 24 FTS5 search, and cross-machine sandbox guards.',
           projOpen: 'Open repository',
           btnPauseMotion: 'Pause motion', btnResumeMotion: 'Resume motion',
-          heroTitle: 'Forge raw 3D into engine-ready art',
-          heroLead: 'Deterministic quad retopology, 4K UV reprojection, cloth rigging, and multi-Agent MCP orchestration, 100% offline and free.',
-          heroCopyBtn: 'Copy Studio command', heroReleaseBtn: 'View v0.2.1 release',
-          factTests: 'Offline tests', factMcp: 'MCP tools', factSkills: 'Skill nodes', factCdn: 'External CDNs',
+          heroTitle: 'Let Agents forge studio-grade pure-quad 3D in Blender',
+          heroLead: 'v0.3.0 open source: default-ON UV HD reprojection & ImageGen die-cut sheets, Vintage Van 3DGS + Agent scratch tracks, 10-view OPTIX Studio, and native WebGL2 Full Render — 100% free & offline.',
+          heroCopyBtn: 'Copy Studio command', heroReleaseBtn: 'View v0.3.0 release',
+          factTests: 'Regression tests', factViews: 'Views / Skills', factMcp: 'MCP tools', factSkills: 'Skill nodes', factCdn: 'External CDNs',
           heroCapBlender: 'Blender 5.1.1 Default Cube Hello World visual',
           launchPosterCap: 'Starting from the Blender 5.1.1 Default Cube',
-          cmpTitle: 'Drag the optical divider across real renders and quad wireframes',
-          cmpDesc: 'Every frame below comes from real headless Blender runs. Slide across shaded output and clean quad topology.',
-          shotCorset: 'Corset retopo', shotDress: 'Pleated dress', shotRetex: '4K UV HD retex',
+          cmpTitle: 'Drag the optical divider across real renders and pure-quad wireframes',
+          cmpDesc: 'Every frame below comes from real headless Blender OPTIX runs. Slide across 4K UV HD reprojected art and clean 100% quad topology.',
+          shotMilk: 'Wondersun Milk', shotApple: 'Fuji Apple', shotCorset: 'Corset retopo', shotDress: 'Pleated dress', shotRetex: '4K UV HD retex',
           cmpDragHint: 'Drag horizontally or use arrow keys to move the cut plane',
           actsTitle: 'Three acts of verifiable geometry, rollback on every gate',
           actsDesc: 'Deterministic Blender workers guard geometry and UVs while external multimodal Agents inspect renders and execute Skill SOPs.',
@@ -640,24 +771,24 @@ python run_pipeline.py studio --open</pre>
           act3Title: 'Four-pose cloth stress tests and pure-Python SpringBone packing',
           act3Body: 'Transfer garment weights via Laplacian harmonic fields, audit four extreme poses and multi-layer BVH clearance, then inject VRMC_springBone 1.0 chains without Blender.',
           act3Cap1: 'Extreme action pose penetration QC', act3Cap2: '40-degree open A-Pose turnaround baseline',
-          skillsTitle: 'Nine proven capabilities as Skill-driven canvas nodes',
-          skillsDesc: 'Drop any capability node onto the Studio graph. It binds the authoritative SKILL.md, active asset path, and visual pins before dispatching to your selected model.',
+          skillsTitle: 'Ten proven capabilities as Skill-driven canvas nodes',
+          skillsDesc: 'Drop any capability node onto the Studio graph. UV HD Reprojection and ImageGen Die-Cut sheets are enabled by default and bound directly to authoritative SKILL.md SOPs.',
           launchTitle: 'Two commands to light up Studio on your machine',
           launchDesc: 'Zero frontend build steps, zero Node bundling. Just Python 3.10+ and native Blender 4.x or 5.x.',
-          specCore: 'Offline geometry core', specCoreVal: 'Retopo, UV bake, cloth rigging, visual culling, and GRE refinement run 100% locally and free with zero API cost.',
-          specVendors: 'Five BYOK 3D vendors', specVendorsVal: 'Native Hunyuan3D, Tripo3D v3, Meshy v2, Hyper3D Rodin CLI, and Open HTTP; keys stay in local .studio_secrets.json.',
-          specAgents: 'Open Agent MCP', specAgentsVal: '19 JSON-RPC 2.0 MCP tools connecting Claude Code, Codex CLI, Gemini CLI, or any custom model.',
+          specCore: 'Offline 3D & 10-view core', specCoreVal: 'Scratch modeling, 10-view OPTIX preview with PNG/ZIP/Model download, native WebGL2 Full Render, retopo, UV HD reprojection, rigging & GRE run 100% locally and free.',
+          specVendors: 'BYOK Vault & Official 3D MCP', specVendorsVal: 'Always-available 3D console supporting Hunyuan3D, Tripo3D v3, Meshy v2, Hyper3D Rodin CLI, Open HTTP & Official Vendor 3D MCP; keys stay in local .studio_secrets.json.',
+          specAgents: 'Open Agent MCP & Defaults', specAgentsVal: '19 JSON-RPC 2.0 MCP tools, live state-synced Node Graph, starfield reasoning slider (GPT-6.3 Astra ∞ Infinite mode), and default-ON UV HD reprojection + ImageGen die-cut policy.',
           specLicense: 'Dual-license boundary', specLicenseVal: 'Apache-2.0 orchestrator, frontend, and GRE math core strictly isolated across processes from GPL-3.0 Blender workers.',
           launchCopyBtn: 'Copy launch commands', launchGhBtn: 'Open GitHub repo', launchTaskBtn: 'Claim community PR',
           footerTagline: 'Official site helloneko.cn, created & maintained by independent developer GuanXuanCS. Open to Work, sponsorship, and vendor integration inquiries: caishi490@gmail.com.',
-          footerContrib: 'Community contributors', footerLinks: 'Resources', footerGlossary: '125 Graphics & 3D Glossary', footerContact: 'Hiring & Business (caishi490@gmail.com)',
+          footerContrib: 'Community contributors', footerLinks: 'Resources', footerShowcase: 'v0.3.0 Showcase Gallery', footerArchive: 'v0.1–v0.2 Archive', footerGlossary: '125 Graphics & 3D Glossary', footerContact: 'Hiring & Business (caishi490@gmail.com)',
           copied: 'Copied launch commands to clipboard',
         },
       };
 
       let lang = 'zh';
-      let currentShot = 'corset';
-      let activeSkillId = 'skill_uv_hd_retex';
+      let currentShot = 'milk';
+      let activeSkillId = 'skill_uv_diecut_imggen';
 
       const $ = (id) => document.getElementById(id);
 

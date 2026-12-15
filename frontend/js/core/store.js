@@ -15,12 +15,16 @@ export const ui = {
   showPins: true,
   pendingPin: null,
   focusedTicketId: null,
-  pose: 'back',
-  shader: 'toon',
-  yaw: 205,
-  pitch: 10,
-  targetYaw: 205,
-  targetPitch: 10,
+  pose: 'rest',
+  shader: 'pbr',
+  emptyOverlayDismissed: false,
+  explode: 0,
+  poseDeg: 0,
+  focusUnitPart: -1,
+  yaw: 24,
+  pitch: 12,
+  targetYaw: 24,
+  targetPitch: 12,
   zoom: 1.0,
   dragging: false,
   lastX: 0,
@@ -28,7 +32,37 @@ export const ui = {
   dragMoved: false,
   time: 0,
   lastRenderedStage: null,
+  onboardingDoor: 'idle',
 };
+
+export const PRE_OPEN_MS = Math.round(3360 * 0.87);
+export const PULL_MS = 3640;
+export const UNLOCK_MS = Math.round(PRE_OPEN_MS * 0.8542);
+// The last 790 ms are the rebound and settle, after both wings reach the edge.
+export const IMPACT_MS = PRE_OPEN_MS + PULL_MS - 790;
+export const DOOR_OPEN_MS = PRE_OPEN_MS + PULL_MS;
+
+export function applyDoorTiming(el) {
+  if (!el) return;
+  el.style.setProperty('--ob-pre-open', `${PRE_OPEN_MS}ms`);
+  el.style.setProperty('--ob-unlock', `${UNLOCK_MS}ms`);
+  el.style.setProperty('--ob-impact', `${IMPACT_MS}ms`);
+  el.style.setProperty('--ob-pull', `${PULL_MS}ms`);
+}
+
+function clearDoorTiming(el) {
+  if (!el) return;
+  el.style.removeProperty('--ob-pre-open');
+  el.style.removeProperty('--ob-unlock');
+  el.style.removeProperty('--ob-impact');
+  el.style.removeProperty('--ob-pull');
+}
+
+export function setOnboardingDoor(door) {
+  if (ui.onboardingDoor === door) return;
+  ui.onboardingDoor = door;
+  renderAll();
+}
 
 const PRESET_DEFAULT_TITLES = {
   s1: 'S1',
@@ -39,6 +73,13 @@ const PRESET_DEFAULT_TITLES = {
   s2_mesh: '几何重拓扑与清理',
   s3_tex: 'UV 烘焙与高清精修',
   s4_qc: '绑骨物理与导出终验',
+  m1_turnaround: '三视图定型',
+  m2_hidden: 'GPT ImageGen 补全隐藏结构',
+  m3_units: '最小建模单元拆分',
+  m4_model: '独立四边面建模',
+  m5_assemble: '接口环拼接总装',
+  m6_heatmap: '动态形变热力图',
+  m7_repair: '局部外科返修',
 };
 
 export function isCustomStageTitle(stage) {
@@ -192,9 +233,19 @@ export function renderAll() {
   ui.lang = S.lang === 'en' ? 'en' : 'zh';
   applyStaticI18n(ui.lang);
 
-  const showGate = !S.onboarding_completed;
-  $('onboarding-view')?.classList.toggle('hidden', !showGate);
-  $('studio-view')?.classList.toggle('hidden', showGate);
+  const door = ui.onboardingDoor;
+  const showGate = !S.onboarding_completed || door !== 'idle';
+  const isOpening = door === 'opening';
+  const obEl = $('onboarding-view');
+  const stEl = $('studio-view');
+  obEl?.classList.toggle('hidden', !showGate);
+  if (stEl) {
+    stEl.inert = showGate;
+    stEl.classList.toggle('hidden', showGate && !isOpening);
+    stEl.classList.toggle('ob-studio-reveal', isOpening);
+    if (isOpening) applyDoorTiming(stEl);
+    else clearDoorTiming(stEl);
+  }
 
   const st = getStage();
   for (const fn of _renderListeners) {

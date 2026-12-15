@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import json
+import io
 import ipaddress
+import json
 import queue
 import re
 import urllib.parse
+import zipfile
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
@@ -33,10 +35,34 @@ _STATIC_CONTENT_TYPES = {
     ".svg": "image/svg+xml; charset=utf-8",
     ".json": "application/json; charset=utf-8",
     ".woff2": "font/woff2",
+    ".webp": "image/webp",
     ".ogg": "audio/ogg",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
 }
+
+
+def _preview_zip(directory: Path) -> bytes:
+    """Include only this run's listed PNGs and its topology report (legacy or current)."""
+    report_path = directory / "preview_report.json"
+    if report_path.resolve().parent != directory:
+        raise ValueError("Invalid report")
+    raw = report_path.read_bytes()
+    report = json.loads(raw)
+    views = report.get("renders") if isinstance(report, dict) else None
+    if not isinstance(views, dict) or not views or len(views) > 32:
+        raise ValueError("No preview views")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        for angle, filename in views.items():
+            if not re.fullmatch(r"[a-z0-9_]+", angle) or filename != f"preview_{angle}.png":
+                raise ValueError("Invalid angle")
+            image = (directory / filename).resolve()
+            if image.parent != directory or not image.is_file() or not image.stat().st_size:
+                raise ValueError("Missing view")
+            bundle.write(image, filename)
+        bundle.writestr("preview_report.json", raw)
+    return buffer.getvalue()
 
 
 def render_ui_html(index_path: Path) -> bytes:
@@ -81,11 +107,14 @@ def make_handler(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+        def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: dict[str, str] | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(data)
 
@@ -98,7 +127,7 @@ def make_handler(
             raw = self.rfile.read(length) if length > 0 else b"{}"
             return json.loads(raw.decode("utf-8")) if raw else {}
 
-        def _read_pipeline_json(self) -> Any:
+        def _check_pipeline_loopback(self) -> None:
             try:
                 host = urllib.parse.urlsplit("//" + self.headers.get("Host", ""))
                 local_host = host.hostname == "localhost" or ipaddress.ip_address(host.hostname).is_loopback
@@ -111,10 +140,16 @@ def make_handler(
             except ValueError:
                 self.close_connection = True
                 raise PipelineActionError(403, "pipelineLocalOnly") from None
+
+        def _read_pipeline_json(self, *, allow_empty: bool = False) -> Any:
+            self._check_pipeline_loopback()
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if (not 1 <= length <= 16384 or self.headers.get_content_type() != "application/json"
-                        or self.headers.get("Transfer-Encoding")):
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if self.headers.get("Transfer-Encoding"):
+                    raise ValueError
+                if allow_empty and length == 0:
+                    return {}
+                if not 1 <= length <= 16384 or self.headers.get_content_type() != "application/json":
                     raise ValueError
                 return self._read_json()
             except (ValueError, RecursionError):
@@ -277,11 +312,45 @@ def make_handler(
                 if len(parts) == 2 and all(safe_name_re().match(p) for p in parts):
                     target = (manager.workspace_dir / "renders" / parts[0] / parts[1]).resolve()
                     renders_root = (manager.workspace_dir / "renders").resolve()
+                    if parts[1] == "views.zip" and re.fullmatch(r"render_[A-Za-z0-9_.-]+", parts[0]):
+                        directory = renders_root / parts[0]
+                        try:
+                            if directory.resolve() != directory:
+                                raise ValueError("Invalid render directory")
+                            archive = _preview_zip(directory)
+                        except (OSError, ValueError):
+                            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Incomplete render set"})
+                            return
+                        self._send_bytes(HTTPStatus.OK, "application/zip", archive)
+                        return
                     if renders_root in target.parents and target.is_file():
                         ctype = "image/png" if target.suffix.lower() == ".png" else "application/json; charset=utf-8"
                         self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())
                         return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "render file not found"})
+                return
+
+            if path.startswith("/api/stage/asset/"):
+                sid = urllib.parse.unquote(path[len("/api/stage/asset/") :]).strip()
+                loaded = manager.load_stage_asset_bytes(sid)
+                if loaded is not None:
+                    fname, mime, raw_bytes = loaded
+                    ascii_name = re.sub(r'[^A-Za-z0-9._-]+', '_', fname) or "model.glb"
+                    utf8_name = urllib.parse.quote(fname, safe="")
+                    disp = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
+                    self._send_bytes(HTTPStatus.OK, mime, raw_bytes, extra_headers={"Content-Disposition": disp})
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "stage model asset not found"})
+                return
+
+            if path.startswith("/api/stage/glb/"):
+                sid = urllib.parse.unquote(path[len("/api/stage/glb/") :]).strip()
+                loaded = manager.load_stage_glb_bytes(sid)
+                if loaded is not None:
+                    _, glb_bytes = loaded
+                    self._send_bytes(HTTPStatus.OK, "model/gltf-binary", glb_bytes)
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "stage GLB asset not found"})
                 return
 
             if path.startswith("/api/workspace/media/"):
@@ -337,7 +406,7 @@ def make_handler(
                     with manager._lock:
                         local_action = manager.jobs.get(job_id, {}).get("source") == ACTION_SOURCE
                     if local_action:
-                        self._read_pipeline_json()
+                        self._read_pipeline_json(allow_empty=True)
                         job = manager.request_pipeline_cancel(job_id)
                         self._send_json(HTTPStatus.ACCEPTED, {"cancel_requested": True, "job": job})
                         return
@@ -354,6 +423,14 @@ def make_handler(
 
                 if path == "/api/workflow/preset":
                     self._send_json(HTTPStatus.OK, manager.apply_workflow_preset(str(body.get("preset", ""))))
+                    return
+
+                if path == "/api/modular/units":
+                    self._send_json(HTTPStatus.OK, manager.upsert_modular_unit(body if isinstance(body, dict) else {}))
+                    return
+
+                if path == "/api/modular/units/select":
+                    self._send_json(HTTPStatus.OK, manager.select_modular_unit(str(body.get("unit_id", ""))))
                     return
 
                 if path == "/api/turnaround/prompt":
@@ -468,6 +545,11 @@ def make_handler(
                     self._send_json(HTTPStatus.OK, manager.run_blender_probe())
                     return
 
+                if path == "/api/blender/set-path":
+                    raw_path = body.get("path") if body.get("path") is not None else body.get("blender_path", "")
+                    self._send_json(HTTPStatus.OK, manager.set_blender_path(raw_path))
+                    return
+
                 if path == "/api/blender/render":
                     job = manager.start_blender_preview(
                         stage_id=str(body.get("stage_id") or manager.active_stage),
@@ -499,8 +581,9 @@ def make_handler(
                     return
 
                 if path.startswith("/api/jobs/") and path.endswith("/cancel"):
-                    job_id = path[len("/api/jobs/") : -len("/cancel")]
+                    job_id = urllib.parse.unquote(path[len("/api/jobs/") : -len("/cancel")])
                     if not manager.has_job(job_id) and re.fullmatch(r"pipeline_[a-f0-9]{32}", job_id):
+                        self._check_pipeline_loopback()
                         raise PipelineActionError(404, "pipelineJobNotFound", job_id)
                     self._send_json(HTTPStatus.OK, {"cancelled": manager.cancel_job(job_id)})
                     return
@@ -575,7 +658,11 @@ def make_handler(
             except PipelineActionError as exc:
                 self._send_json(exc.status, exc.body)
             except StageEditError as exc:
-                status = HTTPStatus.NOT_FOUND if str(exc) == "stageNotFound" else HTTPStatus.BAD_REQUEST
+                status = (
+                    HTTPStatus.NOT_FOUND
+                    if str(exc) == "stageNotFound"
+                    else (HTTPStatus.CONFLICT if str(exc) == "pipelineBusy" else HTTPStatus.BAD_REQUEST)
+                )
                 self._send_json(status, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -596,7 +683,11 @@ def make_handler(
                         return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {path}"})
             except StageEditError as exc:
-                status = HTTPStatus.NOT_FOUND if str(exc) == "stageNotFound" else HTTPStatus.BAD_REQUEST
+                status = (
+                    HTTPStatus.NOT_FOUND
+                    if str(exc) == "stageNotFound"
+                    else (HTTPStatus.CONFLICT if str(exc) == "pipelineBusy" else HTTPStatus.BAD_REQUEST)
+                )
                 self._send_json(status, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -608,6 +699,10 @@ def make_handler(
                 if path.startswith("/api/stages/"):
                     stage_id = urllib.parse.unquote(path.removeprefix("/api/stages/"))
                     self._send_json(HTTPStatus.OK, manager.delete_stage(stage_id))
+                    return
+                if path.startswith("/api/modular/units/"):
+                    uid = urllib.parse.unquote(path.removeprefix("/api/modular/units/"))
+                    self._send_json(HTTPStatus.OK, manager.delete_modular_unit(uid))
                     return
                 if path.startswith("/api/tickets/"):
                     parts = path[len("/api/tickets/") :].split("/")

@@ -426,7 +426,7 @@ MCP_TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "studio_trigger_blender_preview",
         "description": (
-            "Run headless Blender to inspect mesh telemetry and render front/3-4/back "
+            "Run headless Blender to inspect mesh telemetry and render ten orthographic views "
             "preview images into the Studio stage."
         ),
         "inputSchema": {
