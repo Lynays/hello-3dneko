@@ -46,3 +46,42 @@ class StudioViewsTests(unittest.TestCase):
             with server, self.assertRaises(OSError):
                 duplicate, _ = create_studio_server(port=server.server_port, workspace_dir=Path(tmp))
                 duplicate.server_close()
+
+    def test_stage_model_download_endpoint(self):
+        import threading
+        import urllib.error
+        import urllib.request
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            server, mgr = create_studio_server(port=0, workspace_dir=root)
+            port = server.server_port
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Empty stage returns 404
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"{base}/api/stage/asset/s1", timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+
+                # Non-model extension is rejected with 404
+                secret = root / "notes.txt"
+                secret.write_text("not a model", encoding="utf-8")
+                mgr.stages["s1"]["asset_path"] = str(secret)
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"{base}/api/stage/asset/s1", timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+
+                # Valid .glb downloads cleanly with attachment Content-Disposition
+                glb = root / "wondersun_milk.glb"
+                glb.write_bytes(b"glTF\x02\x00\x00\x00test-glb-payload")
+                mgr.stages["s1"]["asset_path"] = str(glb)
+                with urllib.request.urlopen(f"{base}/api/stage/asset/s1", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read(), b"glTF\x02\x00\x00\x00test-glb-payload")
+                    self.assertIn("attachment;", resp.headers.get("Content-Disposition", ""))
+                    self.assertIn("wondersun_milk.glb", resp.headers.get("Content-Disposition", ""))
+            finally:
+                server.shutdown()
+                server.server_close()

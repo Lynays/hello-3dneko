@@ -105,11 +105,14 @@ def make_handler(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+        def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: dict[str, str] | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(data)
 
@@ -291,6 +294,19 @@ def make_handler(
                         self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())
                         return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "render file not found"})
+                return
+
+            if path.startswith("/api/stage/asset/"):
+                sid = urllib.parse.unquote(path[len("/api/stage/asset/") :]).strip()
+                loaded = manager.load_stage_asset_bytes(sid)
+                if loaded is not None:
+                    fname, mime, raw_bytes = loaded
+                    ascii_name = re.sub(r'[^A-Za-z0-9._-]+', '_', fname) or "model.glb"
+                    utf8_name = urllib.parse.quote(fname, safe="")
+                    disp = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
+                    self._send_bytes(HTTPStatus.OK, mime, raw_bytes, extra_headers={"Content-Disposition": disp})
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "stage model asset not found"})
                 return
 
             if path.startswith("/api/stage/glb/"):

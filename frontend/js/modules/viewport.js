@@ -18,6 +18,7 @@ import { WebGL2StudioViewport } from './webgl_viewport.js';
 let glViewport = null;
 let glInitFailed = false;
 let lastLoadedStageAsset = '';
+let lastLocalGlb = null;
 
 function ensureWebGL() {
   if (glViewport || glInitFailed) return glViewport;
@@ -98,6 +99,19 @@ function renderGallery(S, st) {
   $('live-archive').textContent = en ? 'All ZIP' : '整组 ZIP';
   $('live-archive').title = en ? 'Original PNGs and topology report' : '原始 PNG 和拓扑报告，不含图钉';
   $('live-download').disabled = $('live-archive').disabled = !live;
+  const boundPath = String(st.asset_path || '').trim();
+  const boundName = boundPath ? (boundPath.split(/[\\/]/).pop() || 'model.glb') : '';
+  const hasModel = Boolean(boundPath || lastLocalGlb);
+  const modelName = boundName || lastLocalGlb?.name || '';
+  for (const id of ['live-download-model', 'btn-v3d-download-model']) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.textContent = en ? 'Download Model' : '下载模型';
+    btn.disabled = !hasModel;
+    btn.title = hasModel
+      ? (en ? `Download ${modelName}` : `下载模型文件：${modelName}`)
+      : (en ? 'No bound or loaded 3D model on this stage yet' : '当前阶段尚未挂载或载入 3D 模型');
+  }
   $('btn-quick-render').disabled = busy;
   const redo = $('live-rerender');
   redo.classList.toggle('hidden', !live);
@@ -150,6 +164,40 @@ async function exportPhotoSet(all) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   } catch (error) { toast(error.message, true); }
+}
+
+async function downloadCurrentModel() {
+  const st = getStage();
+  const en = ui.lang === 'en';
+  const boundPath = String(st?.asset_path || '').trim();
+  try {
+    let blob = null;
+    let filename = 'model.glb';
+    if (boundPath && st?.id) {
+      const response = await fetch('/api/stage/asset/' + encodeURIComponent(st.id));
+      if (!response.ok) {
+        throw new Error(en ? 'Stage model file not found or unsupported format.' : '当前阶段的模型文件不存在或格式不支持下载');
+      }
+      blob = await response.blob();
+      filename = boundPath.split(/[\\/]/).pop() || 'model.glb';
+    } else if (lastLocalGlb?.blob) {
+      blob = lastLocalGlb.blob;
+      filename = lastLocalGlb.name || 'model.glb';
+    } else {
+      toast(en ? 'No 3D model available to download on this stage yet.' : '当前阶段暂无可下载的 3D 模型', true);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    toast(en ? `Downloading ${filename}` : `开始下载模型：${filename}`);
+  } catch (error) {
+    toast(error.message, true);
+  }
 }
 
 export function renderPins() {
@@ -324,6 +372,8 @@ export function initViewport() {
   $('live-next').onclick = () => stepView(1);
   $('live-download').onclick = () => exportPhotoSet(false);
   $('live-archive').onclick = () => exportPhotoSet(true);
+  $('live-download-model')?.addEventListener('click', downloadCurrentModel);
+  $('btn-v3d-download-model')?.addEventListener('click', downloadCurrentModel);
   $('live-rerender').onclick = () => {
     const st = getStage();
     const demo = st.latest_render.source === 'procedural_open_demo';
@@ -351,8 +401,10 @@ export function initViewport() {
       if (!vp) throw new Error('WebGL2 context unavailable');
       const buf = await file.arrayBuffer();
       const label = vp.loadGlbArrayBuffer(buf, file.name);
+      lastLocalGlb = { name: file.name, blob: new Blob([buf], { type: 'model/gltf-binary' }) };
       if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
       syncSliders();
+      renderViewport();
       toast(`已加载 WebGL2 模型：${file.name}`);
     } catch (err) {
       toast(err.message, true);
@@ -390,7 +442,9 @@ export function initViewport() {
     ui.zoom = 1.0;
     ui.focusUnitPart = -1;
     lastLoadedStageAsset = '';
+    lastLocalGlb = null;
     syncSliders();
+    renderViewport();
     toast('已清空 3D 舞台');
   });
 

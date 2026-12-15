@@ -1461,6 +1461,34 @@ class StudioStateManager(StudioJobs):
         self.broadcast("state", snap)
         return snap
 
+    def load_stage_asset_bytes(self, stage_id: str) -> tuple[str, str, bytes] | None:
+        """Load bound 3D model bytes for safe browser download (.glb/.gltf/.blend/.obj/.fbx/.stl/.ply)."""
+        allowed_mimes = {
+            ".glb": "model/gltf-binary",
+            ".gltf": "model/gltf+json",
+            ".blend": "application/x-blender",
+            ".obj": "text/plain; charset=utf-8",
+            ".fbx": "application/octet-stream",
+            ".stl": "model/stl",
+            ".ply": "application/octet-stream",
+        }
+        with self._lock:
+            st = self.stages.get(stage_id)
+            if not st:
+                return None
+            raw_path = str(st.get("asset_path") or "").strip()
+        if not raw_path:
+            return None
+        p = Path(raw_path).expanduser()
+        if not p.is_absolute():
+            p = (self.workspace_dir / p).resolve()
+        ext = p.suffix.lower()
+        if not p.is_file() or ext not in allowed_mimes:
+            return None
+        if p.stat().st_size > 256 * 1024 * 1024:
+            return None
+        return p.name, allowed_mimes[ext], p.read_bytes()
+
     def load_stage_glb_bytes(self, stage_id: str) -> tuple[str, bytes] | None:
         with self._lock:
             st = self.stages.get(stage_id)
