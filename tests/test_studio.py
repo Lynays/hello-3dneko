@@ -17,6 +17,7 @@ import unittest
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 from unittest.mock import MagicMock, patch
@@ -202,8 +203,10 @@ class StudioPipelineActionTests(_StudioServerFixture, unittest.TestCase):
     def use_script(self, script):
         stub = self.root / "worker.py"
         stub.write_text(script, encoding="utf-8")
-        self.enterContext(patch.object(self.manager, "_resolve_blender", return_value="fixture-blender"))
-        self.enterContext(patch.object(self.manager, "_pipeline_action_command", side_effect=
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        patches.enter_context(patch.object(self.manager, "_resolve_blender", return_value="fixture-blender"))
+        patches.enter_context(patch.object(self.manager, "_pipeline_action_command", side_effect=
             lambda action, inputs, work: [sys.executable, "-u", str(stub), str(work), action,
                                           *(str(path) for path in inputs.values())]))
 
