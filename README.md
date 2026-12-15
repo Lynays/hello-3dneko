@@ -1,4 +1,4 @@
-# Hello 3DNeko (`hello-3dneko`) · v0.3.0
+# Hello 3DNeko (`hello-3dneko`) · v0.3.1
 
 > **Independent Open-Source Project · Created & Maintained by [GuanXuanCS (@caishi490-pixel)](https://github.com/caishi490-pixel)**  
 > **Official Site**: [helloneko.cn](https://helloneko.cn) ｜ **Hiring / Sponsorship / Contact**: `caishi490@gmail.com` ｜ **Attribution**: [`NOTICE`](NOTICE)
