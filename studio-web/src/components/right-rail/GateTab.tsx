@@ -47,7 +47,7 @@ export function GateTab() {
     <div
       id="rpanel-gate"
       className={`panel-sec stack ${isVisible ? '' : 'hidden'}`.trim()}
-      style={{ flex: 1, minHeight: 0 }}
+      style={{ flex: 1, minHeight: 0, padding: '12px 14px', gap: 10 }}
     >
       <div className="between">
         <h3 id="t-gate-title" className="sec-title">
@@ -89,7 +89,7 @@ export function GateTab() {
 
       <div
         className="stack"
-        style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border)' }}
+        style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border)', gap: 6 }}
       >
         <button
           id="btn-gate-approve"
@@ -100,7 +100,7 @@ export function GateTab() {
           <ShieldIcon />
           <span id="t-gate-approve">{t('gateApprove')}</span>
         </button>
-        <div className="grid-2">
+        <div className="grid-2" style={{ gap: 6 }}>
           <button
             id="btn-gate-reject"
             type="button"

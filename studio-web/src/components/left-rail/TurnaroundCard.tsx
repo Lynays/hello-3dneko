@@ -4,6 +4,7 @@ import { desktopBridge } from '../../platform/desktopBridge';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
+import { CollapsibleSection } from './CollapsibleSection';
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -204,19 +205,15 @@ export function TurnaroundCard() {
   };
 
   return (
-    <section id="left-turnaround-card" className={`panel-sec stack ${showTa ? '' : 'hidden'}`.trim()}>
-      <div className="sec-head" style={{ marginBottom: 0 }}>
-        <div className="row" style={{ gap: 6, minWidth: 0 }}>
-          <span className="frame-tag frame-tag-accent">N2</span>
-          <h2 id="t-ta-title" className="sec-title" style={{ whiteSpace: 'nowrap' }}>
-            {t('taTitle')}
-          </h2>
-        </div>
-        <span className="badge badge-ok" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
-          40° A-Pose
-        </span>
-      </div>
-      <div className="stack" style={{ gap: 8 }}>
+    <CollapsibleSection
+      id="left-turnaround-card"
+      sectionKey="turnaround"
+      titleId="t-ta-title"
+      title={t('taTitle')}
+      headerRight={<span className="badge badge-ok">40° A-Pose</span>}
+      hidden={!showTa}
+      bodyGap={8}
+    >
         <input
           ref={fileInputRef}
           id="ta-file-input"
@@ -383,7 +380,6 @@ export function TurnaroundCard() {
             {t('taCopyBtn')}
           </button>
         </div>
-      </div>
-    </section>
+    </CollapsibleSection>
   );
 }

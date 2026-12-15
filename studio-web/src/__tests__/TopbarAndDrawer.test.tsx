@@ -36,7 +36,7 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     const presetSpy = vi.spyOn(StudioAPI, 'applyWorkflowPreset').mockResolvedValue(makeMockServerState());
 
     const { container } = render(<Topbar />);
-    expect(container.querySelector('.frame-tag-accent')).toHaveTextContent('v' + version + ' · BY GuanXuanCS');
+    expect(container.querySelector('#btn-author-egg')).toHaveTextContent('v' + version + ' · BY GuanXuanCS');
     const customStep = container.querySelector('[data-st="s4"]')!;
     expect(customStep.textContent).toBe('Custom Review <Tag>');
 
@@ -48,7 +48,12 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     await act(async () => {
       fireEvent.click(container.querySelector('#btn-preset-lifecycle')!);
     });
-    expect(presetSpy).toHaveBeenCalledWith('lifecycle_5');
+    expect(presetSpy).toHaveBeenCalledWith('gaussian_van');
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('#btn-preset-modular')!);
+    });
+    expect(presetSpy).toHaveBeenCalledWith('agent_scratch');
   });
 
   it('opens AgentDrawer, closes on outside click/Escape, and submits CustomAgentForm', async () => {
@@ -93,8 +98,8 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     expect(drawer).toHaveClass('hidden');
   });
 
-  it('persists theme preference in localStorage and defaults Viewport3D pose to back', async () => {
-    expect(useUiStore.getState().pose).toBe('back');
+  it('persists theme preference in localStorage and defaults Viewport3D pose to rest', async () => {
+    expect(useUiStore.getState().pose).toBe('rest');
     localStorage.clear();
     useUiStore.getState().setTheme('light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
@@ -104,7 +109,7 @@ describe('Topbar, AgentDrawer, and CustomAgentForm', () => {
     vi.resetModules();
     const freshUiModule = await import('../stores/uiStore');
     expect(freshUiModule.useUiStore.getState().theme).toBe('light');
-    expect(freshUiModule.useUiStore.getState().pose).toBe('back');
+    expect(freshUiModule.useUiStore.getState().pose).toBe('rest');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 
     freshUiModule.useUiStore.getState().toggleTheme();

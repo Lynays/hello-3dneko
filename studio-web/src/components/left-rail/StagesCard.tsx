@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
-import { getStageDisplayTitle, isCustomStageTitle, useServerStore } from '../../stores/serverStore';
+import { getStageDisplayTitle, isCustomStageTitle, selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
 import { buildAuthHeaders } from '../../transport/apiBase';
 import { resolveApiUrl } from '../../transport/urlResolver';
+import { CollapsibleSection } from './CollapsibleSection';
 
 type StageErrorKey =
   | ''
@@ -102,8 +103,18 @@ export function StagesCard() {
   }, [serverState, editingStage, deletingStage]);
 
   const stages = Object.values(serverState?.stages || {});
+  const activeStage = selectActiveStage(serverState);
   const statusNames = tMap('statusNames');
   const stageLocked = editingStage !== null || deletingStage !== null || deletingPending;
+
+  // Live Progress Bar 3: Active Stage Gate & Acceptance Progress
+  const activeGates = Array.isArray(activeStage?.gate_checks) ? activeStage.gate_checks : [];
+  const passedActiveGates = activeGates.filter((g) => Boolean(g?.ok)).length;
+  const gatePct = activeGates.length
+    ? Math.round((passedActiveGates / activeGates.length) * 100)
+    : activeStage?.status === 'passed'
+      ? 100
+      : 0;
 
   const openEditor = (id: string) => {
     if (deletingStage !== null || deletingPending || savingStage) return;
@@ -374,16 +385,14 @@ export function StagesCard() {
   );
 
   return (
-    <section className="panel-sec">
-      <div className="sec-head">
+    <CollapsibleSection
+      sectionKey="stages"
+      titleId="t-stages"
+      title={t('stages')}
+      bodyGap={8}
+      headerRight={
         <div className="row" style={{ gap: 6 }}>
-          <span className="frame-tag">FLOW</span>
-          <h2 id="t-stages" className="sec-title">
-            {t('stages')}
-          </h2>
-        </div>
-        <div className="row" style={{ gap: 6 }}>
-          <span id="left-stages-count" className="mono muted-text" style={{ fontSize: 12 }}>
+          <span id="left-stages-count" className="mono left-field-lbl">
             {stages.length}
           </span>
           <button
@@ -391,12 +400,32 @@ export function StagesCard() {
             id="stage-add"
             type="button"
             className="btn"
-            style={{ padding: '3px 9px', fontSize: 11 }}
             disabled={stageLocked}
             onClick={() => openEditor('')}
           >
             {t('stageAdd')}
           </button>
+        </div>
+      }
+    >
+      {/* Live Progress Bar 3: Active Stage Gate & Acceptance Progress */}
+      <div className="st-prog-block" id="ac-stage-gate-progress">
+        <div className="st-prog-head">
+          <span id="ac-gate-prog-lbl">
+            {lang === 'en'
+              ? `${activeStage?.short || 'S1'} Acceptance Gate`
+              : `${activeStage?.short || 'S1'} 审核门达标`}
+          </span>
+          <span id="ac-gate-prog-val" className="mono">
+            {`${passedActiveGates}/${activeGates.length} · ${gatePct}%`}
+          </span>
+        </div>
+        <div className="st-prog-track">
+          <div
+            id="ac-gate-prog-fill"
+            className={`st-prog-fill ${gatePct >= 100 ? 'is-ok' : ''}`.trim()}
+            style={{ width: `${gatePct}%` }}
+          />
         </div>
       </div>
 
@@ -413,6 +442,18 @@ export function StagesCard() {
           const rawTitle = s.title || s.short;
           const stTxt = statusNames[s.status] || s.status_text;
           const isActive = s.id === serverState?.active_stage;
+          const sGates = Array.isArray(s.gate_checks) ? s.gate_checks : [];
+          const sPassed = sGates.filter((g) => Boolean(g?.ok)).length;
+          const rowPct =
+            s.status === 'passed' || s.status === 'done'
+              ? 100
+              : sGates.length > 0 && sPassed > 0
+                ? Math.round((sPassed / sGates.length) * 100)
+                : s.status === 'review' || s.status === 'blocked'
+                  ? 60
+                  : isActive
+                    ? 22
+                    : 10;
 
           return (
             <div key={s.id} className="stage-row-wrap">
@@ -444,6 +485,9 @@ export function StagesCard() {
                   </span>
                   <span className={`stage-note stage-text ${s.note ? '' : 'hidden'}`.trim()}>
                     {s.note || ''}
+                  </span>
+                  <span className="st-row-micro-prog" aria-hidden="true">
+                    <span className={`st-row-micro-fill ${dotCls}`} style={{ width: `${rowPct}%` }} />
                   </span>
                 </button>
                 <button
@@ -483,6 +527,6 @@ export function StagesCard() {
         {deletingStage === null && renderDeleteConfirm(null)}
         {(editingStage === '' || editingStage === null) && renderStageEditor(editingStage === '')}
       </div>
-    </section>
+    </CollapsibleSection>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useGraphStore } from '../stores/graphStore';
 import { useUiStore } from '../stores/uiStore';
 import { trackFocusedInput } from '../utils/glossaryInsert';
+import { fireTactileFeedback } from '../utils/tactileFeedback';
 
 function isTypingContext(activeEl: Element | null): boolean {
   if (!activeEl) return false;
@@ -12,6 +13,8 @@ function isTypingContext(activeEl: Element | null): boolean {
 
 export function useStudioHotkeys() {
   useEffect(() => {
+    let keySeq = '';
+
     const onFocusIn = (e: FocusEvent) => {
       trackFocusedInput(e.target);
     };
@@ -23,12 +26,30 @@ export function useStudioHotkeys() {
         useGraphStore.getState().closePopovers();
         window.dispatchEvent(new CustomEvent('studio:cancel-wire'));
         ui.setPendingPin(null);
+        if (ui.authorEggOpen) ui.setAuthorEggOpen(false);
         return;
       }
 
       if (isTypingContext(document.activeElement)) return;
 
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+        keySeq = (keySeq + e.key.toLowerCase()).slice(-6);
+        if (keySeq.endsWith('neko') || keySeq.endsWith('gxcs')) {
+          keySeq = '';
+          ui.setAuthorEggOpen(true);
+          return;
+        }
+      }
+
+      if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        fireTactileFeedback(null, 'key');
+        ui.toggleLeftColumnCollapsed();
+        return;
+      }
+
       if ((e.key === 'k' || e.key === 'K') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (keySeq.endsWith('nek')) return;
         e.preventDefault();
         ui.openGlossary();
         return;
@@ -55,6 +76,7 @@ export function useStudioHotkeys() {
             ui.showToast(isEn ? 'Deleted custom node' : '已删除自定义节点');
           }
         }
+        return;
       }
     };
 

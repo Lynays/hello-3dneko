@@ -5,20 +5,21 @@ import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
 
 const PIN_PARTS = [
+  'Right_Sleeve_Armhole',
+  'Armhole_Gusset',
+  'Cuff_Piping',
+  'Bodice_Seam',
   'Primary_Mesh',
-  'Secondary_Part',
-  'Detail_Piece',
   'UV_Material',
   'Rig_Physics',
 ] as const;
 
 const QUICK_PIN_CHIPS = [
-  { token: 'Sheen', label: 'Sheen' },
-  { token: 'Roughness / Metalness', label: 'Roughness' },
-  { token: 'Normal Mapping', label: 'Normal' },
-  { token: 'Beveled Edges', label: 'Bevel' },
+  { token: 'Armhole Gusset', label: '腋下插角' },
+  { token: 'Self-Intersection', label: '局部自交' },
+  { token: 'Seam Loop Alignment', label: '接缝环对齐' },
+  { token: 'Weight Falloff', label: '权重过渡' },
   { token: 'Non-Manifold Geometry', label: 'Non-Manifold' },
-  { token: 'Silhouette Detail', label: 'Silhouette' },
 ] as const;
 
 export function PinComposer() {
@@ -36,7 +37,7 @@ export function PinComposer() {
   const openGlossary = useUiStore((s) => s.openGlossary);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [part, setPart] = useState<string>('Primary_Mesh');
+  const [part, setPart] = useState<string>('Right_Sleeve_Armhole');
   const [saving, setSaving] = useState(false);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -90,7 +91,7 @@ export function PinComposer() {
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 8, marginBottom: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '168px 1fr', gap: 8, marginBottom: 8 }}>
           <select
             id="pin-part"
             className="select"

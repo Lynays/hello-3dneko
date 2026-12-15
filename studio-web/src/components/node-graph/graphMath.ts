@@ -64,7 +64,106 @@ export const DEFAULT_POSITIONS: Record<string, Point2D> = {
   n_blender: { x: 24, y: 318 },
   n_mcp_pins: { x: 326, y: 318 },
   n_gate: { x: 628, y: 318 },
+  m1_turnaround: { x: 18, y: 20 },
+  m2_hidden: { x: 280, y: 20 },
+  m3_units: { x: 542, y: 20 },
+  m4_model: { x: 804, y: 20 },
+  m5_assemble: { x: 120, y: 312 },
+  m6_heatmap: { x: 410, y: 312 },
+  m7_repair: { x: 700, y: 312 },
+  g1_capture: { x: 24, y: 24 },
+  g2_sfm: { x: 324, y: 24 },
+  g3_splat: { x: 624, y: 24 },
+  g4_extract: { x: 174, y: 316 },
+  g5_deliver: { x: 474, y: 316 },
 };
+
+export const GAUSSIAN_PORTS: Record<string, NodePortConfig> = {
+  g1_capture: {
+    inputs: [],
+    outputs: [{ id: 'out_frames', label: 'Frames', kind: 'image', custom: false }],
+  },
+  g2_sfm: {
+    inputs: [{ id: 'in_frames', label: 'Frames', kind: 'image', custom: false }],
+    outputs: [{ id: 'out_sparse', label: 'SfM Cams', kind: 'json', custom: false }],
+  },
+  g3_splat: {
+    inputs: [
+      { id: 'in_sparse', label: 'SfM Cams', kind: 'json', custom: false },
+      { id: 'in_refine', label: 'De-Float', kind: 'control', custom: false },
+    ],
+    outputs: [{ id: 'out_ply', label: '3DGS PLY', kind: 'mesh', custom: false }],
+  },
+  g4_extract: {
+    inputs: [{ id: 'in_ply', label: '3DGS PLY', kind: 'mesh', custom: false }],
+    outputs: [
+      { id: 'out_mesh', label: 'Van Mesh', kind: 'mesh', custom: false },
+      { id: 'out_refine', label: 'De-Float', kind: 'control', custom: false },
+    ],
+  },
+  g5_deliver: {
+    inputs: [{ id: 'in_mesh', label: 'Van Mesh', kind: 'mesh', custom: false }],
+    outputs: [{ id: 'out_pack', label: 'Release', kind: 'mesh', custom: false }],
+  },
+};
+
+export const GAUSSIAN_EDGES: GraphEdge[] = [
+  { id: 'ge1', from: 'g1_capture', fromPort: 'out_frames', to: 'g2_sfm', toPort: 'in_frames', label: '多视角帧', loop: false, custom: false },
+  { id: 'ge2', from: 'g2_sfm', fromPort: 'out_sparse', to: 'g3_splat', toPort: 'in_sparse', label: 'COLMAP 位姿', loop: false, custom: false },
+  { id: 'ge3', from: 'g3_splat', fromPort: 'out_ply', to: 'g4_extract', toPort: 'in_ply', label: '高斯场 .ply', loop: false, custom: false },
+  { id: 'ge4', from: 'g4_extract', fromPort: 'out_mesh', to: 'g5_deliver', toPort: 'in_mesh', label: '提取网格', loop: false, custom: false },
+  { id: 'ge5', from: 'g4_extract', fromPort: 'out_refine', to: 'g3_splat', toPort: 'in_refine', label: '噪点回修', loop: true, custom: false },
+];
+
+export const MODULAR_PORTS: Record<string, NodePortConfig> = {
+  m1_turnaround: {
+    inputs: [],
+    outputs: [{ id: 'out_views', label: '3×Views', kind: 'image', custom: false }],
+  },
+  m2_hidden: {
+    inputs: [{ id: 'in_views', label: '3×Views', kind: 'image', custom: false }],
+    outputs: [{ id: 'out_struct', label: 'Hidden Plan', kind: 'image', custom: false }],
+  },
+  m3_units: {
+    inputs: [{ id: 'in_struct', label: 'Hidden Plan', kind: 'image', custom: false }],
+    outputs: [{ id: 'out_units', label: 'R0 Units', kind: 'json', custom: false }],
+  },
+  m4_model: {
+    inputs: [{ id: 'in_units', label: 'R0 Units', kind: 'json', custom: false }],
+    outputs: [{ id: 'out_quads', label: 'Quad Parts', kind: 'mesh', custom: false }],
+  },
+  m5_assemble: {
+    inputs: [{ id: 'in_quads', label: 'Quad Parts', kind: 'mesh', custom: false }],
+    outputs: [{ id: 'out_asm', label: 'Assembled', kind: 'mesh', custom: false }],
+  },
+  m6_heatmap: {
+    inputs: [
+      { id: 'in_asm', label: 'Assembled', kind: 'mesh', custom: false },
+      { id: 'in_recheck', label: 'Re-Verify', kind: 'control', custom: false },
+    ],
+    outputs: [{ id: 'out_errata', label: 'Red Zones', kind: 'control', custom: false }],
+  },
+  m7_repair: {
+    inputs: [{ id: 'in_errata', label: 'Red Zones', kind: 'control', custom: false }],
+    outputs: [{ id: 'out_recheck', label: 'Local Patch', kind: 'control', custom: false }],
+  },
+};
+
+export const MODULAR_EDGES: GraphEdge[] = [
+  { id: 'me1', from: 'm1_turnaround', fromPort: 'out_views', to: 'm2_hidden', toPort: 'in_views', label: '三视图', loop: false, custom: false },
+  { id: 'me2', from: 'm2_hidden', fromPort: 'out_struct', to: 'm3_units', toPort: 'in_struct', label: '隐藏结构图', loop: false, custom: false },
+  { id: 'me3', from: 'm3_units', fromPort: 'out_units', to: 'm4_model', toPort: 'in_units', label: 'R0 最小单元', loop: false, custom: false },
+  { id: 'me4', from: 'm4_model', fromPort: 'out_quads', to: 'm5_assemble', toPort: 'in_quads', label: '原生四边面', loop: false, custom: false },
+  { id: 'me5', from: 'm5_assemble', fromPort: 'out_asm', to: 'm6_heatmap', toPort: 'in_asm', label: '接口环总装', loop: false, custom: false },
+  { id: 'me6', from: 'm6_heatmap', fromPort: 'out_errata', to: 'm7_repair', toPort: 'in_errata', label: '红区勘误', loop: false, custom: false },
+  { id: 'me7', from: 'm7_repair', fromPort: 'out_recheck', to: 'm6_heatmap', toPort: 'in_recheck', label: '复验闭环', loop: true, custom: false },
+];
+
+export function getActiveGraphEdges(preset: string | undefined, storeEdges: GraphEdge[]): GraphEdge[] {
+  if (preset === 'gaussian_van') return GAUSSIAN_EDGES;
+  if (preset === 'modular_7' || preset === 'agent_scratch') return MODULAR_EDGES;
+  return storeEdges;
+}
 
 export const DEFAULT_PORTS: Record<string, NodePortConfig> = {
   n_brief: {
@@ -300,7 +399,7 @@ export function resolvePortsForNode(
 ): NodePortConfig {
   const existing = nodePorts[nodeId];
   if (existing) return existing;
-  const def = DEFAULT_PORTS[nodeId];
+  const def = DEFAULT_PORTS[nodeId] || MODULAR_PORTS[nodeId] || GAUSSIAN_PORTS[nodeId];
   if (def) return cloneGraphValue(def);
   return {
     inputs: [{ id: 'in_0', label: 'Input', kind: 'any', custom: true }],
@@ -371,6 +470,225 @@ export function buildNodeModels(
 
   const stShort = st?.short || '-';
   const stLabel = st ? (isEn ? STAGE_EN_MAP[st.id] || st.label : st.label) : '';
+
+  if (S.workflow_preset === 'gaussian_van') {
+    const activeId = S.active_stage;
+    const gsBuiltins: Array<Omit<GraphNodeModel, 'ports'>> = [
+      {
+        id: 'g1_capture',
+        code: 'G1',
+        accent: '#38bdf8',
+        title: isEn ? 'Vintage Van Orbit Capture' : '老式小面包 · 多视角采集',
+        status: activeId === 'g1_capture' ? 'running' : 'idle',
+        statusText: isEn ? 'Frames' : '待导入实拍',
+        thumb: '',
+        rows: [
+          [isEn ? 'Target' : '采集目标', isEn ? '80-150 Sharp Frames' : '80–150 张清晰环绕帧'],
+          [isEn ? 'Coverage' : '覆盖角度', '360° + 车顶 / 轮拱'],
+        ],
+        actions: [
+          { label: isEn ? 'Select G1' : '切到采集', act: 'mod_stage:g1_capture:turnaround2d', primary: true },
+        ],
+      },
+      {
+        id: 'g2_sfm',
+        code: 'G2',
+        accent: '#a78bfa',
+        title: isEn ? 'COLMAP / SfM Calibration' : 'COLMAP 位姿与稀疏点云',
+        status: activeId === 'g2_sfm' ? 'running' : 'idle',
+        statusText: isEn ? 'SfM' : '位姿标定',
+        thumb: '',
+        rows: [
+          [isEn ? 'Solver' : '求解器', 'COLMAP / GLOMAP'],
+          [isEn ? 'Anchor' : '尺度基准', isEn ? 'Wheelbase Scale' : '轴距比例锚定'],
+        ],
+        actions: [
+          { label: isEn ? 'Open G2' : '切到标定', act: 'mod_stage:g2_sfm:nodegraph', primary: true },
+        ],
+      },
+      {
+        id: 'g3_splat',
+        code: 'G3',
+        accent: '#c084fc',
+        title: isEn ? '3D Gaussian Splatting' : '3DGS 高斯泼溅训练',
+        status: activeId === 'g3_splat' ? 'running' : 'idle',
+        statusText: isEn ? '3DGS' : '高斯训练',
+        thumb: '',
+        rows: [
+          [isEn ? 'Density' : '高斯致密化', '15k–30k iters · SH3'],
+          [isEn ? 'Cleanup' : '浮空噪点', isEn ? 'Floater Prune' : '自动剔除浮空噪点'],
+        ],
+        actions: [
+          { label: isEn ? 'Van Preview' : 'WebGL2 小面包', act: 'mod_stage:g3_splat:viewport3d:van', primary: true },
+        ],
+      },
+      {
+        id: 'g4_extract',
+        code: 'G4',
+        accent: '#f59e0b',
+        title: isEn ? 'Surface Extraction & Patch' : '网格提取与漆面补洞',
+        status: activeId === 'g4_extract' ? 'running' : 'idle',
+        statusText: isEn ? '2DGS / SuGaR' : '网格提取',
+        thumb: '',
+        rows: [
+          [isEn ? 'Reflective' : '反光玻璃', isEn ? 'Windshield Patch' : '风挡/镀铬补洞'],
+          [isEn ? 'Underbody' : '底盘封底', isEn ? 'Watertight Base' : '闭合底盘壳体'],
+        ],
+        actions: [
+          { label: isEn ? 'Inspect 3D' : '3D 检视', act: 'mod_stage:g4_extract:viewport3d:van', primary: true },
+        ],
+      },
+      {
+        id: 'g5_deliver',
+        code: 'G5',
+        accent: '#34d399',
+        title: isEn ? 'Blender Audit & Release' : '无头实拍复核与交付',
+        status: activeId === 'g5_deliver' ? 'running' : 'idle',
+        statusText: isEn ? 'Deliver' : '待验收',
+        thumb: '',
+        rows: [
+          [isEn ? 'Outputs' : '交付产物', '.ply / .splat / .glb'],
+          [isEn ? 'Audit' : '复核方式', 'Headless Cycles'],
+        ],
+        actions: [
+          { label: isEn ? 'Live Render' : '无头实拍', act: 'mod_stage:g5_deliver:blender_live', primary: true },
+        ],
+      },
+    ];
+    return gsBuiltins.map((n) => ({
+      ...n,
+      isCustom: false,
+      ports: resolvePortsForNode(nodePorts, n.id),
+    }));
+  }
+
+  if (S.workflow_preset === 'modular_7' || S.workflow_preset === 'agent_scratch') {
+    const units = Array.isArray(S.modular_units) ? S.modular_units : [];
+    const alertUnits = units.filter((u) => u.status === 'alert');
+    const activeId = S.active_stage;
+    const modBuiltins: Array<Omit<GraphNodeModel, 'ports'>> = [
+      {
+        id: 'm1_turnaround',
+        code: 'M1',
+        accent: '#e5b82e',
+        title: isEn ? 'Turnaround Sheet' : '三视图定型',
+        status: activeId === 'm1_turnaround' ? 'running' : bundle ? 'done' : 'idle',
+        statusText: bundle ? (isEn ? 'Sliced' : '已切图') : isEn ? 'Step 1' : '步骤 1',
+        thumb: bundle ? String(bundle.overview_url || bundle.source_url || '') : '',
+        rows: [
+          [isEn ? 'Pose' : '标准姿态', '40° A-Pose'],
+          [isEn ? 'Views' : '正交切片', bundle ? `${(bundle.views || []).length} / 3` : '待导入'],
+        ],
+        actions: [
+          { label: isEn ? 'Open 2D' : '打开三视图', act: 'mod_stage:m1_turnaround:turnaround2d', primary: true },
+          { label: isEn ? 'Upload' : '上传', act: 'upload_2d' },
+        ],
+      },
+      {
+        id: 'm2_hidden',
+        code: 'M2',
+        accent: '#e06b26',
+        title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
+        status: activeId === 'm2_hidden' ? 'running' : 'done',
+        statusText: isEn ? 'Concept' : '结构打版',
+        thumb: '',
+        rows: [
+          [isEn ? 'Targets' : '补全重点', isEn ? 'Armhole / Gusset' : '袖窿 / 菱形插角'],
+          [isEn ? 'Engine' : '图像通道', 'GPT ImageGen'],
+        ],
+        actions: [
+          { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
+        ],
+      },
+      {
+        id: 'm3_units',
+        code: 'M3',
+        accent: '#4b9349',
+        title: isEn ? 'Minimal Modeling Units' : '最小建模单元拆分',
+        status: activeId === 'm3_units' ? 'running' : 'done',
+        statusText: `${units.length} ${isEn ? 'units' : '单元'}`,
+        thumb: '',
+        rows: [
+          [isEn ? 'Anchor' : '冻结骨架', 'R0 Skeleton'],
+          [isEn ? 'Boundary' : '边界接口环', '32 seg matched'],
+        ],
+        actions: [
+          { label: isEn ? 'Explode 3D' : 'WebGL 拆解视图', act: 'mod_stage:m3_units:viewport3d:seam:55:0', primary: true },
+        ],
+      },
+      {
+        id: 'm4_model',
+        code: 'M4',
+        accent: '#0e8f8b',
+        title: isEn ? 'Independent Quad Modeling' : '独立四边面建模',
+        status: activeId === 'm4_model' ? 'running' : 'done',
+        statusText: isEn ? 'Native Quad' : '双裁片优胜',
+        thumb: lr?.urls?.front ? lr.urls.front : '',
+        rows: [
+          [isEn ? 'Route' : '工艺路线', isEn ? 'Dual Panel Quad' : '原生四边面双裁片'],
+          [isEn ? 'Cavity' : '袖腔验收', 'Open · 0 Clip'],
+        ],
+        actions: [
+          { label: isEn ? 'Clay View' : '白模检视', act: 'mod_stage:m4_model:viewport3d:clay:15:45', primary: true },
+          { label: isEn ? 'Blender' : '无头实拍', act: 'run_blender' },
+        ],
+      },
+      {
+        id: 'm5_assemble',
+        code: 'M5',
+        accent: '#2456b0',
+        title: isEn ? 'Seam Ring Assembly' : '接口环拼接总装',
+        status: activeId === 'm5_assemble' ? 'running' : 'done',
+        statusText: `${units.length}/${units.length}`,
+        thumb: '',
+        rows: [
+          [isEn ? 'Seam Gap' : '共边间隙', '0.0 mm'],
+          [isEn ? 'Cross-Clip' : '跨件穿插', '0'],
+        ],
+        actions: [
+          { label: isEn ? 'Seam View' : '接缝高亮', act: 'mod_stage:m5_assemble:viewport3d:seam:0:0', primary: true },
+        ],
+      },
+      {
+        id: 'm6_heatmap',
+        code: 'M6',
+        accent: '#6d4ec2',
+        title: isEn ? 'Dynamic Stretch Heatmap' : '动态形变热力图',
+        status: alertUnits.length > 0 ? 'review' : activeId === 'm6_heatmap' ? 'running' : 'done',
+        statusText: alertUnits.length > 0 ? `${alertUnits.length} 红区` : 'PASS',
+        thumb: '',
+        rows: [
+          [isEn ? 'Pose' : '极限姿态', 'F37 · 90° 抬臂'],
+          [isEn ? 'Peak Stretch' : '峰值拉伸', alertUnits.length ? `${alertUnits[0].stretch}× (!)` : '1.14× OK'],
+        ],
+        actions: [
+          { label: isEn ? 'Live Heatmap' : '动态热力图', act: 'mod_stage:m6_heatmap:viewport3d:heat:0:85', primary: true },
+          { label: isEn ? 'Pin Red Zone' : '打红区钉', act: 'open_pin' },
+        ],
+      },
+      {
+        id: 'm7_repair',
+        code: 'M7',
+        accent: '#d63b2f',
+        title: isEn ? 'Targeted Local Repair' : '局部外科返修',
+        status: activeId === 'm7_repair' ? 'running' : alertUnits.length > 0 ? 'review' : 'done',
+        statusText: activeAg ? activeAg.name.slice(0, 12) : 'Agent',
+        thumb: '',
+        rows: [
+          [isEn ? 'Scope' : '修复粒度', isEn ? 'Local Gusset/Weight' : '仅修局部 · 不重拓扑'],
+          [isEn ? 'Loop' : '闭环复验', 'M7 → M6'],
+        ],
+        actions: [
+          { label: isEn ? 'Open Repair' : '去局部返修', act: 'mod_stage:m7_repair:viewport3d:heat:0:85', primary: true },
+          { label: isEn ? 'Approve' : '签收锁定', act: 'open_gate' },
+        ],
+      },
+    ];
+    return modBuiltins.map((n) => ({
+      ...n,
+      ports: resolvePortsForNode(nodePorts, n.id),
+    }));
+  }
 
   const builtins: Array<Omit<GraphNodeModel, 'ports'>> = [
     {

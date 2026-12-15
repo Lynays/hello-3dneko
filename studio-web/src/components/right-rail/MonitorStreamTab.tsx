@@ -100,12 +100,9 @@ export function MonitorStreamTab() {
     >
       <div className="frame-box">
         <div className="between" style={{ flexWrap: 'wrap', gap: 6 }}>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="frame-tag frame-tag-accent">CTRL</span>
-            <h3 id="t-stream-title" className="sec-title">
-              {isEn ? 'Jobs & Live MCP Monitor' : '任务进度与 MCP 实时监控'}
-            </h3>
-          </div>
+          <h3 id="t-stream-title" className="sec-title">
+            {isEn ? 'Jobs & Live MCP Monitor' : '任务进度与 MCP 监控'}
+          </h3>
           <span
             id="running-job-pill"
             className={`badge ${runningJob ? '' : 'hidden'}`.trim()}
@@ -159,12 +156,9 @@ export function MonitorStreamTab() {
       </div>
 
       <div className="frame-box">
-        <div className="row" style={{ gap: 6 }}>
-          <span className="frame-tag">JOBS</span>
-          <span id="t-jobs-title" style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg)' }}>
-            {t('jobsTitle')}
-          </span>
-        </div>
+        <span id="t-jobs-title" className="sec-title">
+          {t('jobsTitle')}
+        </span>
 
         <div
           id="monitor-jobs-list"
@@ -305,7 +299,7 @@ export function MonitorStreamTab() {
 
       <div className="frame-box" style={{ flex: 1, minHeight: 0 }}>
         <div className="between" style={{ gap: 4 }}>
-          <span className="frame-tag">STREAM</span>
+          <span className="sec-title">{isEn ? 'Event Stream' : '事件流'}</span>
           <div className="row" style={{ gap: 4 }}>
             <button
               type="button"

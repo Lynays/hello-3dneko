@@ -152,6 +152,8 @@ export function makeMockServerState(overrides: Partial<StudioServerState> = {}):
     circuit_breaker: { tripped: false, consecutive_failures: 0 },
     last_handshake: null,
     active_jobs: [],
+    modular_units: [],
+    active_unit_id: '',
     ...overrides,
   };
 }

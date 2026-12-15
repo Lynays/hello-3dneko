@@ -1,187 +1,21 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore, type ViewportPose, type ViewportShader } from '../../stores/uiStore';
+import { StudioAPI } from '../../transport/studioApi';
 import { PinOverlay } from './PinOverlay';
+import { WebGL2StudioViewport } from './webglViewportEngine';
 
 export interface Viewport3DCanvasProps {
-  /** Future Phase 2+ renderer integration slot ('canvas' default soft rasterizer, 'three' R3F slot) */
+  /** Renderer integration slot ('canvas' WebGL2 default, 'three' R3F slot) */
   rendererMode?: 'canvas' | 'three';
-}
-
-interface Point3DResult {
-  x: number;
-  y: number;
-  z: number;
-}
-
-function project3D(
-  p: [number, number, number],
-  yawR: number,
-  pitchR: number,
-  cx: number,
-  cy: number,
-  sc: number,
-): Point3DResult {
-  const cyw = Math.cos(yawR);
-  const syw = Math.sin(yawR);
-  const cp = Math.cos(pitchR);
-  const sp = Math.sin(pitchR);
-  const x1 = p[0] * cyw - p[2] * syw;
-  const z1 = p[0] * syw + p[2] * cyw;
-  const y2 = p[1] * cp - z1 * sp;
-  const z2 = p[1] * sp + z1 * cp;
-  const f = (sc * 2.5) / Math.max(0.6, 3.1 - z2);
-  return { x: cx + x1 * f, y: cy - y2 * f, z: z2 };
-}
-
-function drawPreviewScene(
-  canvas: HTMLCanvasElement,
-  yaw: number,
-  pitch: number,
-  zoom: number,
-  shader: ViewportShader,
-  hudEl: HTMLDivElement | null,
-) {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width < 10 || rect.height < 10) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const targetW = Math.round(rect.width * dpr);
-  const targetH = Math.round(rect.height * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
-
-  if (hudEl) {
-    hudEl.textContent = `Orbit: ${Math.round(((yaw % 360) + 360) % 360)}° / ${Math.round(pitch)}° · Zoom: ${zoom.toFixed(2)}×`;
-  }
-
-  const cx = rect.width * 0.5;
-  const cy = rect.height * 0.54;
-  const sc = Math.min(rect.width, rect.height) * 0.39 * zoom;
-  const yr = (yaw * Math.PI) / 180;
-  const pr = (pitch * Math.PI) / 180;
-
-  ctx.strokeStyle = 'rgba(148,163,184,0.22)';
-  ctx.lineWidth = 1;
-  for (let i = -3; i <= 3; i += 1) {
-    const a = project3D([i * 0.25, -0.78, -0.75], yr, pr, cx, cy, sc);
-    const b = project3D([i * 0.25, -0.78, 0.75], yr, pr, cx, cy, sc);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-
-    const c = project3D([-0.75, -0.78, i * 0.25], yr, pr, cx, cy, sc);
-    const d = project3D([0.75, -0.78, i * 0.25], yr, pr, cx, cy, sc);
-    ctx.beginPath();
-    ctx.moveTo(c.x, c.y);
-    ctx.lineTo(d.x, d.y);
-    ctx.stroke();
-  }
-
-  const quads: Array<{ v: [number, number, number][]; col: [number, number, number]; heat: number }> = [];
-  const addLathe = (
-    prof: Array<[number, number, number, number?]>,
-    col: [number, number, number],
-    heatVal: number,
-  ) => {
-    const segs = 18;
-    const rings: Array<Array<[number, number, number]>> = [];
-    for (const [y, rx, rz, pl] of prof) {
-      const ring: Array<[number, number, number]> = [];
-      for (let s = 0; s < segs; s += 1) {
-        const a = (s / segs) * Math.PI * 2;
-        const w = pl ? 1 + pl * Math.sin(a * 8) : 1;
-        ring.push([Math.sin(a) * rx * w, y, Math.cos(a) * rz * w]);
-      }
-      rings.push(ring);
-    }
-    for (let r = 0; r < rings.length - 1; r += 1) {
-      for (let s = 0; s < segs; s += 1) {
-        const s2 = (s + 1) % segs;
-        quads.push({
-          v: [rings[r][s], rings[r][s2], rings[r + 1][s2], rings[r + 1][s]],
-          col,
-          heat: heatVal,
-        });
-      }
-    }
-  };
-
-  addLathe(
-    [
-      [0.94, 0.05, 0.05],
-      [0.85, 0.14, 0.15],
-      [0.72, 0.1, 0.11],
-    ],
-    [235, 222, 218],
-    0.1,
-  );
-  addLathe(
-    [
-      [0.64, 0.14, 0.11],
-      [0.24, 0.13, 0.11],
-      [-0.46, 0.4, 0.33, 0.12],
-    ],
-    [154, 134, 214],
-    0.25,
-  );
-  addLathe(
-    [
-      [0.38, 0.17, 0.14],
-      [0.14, 0.18, 0.15],
-    ],
-    [102, 96, 206],
-    0.55,
-  );
-  addLathe(
-    [
-      [0.66, 0.25, 0.21],
-      [-0.26, 0.43, 0.35, 0.05],
-    ],
-    [222, 226, 240],
-    0.85,
-  );
-
-  const projected = quads
-    .map((q) => {
-      const pv = q.v.map((p) => project3D(p, yr, pr, cx, cy, sc));
-      return { pv, z: (pv[0].z + pv[1].z + pv[2].z + pv[3].z) * 0.25, col: q.col, heat: q.heat };
-    })
-    .sort((a, b) => a.z - b.z);
-
-  for (const f of projected) {
-    ctx.beginPath();
-    ctx.moveTo(f.pv[0].x, f.pv[0].y);
-    ctx.lineTo(f.pv[1].x, f.pv[1].y);
-    ctx.lineTo(f.pv[2].x, f.pv[2].y);
-    ctx.lineTo(f.pv[3].x, f.pv[3].y);
-    ctx.closePath();
-    if (shader === 'wire') {
-      ctx.fillStyle = 'rgba(91,105,245,0.08)';
-      ctx.fill();
-      ctx.strokeStyle = '#6d7af7';
-      ctx.lineWidth = 0.85;
-      ctx.stroke();
-    } else if (shader === 'heat') {
-      ctx.fillStyle = `rgb(${Math.round(50 + f.heat * 195)},${Math.round(180 - f.heat * 110)},${Math.round(150 - f.heat * 100)})`;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = `rgb(${f.col[0]},${f.col[1]},${f.col[2]})`;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(15,23,42,0.18)';
-      ctx.stroke();
-    }
-  }
 }
 
 export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasProps) {
@@ -197,6 +31,13 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const setPose = useUiStore((s) => s.setPose);
   const shader = useUiStore((s) => s.shader);
   const setShader = useUiStore((s) => s.setShader);
+  const explode = useUiStore((s) => s.explode);
+  const setExplode = useUiStore((s) => s.setExplode);
+  const poseDeg = useUiStore((s) => s.poseDeg);
+  const setPoseDeg = useUiStore((s) => s.setPoseDeg);
+  const focusUnitPart = useUiStore((s) => s.focusUnitPart);
+  const viewportMeshRequest = useUiStore((s) => s.viewportMeshRequest);
+  const requestViewportMesh = useUiStore((s) => s.requestViewportMesh);
   const targetYaw = useUiStore((s) => s.targetYaw);
   const targetPitch = useUiStore((s) => s.targetPitch);
   const zoom3d = useUiStore((s) => s.zoom3d);
@@ -205,86 +46,210 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const setLiveOrbit = useUiStore((s) => s.setLiveOrbit);
   const pinMode = useUiStore((s) => s.pinMode);
   const setPendingPin = useUiStore((s) => s.setPendingPin);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [meshLabel, setMeshLabel] = useState('R0 Sleeve Assembly');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const hudCamRef = useRef<HTMLDivElement | null>(null);
-  const cameraRef = useRef({ yaw: 205, pitch: 10, targetYaw: 205, targetPitch: 10, zoom: 1.0 });
-  const shaderRef = useRef<ViewportShader>(shader);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hudCamRef = useRef<HTMLSpanElement | null>(null);
+  const glViewportRef = useRef<WebGL2StudioViewport | null>(null);
+  const glInitFailedRef = useRef(false);
+  const lastLoadedAssetRef = useRef('');
+  const lastMeshNonceRef = useRef(0);
+
+  const cameraRef = useRef({
+    yaw: targetYaw,
+    pitch: targetPitch,
+    targetYaw,
+    targetPitch,
+    zoom: zoom3d,
+    time: 0,
+  });
+  const renderParamsRef = useRef({
+    shader,
+    explode,
+    poseDeg,
+    focusUnitPart,
+  });
   const dragRef = useRef({ dragging: false, moved: false, lastX: 0, lastY: 0 });
 
   cameraRef.current.targetYaw = targetYaw;
   cameraRef.current.targetPitch = targetPitch;
   cameraRef.current.zoom = zoom3d;
-  shaderRef.current = shader;
+  renderParamsRef.current = { shader, explode, poseDeg, focusUnitPart };
 
   const isVisible = centerMode === 'viewport3d';
 
-  // Run RAF exclusively when viewport3d is active AND onboarding is completed (Section 4.2 M6)
+  const ensureWebGL = (): WebGL2StudioViewport | null => {
+    if (glViewportRef.current || glInitFailedRef.current) return glViewportRef.current;
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    try {
+      const vp = new WebGL2StudioViewport(canvas);
+      glViewportRef.current = vp;
+      if (vp.meshLabel) setMeshLabel(vp.meshLabel);
+      return vp;
+    } catch {
+      glInitFailedRef.current = true;
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (glViewportRef.current) {
+        glViewportRef.current.dispose();
+        glViewportRef.current = null;
+      }
+      glInitFailedRef.current = false;
+    };
+  }, []);
+
+  // Respond to explicit procedural mesh switch requests (e.g. Vintage Van 3DGS or R0 Sleeve reset)
+  useEffect(() => {
+    if (viewportMeshRequest.nonce === 0 || viewportMeshRequest.nonce === lastMeshNonceRef.current) return;
+    lastMeshNonceRef.current = viewportMeshRequest.nonce;
+    const vp = ensureWebGL();
+    if (!vp) {
+      setMeshLabel(
+        viewportMeshRequest.kind === 'vintage_van'
+          ? '老式小面包 · 3DGS Preview'
+          : 'R0 Modular Sleeve & Armhole Assembly (Native Quad)',
+      );
+      return;
+    }
+    if (viewportMeshRequest.kind === 'vintage_van') {
+      const lbl = vp.loadVintageVan();
+      lastLoadedAssetRef.current = 'vintage_van';
+      setMeshLabel(lbl);
+    } else {
+      const lbl = vp.loadProceduralModular();
+      lastLoadedAssetRef.current = '';
+      setMeshLabel(lbl);
+    }
+  }, [viewportMeshRequest]);
+
+  // Auto-load stage GLB binary when active stage carries a .glb asset_path
+  useEffect(() => {
+    if (!isVisible || !activeStage?.asset_path) return;
+    if (!String(activeStage.asset_path).toLowerCase().endsWith('.glb')) return;
+    const key = `${activeStage.id}:${activeStage.asset_path}`;
+    if (key === lastLoadedAssetRef.current) return;
+    const vp = ensureWebGL();
+    if (!vp) return;
+    lastLoadedAssetRef.current = key;
+
+    let cancelled = false;
+    void StudioAPI.fetchStageGlb(activeStage.id)
+      .then((buf) => {
+        if (cancelled || !buf || !glViewportRef.current) return;
+        const name = activeStage.asset_path.split(/[\\/]/).pop() || 'stage.glb';
+        const lbl = glViewportRef.current.loadGlbArrayBuffer(buf, name);
+        setMeshLabel(lbl);
+      })
+      .catch(() => {
+        // Keep procedural R0 assembly if stage GLB is unreadable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVisible, activeStage?.id, activeStage?.asset_path]);
+
+  // Run RAF exclusively when viewport3d is active AND onboarding is completed
   useEffect(() => {
     if (!isVisible || !onboardingCompleted || rendererMode !== 'canvas') {
       return undefined;
     }
 
     let rafId = 0;
-    const tick = () => {
+    const renderOnce = () => {
       const cam = cameraRef.current;
-      cam.yaw += (cam.targetYaw - cam.yaw) * 0.14;
-      cam.pitch += (cam.targetPitch - cam.pitch) * 0.14;
-      if (canvasRef.current) {
-        drawPreviewScene(
-          canvasRef.current,
-          cam.yaw,
-          cam.pitch,
-          cam.zoom,
-          shaderRef.current,
-          hudCamRef.current,
-        );
+      cam.time += 0.025;
+      cam.yaw += (cam.targetYaw - cam.yaw) * 0.16;
+      cam.pitch += (cam.targetPitch - cam.pitch) * 0.16;
+      if (hudCamRef.current) {
+        hudCamRef.current.textContent = `Orbit ${Math.round(((cam.yaw % 360) + 360) % 360)}°/${Math.round(cam.pitch)}° · ${cam.zoom.toFixed(2)}×`;
       }
+      const vp = ensureWebGL();
+      if (vp) {
+        const rp = renderParamsRef.current;
+        vp.render({
+          yaw: cam.yaw,
+          pitch: cam.pitch,
+          zoom: cam.zoom,
+          shader: rp.shader || 'clay',
+          explode: rp.explode || 0,
+          poseDeg: rp.poseDeg || 0,
+          focusPart: typeof rp.focusUnitPart === 'number' ? rp.focusUnitPart : -1,
+          time: cam.time,
+        });
+      }
+    };
+
+    const tick = () => {
+      renderOnce();
       rafId = requestAnimationFrame(tick);
     };
-    if (canvasRef.current) {
-      const cam = cameraRef.current;
-      drawPreviewScene(
-        canvasRef.current,
-        cam.yaw,
-        cam.pitch,
-        cam.zoom,
-        shaderRef.current,
-        hudCamRef.current,
-      );
-    }
+    renderOnce();
     rafId = requestAnimationFrame(tick);
+
     return () => {
       cancelAnimationFrame(rafId);
       setLiveOrbit(cameraRef.current.yaw, cameraRef.current.pitch);
     };
   }, [isVisible, onboardingCompleted, rendererMode, setLiveOrbit]);
 
-  const poses: Array<[ViewportPose, string]> = isEn
+  const poses: Array<[ViewportPose, string, number, number]> = isEn
     ? [
-        ['rest', 'Rest'],
-        ['arms_up', 'Arms Up'],
-        ['twist', 'Twist'],
-        ['back', 'Back'],
+        ['rest', 'Rest 0°', 0, 24],
+        ['elbow', 'Elbow 45°', 45, 38],
+        ['arms_up', 'Raise 90°', 90, 14],
+        ['back', 'Back', 25, 195],
       ]
     : [
-        ['rest', '静止'],
-        ['arms_up', '举手'],
-        ['twist', '转身'],
-        ['back', '背面'],
+        ['rest', '静止 0°', 0, 24],
+        ['elbow', '弯肘 45°', 45, 38],
+        ['arms_up', '抬臂 90°', 90, 14],
+        ['back', '背面', 25, 195],
       ];
 
   const shaders: Array<[ViewportShader, string]> = isEn
     ? [
-        ['toon', 'Toon'],
+        ['clay', 'Clay'],
         ['wire', 'Quad Wire'],
+        ['seam', 'Seam'],
         ['heat', 'Heatmap'],
+        ['toon', 'Toon'],
       ]
     : [
+        ['clay', '白模'],
+        ['wire', '四边面'],
+        ['seam', '接缝'],
+        ['heat', '动态热力图'],
         ['toon', '赛璐璐'],
-        ['wire', '四边面线框'],
-        ['heat', '穿插热区'],
       ];
+
+  const peakStretch = (1.02 + Math.min(1, Math.abs(poseDeg || 0) / 95) * 0.44).toFixed(2);
+  const isStretchHot = Number(peakStretch) > 1.25;
+  const explodePct = Math.round((explode || 0) * 100);
+
+  const handleGlbFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const vp = ensureWebGL();
+      if (!vp) throw new Error('WebGL2 context unavailable');
+      const buf = await file.arrayBuffer();
+      const lbl = vp.loadGlbArrayBuffer(buf, file.name);
+      setMeshLabel(lbl);
+      showToast(isEn ? `Loaded WebGL2 model: ${file.name}` : `已加载 WebGL2 模型：${file.name}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     dragRef.current = { dragging: true, moved: false, lastX: e.clientX, lastY: e.clientY };
@@ -304,7 +269,7 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
     dr.lastX = e.clientX;
     dr.lastY = e.clientY;
     const nextYaw = cameraRef.current.targetYaw + dx * 0.55;
-    const nextPitch = Math.max(-45, Math.min(55, cameraRef.current.targetPitch + dy * 0.35));
+    const nextPitch = Math.max(-55, Math.min(60, cameraRef.current.targetPitch + dy * 0.35));
     cameraRef.current.targetYaw = nextYaw;
     cameraRef.current.targetPitch = nextPitch;
     setTargetOrbit(nextYaw, nextPitch);
@@ -324,13 +289,13 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
       if (rect.width > 0 && rect.height > 0) {
         const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
         const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
-        setPendingPin({ x, y, pose });
+        setPendingPin({ x, y, pose: `${shader}:${Math.round(poseDeg || 0)}deg` });
       }
     }
   };
 
   const handleWheel = (e: ReactWheelEvent<HTMLCanvasElement>) => {
-    const nextZoom = Math.max(0.65, Math.min(1.85, cameraRef.current.zoom - e.deltaY * 0.0008));
+    const nextZoom = Math.max(0.55, Math.min(2.2, cameraRef.current.zoom - e.deltaY * 0.0008));
     cameraRef.current.zoom = nextZoom;
     setZoom3d(nextZoom);
   };
@@ -340,29 +305,10 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
       id="panel-viewport3d"
       data-renderer-mode={rendererMode}
       className={`stack ${isVisible ? '' : 'hidden'}`.trim()}
-      style={{ flex: 1, gap: 0 }}
+      style={{ flex: 1, minHeight: 0, gap: 0 }}
     >
-      <div className="sub-bar">
-        <div className="row" id="pose-pills">
-          {poses.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              data-p={id}
-              className={`btn ${pose === id ? 'btn-active' : ''}`.trim()}
-              onClick={() => {
-                setPose(id);
-                const nextYaw = id === 'back' ? 200 : id === 'arms_up' ? -16 : 20;
-                cameraRef.current.targetYaw = nextYaw;
-                setTargetOrbit(nextYaw, cameraRef.current.targetPitch);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="row" id="shader-pills">
+      <div className="sub-bar" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <div className="row" id="shader-pills" style={{ gap: 4 }}>
           {shaders.map(([id, label]) => (
             <button
               key={id}
@@ -374,6 +320,56 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
               {label}
             </button>
           ))}
+        </div>
+
+        <div className="row" style={{ gap: 5 }}>
+          <div className="row" id="pose-pills" style={{ gap: 4 }}>
+            {poses.map(([id, label, deg, yaw]) => (
+              <button
+                key={id}
+                type="button"
+                data-p={id}
+                className={`btn ${pose === id ? 'btn-active' : ''}`.trim()}
+                onClick={() => {
+                  setPose(id);
+                  setPoseDeg(deg);
+                  cameraRef.current.targetYaw = yaw;
+                  setTargetOrbit(yaw, cameraRef.current.targetPitch);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            ref={fileInputRef}
+            id="v3d-glb-file"
+            type="file"
+            accept=".glb"
+            className="hidden"
+            onChange={(e) => void handleGlbFileChange(e)}
+          />
+          <button
+            id="btn-v3d-load-glb"
+            type="button"
+            className="btn"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {isEn ? 'Load .glb' : '载入 .glb'}
+          </button>
+          <button
+            id="btn-v3d-reset-mesh"
+            type="button"
+            className="btn"
+            onClick={() => {
+              requestViewportMesh('modular');
+              showToast(
+                isEn ? 'Reset to R0 dual-panel modular sleeve mesh' : '已复位为 R0 双裁片袖窿模块化网格',
+              );
+            }}
+          >
+            {isEn ? 'R0 Sleeve Mesh' : 'R0 袖窿模型'}
+          </button>
         </div>
       </div>
 
@@ -388,10 +384,52 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
           onWheel={handleWheel}
         />
         <PinOverlay id="v3d-pins-layer" tickets={activeStage?.tickets || []} />
-        <div className="viewport-hud mono">
-          <div style={{ fontWeight: 600 }}>Interactive 3D Preview</div>
-          <div ref={hudCamRef} id="hud-cam">
-            {`Orbit: ${Math.round(((targetYaw % 360) + 360) % 360)}° / ${Math.round(targetPitch)}° · Zoom: ${zoom3d.toFixed(2)}×`}
+
+        <div id="v3d-heat-legend" className={`ac-heat-legend mono ${shader === 'heat' ? '' : 'hidden'}`.trim()}>
+          <span>{isEn ? 'Dynamic Stretch Heatmap' : '动态拉伸热力图 (Stretch)'}</span>
+          <div className="ac-heat-bar" />
+          <div className="between">
+            <span>1.00×</span>
+            <span>1.25×</span>
+            <span>1.45×</span>
+          </div>
+        </div>
+
+        <div className="ac-webgl-hud mono">
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span id="hud-mesh-label" style={{ fontWeight: 700 }}>{`WebGL2 · ${meshLabel}`}</span>
+            <span ref={hudCamRef} id="hud-cam">
+              {`Orbit ${Math.round(((targetYaw % 360) + 360) % 360)}°/${Math.round(targetPitch)}° · ${zoom3d.toFixed(2)}×`}
+            </span>
+            <span id="hud-stretch-pill" className={`ac-stretch-pill ${isStretchHot ? 'hot' : ''}`.trim()}>
+              {isEn ? `Peak ${peakStretch}×` : `峰值拉伸 ${peakStretch}×`}
+            </span>
+          </div>
+          <div className="ac-hud-sliders">
+            <label className="ac-hud-slider">
+              <span>{isEn ? 'Arm Raise' : '姿态抬臂'}</span>
+              <input
+                id="v3d-pose-slider"
+                type="range"
+                min={0}
+                max={105}
+                value={Math.round(poseDeg || 0)}
+                onChange={(e) => setPoseDeg(Number(e.target.value) || 0)}
+              />
+              <span id="v3d-pose-val">{`${Math.round(poseDeg || 0)}°`}</span>
+            </label>
+            <label className="ac-hud-slider">
+              <span>{isEn ? 'Explode' : '单元拆解'}</span>
+              <input
+                id="v3d-explode-slider"
+                type="range"
+                min={0}
+                max={100}
+                value={explodePct}
+                onChange={(e) => setExplode((Number(e.target.value) || 0) / 100)}
+              />
+              <span id="v3d-explode-val">{`${explodePct}%`}</span>
+            </label>
           </div>
         </div>
       </div>

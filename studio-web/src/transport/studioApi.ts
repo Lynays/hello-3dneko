@@ -7,6 +7,7 @@ import type {
   HandshakeInfo,
   HealthResponse,
   ModelingProviderInfo,
+  ModularUnit,
   SkillReadResponse,
   StudioAgent,
   StudioJob,
@@ -66,6 +67,19 @@ export const StudioAPI = {
   deleteStage: (stageId: string) =>
     del<{ deleted: string; active_stage: string }>(`/api/stages/${encodeURIComponent(stageId)}`),
   applyWorkflowPreset: (preset: string) => post<StudioServerState>('/api/workflow/preset', { preset }),
+
+  upsertModularUnit: (payload: Partial<ModularUnit> & { name?: string }) =>
+    post<{ unit: ModularUnit; state: StudioServerState }>('/api/modular/units', payload),
+  selectModularUnit: (unitId: string) =>
+    post<StudioServerState>('/api/modular/units/select', { unit_id: unitId }),
+  deleteModularUnit: (unitId: string) =>
+    del<StudioServerState>(`/api/modular/units/${encodeURIComponent(unitId)}`),
+  fetchStageGlb: async (stageId: string): Promise<ArrayBuffer | null> => {
+    const url = resolveApiUrl(`/api/stage/glb/${encodeURIComponent(stageId)}`);
+    const res = await fetch(url, { headers: buildAuthHeaders() });
+    if (!res.ok) return null;
+    return res.arrayBuffer();
+  },
 
   selectAgent: (agentId: string) => post<StudioAgent>('/api/agents/select', { agent_id: agentId }),
   upsertCustomAgent: (payload: Record<string, unknown>) => post<StudioAgent>('/api/agents', payload),

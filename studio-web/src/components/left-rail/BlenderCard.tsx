@@ -4,7 +4,7 @@ import { desktopBridge } from '../../platform/desktopBridge';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
-import { PlayIcon } from '../icons/StudioIcons';
+import { CollapsibleSection } from './CollapsibleSection';
 
 export function BlenderCard() {
   const { lang, t } = useI18n();
@@ -24,10 +24,39 @@ export function BlenderCard() {
   const activeStage = selectActiveStage(serverState);
   const bl = serverState?.blender;
   const isDesktop = desktopBridge.isDesktop();
-  const runningRender = (serverState?.active_jobs || []).some(
-    (j) => j.kind === 'blender_preview' && j.status === 'running',
-  );
+  const isEn = lang === 'en';
+  const isModular =
+    serverState?.workflow_preset === 'modular_7' || serverState?.workflow_preset === 'agent_scratch';
+  const hideBlender =
+    isModular && (activeStage?.kind === 'concept_2d' || activeStage?.kind === 'hidden_structure');
+  const jobs = Array.isArray(serverState?.active_jobs) ? serverState.active_jobs : [];
+  const activeJob =
+    jobs.find((j) => j.status === 'running' || j.status === 'queued') ||
+    jobs.find((j) => j.kind === 'blender_preview' || j.kind === 'blender_render' || j.kind === 'retopo');
+  const runningRender = jobs.some((j) => j.kind === 'blender_preview' && j.status === 'running');
   const isRendering = submittingRender || runningRender;
+
+  // Live Progress Bar 2: Headless Blender & Worker Job Progress
+  let blProgLabel = isEn ? 'Blender Not Configured' : '未检测到 Blender';
+  let blProgPct = 0;
+  let blProgCls = 'is-err';
+  if (activeJob && (activeJob.status === 'running' || activeJob.status === 'queued')) {
+    blProgPct = Math.max(8, Math.min(99, Number(activeJob.progress?.percent ?? 35)));
+    blProgLabel = activeJob.progress?.detail || (isEn ? 'Rendering / Processing...' : '实机运算中...');
+    blProgCls = 'is-running';
+  } else if (activeStage?.latest_render) {
+    blProgLabel = isEn ? 'Rendered (Latest Pass)' : '已完成实拍（最新轮次）';
+    blProgPct = 100;
+    blProgCls = 'is-ok';
+  } else if (bl?.available && bl.probed) {
+    blProgLabel = isEn ? `Blender Ready · ${bl.cycles_device || 'CPU'}` : `实机就绪 · ${bl.cycles_device || 'CPU'}`;
+    blProgPct = 50;
+    blProgCls = '';
+  } else if (bl?.available) {
+    blProgLabel = isEn ? 'Binary Found · Pending Probe' : '已发现程序 · 待探针校验';
+    blProgPct = 25;
+    blProgCls = '';
+  }
 
   const handleProbe = async () => {
     setProbing(true);
@@ -95,21 +124,20 @@ export function BlenderCard() {
   };
 
   return (
-    <section className="panel-sec stack">
-      <div className="sec-head" style={{ marginBottom: 0 }}>
-        <div className="row" style={{ gap: 6, minWidth: 0 }}>
-          <span className="frame-tag">N4</span>
-          <h2 id="t-bl-panel" className="sec-title" style={{ whiteSpace: 'nowrap' }}>
-            {t('blPanel')}
-          </h2>
-        </div>
+    <CollapsibleSection
+      id="left-blender-card"
+      sectionKey="blender"
+      titleId="t-bl-panel"
+      title={t('blPanel')}
+      hidden={hideBlender}
+      bodyGap={8}
+      headerRight={
         <div className="row" style={{ gap: 4, flexShrink: 0 }}>
           {isDesktop && (
             <button
               id="btn-blender-set-path"
               type="button"
               className="btn"
-              style={{ padding: '3px 8px', fontSize: 11 }}
               disabled={probing}
               onClick={() => void handleBrowseBlenderExe()}
             >
@@ -120,14 +148,14 @@ export function BlenderCard() {
             id="btn-blender-probe"
             type="button"
             className="btn"
-            style={{ padding: '3px 9px', fontSize: 11, flexShrink: 0 }}
             disabled={probing}
             onClick={() => void handleProbe()}
           >
             {probing ? '...' : t('blProbe')}
           </button>
         </div>
-      </div>
+      }
+    >
       <div className="bl-specs-strip">
         <div className="bl-spec-cell">
           <span id="t-bl-exe" className="bl-spec-k">
@@ -149,11 +177,27 @@ export function BlenderCard() {
           <span id="t-bl-dev" className="bl-spec-k">
             {t('blDev')}
           </span>
-          <span id="bl-dev" className="bl-spec-v mono ok-text">
+          <span id="bl-dev" className="bl-spec-v mono">
             {bl?.cycles_device || '-'}
           </span>
         </div>
       </div>
+
+      {/* Live Progress Bar 2: Headless Blender & Worker Job Progress */}
+      <div className="st-prog-block" id="ac-bl-progress">
+        <div className="st-prog-head">
+          <span id="ac-bl-prog-lbl">{blProgLabel}</span>
+          <span id="ac-bl-prog-val" className="mono">{`${blProgPct}%`}</span>
+        </div>
+        <div className="st-prog-track">
+          <div
+            id="ac-bl-prog-fill"
+            className={`st-prog-fill ${blProgCls}`.trim()}
+            style={{ width: `${blProgPct}%` }}
+          />
+        </div>
+      </div>
+
       <div className="stack" style={{ gap: 7 }}>
         <div className="stack" style={{ gap: 4 }}>
           <label htmlFor="bl-input-path" id="t-bl-path-lbl" className="left-field-lbl">
@@ -199,10 +243,9 @@ export function BlenderCard() {
           disabled={isRendering}
           onClick={() => void handleRender()}
         >
-          <PlayIcon />
           <span id="bl-render-text">{isRendering ? t('blRendering') : t('blRenderBtn')}</span>
         </button>
       </div>
-    </section>
+    </CollapsibleSection>
   );
 }

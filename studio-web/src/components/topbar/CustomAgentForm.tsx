@@ -51,27 +51,11 @@ export function CustomAgentForm({ open, onClose }: CustomAgentFormProps) {
   };
 
   return (
-    <div
-      id="custom-agent-form"
-      className={open ? '' : 'hidden'}
-      style={{
-        padding: 10,
-        border: '1px solid var(--primary)',
-        borderRadius: 10,
-        background: 'var(--card)',
-      }}
-    >
-      <div id="ca-title" style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
+    <div id="custom-agent-form" className={`st-custom-agent-form ${open ? '' : 'hidden'}`.trim()}>
+      <div id="ca-title" className="st-ca-title">
         {t('caTitle')}
       </div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
-          gap: 6,
-          marginBottom: 8,
-        }}
-      >
+      <div className="st-ca-grid">
         <input
           ref={nameRef}
           id="ca-name"
@@ -105,7 +89,7 @@ export function CustomAgentForm({ open, onClose }: CustomAgentFormProps) {
           onChange={(e) => setDesc(e.target.value)}
         />
       </div>
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
         <button id="btn-ca-cancel" type="button" className="btn" onClick={onClose}>
           {t('cancel')}
         </button>

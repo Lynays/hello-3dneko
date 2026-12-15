@@ -6,9 +6,11 @@ import { OnboardingGate } from './components/onboarding/OnboardingGate';
 import { doorTiming } from './components/onboarding/useOnboardingChoreography';
 import { RightRail } from './components/right-rail/RightRail';
 import { BootDiagnosticOverlay } from './components/shared/BootDiagnosticOverlay';
+import { AuthorEasterEgg } from './components/shared/AuthorEasterEgg';
 import { ToastBanner } from './components/shared/ToastBanner';
 import { SplashSoundPopover } from './components/splash/SplashSoundPopover';
 import { SplashStage } from './components/splash/SplashStage';
+import { StageRail } from './components/stage-rail/StageRail';
 import { Topbar } from './components/topbar/Topbar';
 import { useStudioHotkeys } from './hooks/useStudioHotkeys';
 import { desktopBridge } from './platform/desktopBridge';
@@ -40,10 +42,13 @@ export function App() {
   const underlayPhase = useSplashStore((s) => s.underlayPhase);
   const playSplash = useSplashStore((s) => s.play);
   const setCenterMode = useUiStore((s) => s.setCenterMode);
+  const leftColumnCollapsed = useUiStore((s) => s.leftColumnCollapsed);
+  const focusZone = useUiStore((s) => s.focusZone);
   const lastStageRef = useRef<string | null>(null);
+  const lastPresetRef = useRef<string | null>(null);
   const retryBootRef = useRef<(() => Promise<void>) | null>(null);
 
-  // Clear pending/focused pins if the active stage vanished (mirrors frontend/store.js:185)
+  // Clear pending/focused pins if the active stage vanished, and show Node Graph when switching into 3DGS / Agent Scratch presets
   useEffect(() => {
     if (!serverState) return;
     if (
@@ -56,7 +61,18 @@ export function App() {
       ui.setPinNoteDraft('');
     }
     lastStageRef.current = serverState.active_stage || null;
-  }, [serverState]);
+
+    if (lastPresetRef.current !== null && lastPresetRef.current !== serverState.workflow_preset) {
+      if (
+        serverState.workflow_preset === 'gaussian_van' ||
+        serverState.workflow_preset === 'agent_scratch' ||
+        serverState.workflow_preset === 'modular_7'
+      ) {
+        setCenterMode('nodegraph');
+      }
+    }
+    lastPresetRef.current = serverState.workflow_preset || null;
+  }, [serverState, setCenterMode]);
 
   useEffect(() => {
     splashAudioEngine.loadSavedSoundPrefs();
@@ -179,17 +195,20 @@ export function App() {
       <div
         id="studio-view"
         inert={showGate}
+        data-focus-zone={focusZone || undefined}
         style={door === 'opening' ? doorTiming : undefined}
         className={`shell ${door === 'opening' ? 'ob-studio-reveal' : showGate ? 'hidden' : ''} ${underlayCls}`.trim()}
       >
         <Topbar />
-        <main className="workspace">
+        <main className={`workspace ${leftColumnCollapsed ? 'is-left-collapsed' : ''}`.trim()}>
+          <StageRail />
           <LeftRail />
           <CenterStage />
           <RightRail />
         </main>
       </div>
 
+      <AuthorEasterEgg />
       <BootDiagnosticOverlay onRetry={() => (retryBootRef.current ? retryBootRef.current() : Promise.resolve())} />
       <ToastBanner />
     </>

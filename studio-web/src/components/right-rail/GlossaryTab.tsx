@@ -101,12 +101,9 @@ export function GlossaryTab() {
     >
       <div className="frame-box">
         <div className="between">
-          <div className="row" style={{ gap: 6 }}>
-            <span className="frame-tag frame-tag-accent">N1</span>
-            <h3 id="t-glossary-title" className="sec-title">
-              {t('glossaryTitle')}
-            </h3>
-          </div>
+          <h3 id="t-glossary-title" className="sec-title">
+            {t('glossaryTitle')}
+          </h3>
           <span id="glossary-count-badge" className="badge mono">
             {data ? `${data.matched} / ${data.total_catalog}` : '125'}
           </span>
@@ -188,12 +185,9 @@ export function GlossaryTab() {
       </div>
 
       <div className="frame-box">
-        <div className="row" style={{ gap: 6 }}>
-          <span className="frame-tag">COMBO</span>
-          <span id="t-combo-title" style={{ fontSize: 11, color: 'var(--fg-secondary)' }}>
-            {t('comboTitle')}
-          </span>
-        </div>
+        <span id="t-combo-title" className="sec-title">
+          {t('comboTitle')}
+        </span>
         <div id="glossary-presets" className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
           {presets.map((p, idx) => {
             const tpl = String(p.prompt_template || p.snippet || '');

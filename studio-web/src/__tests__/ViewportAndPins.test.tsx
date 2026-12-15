@@ -101,7 +101,7 @@ describe('CenterStage, Viewport3DCanvas RAF lifecycle, PinOverlay, and PinCompos
       pitch: 10,
       x: 50,
       y: 25,
-      note: 'Sheen',
+      note: 'Armhole Gusset',
       status: 'open',
       resolution: '',
       author: 'user',
@@ -131,8 +131,8 @@ describe('CenterStage, Viewport3DCanvas RAF lifecycle, PinOverlay, and PinCompos
     expect(container.querySelector('#pin-composer')).not.toHaveClass('hidden');
     expect(container.querySelector('#pin-coord-text')?.textContent).toBe('front · (50%, 25%)');
 
-    fireEvent.click(container.querySelector('[data-pin-chip="Sheen"]')!);
-    expect((container.querySelector('#pin-note') as HTMLInputElement).value).toBe('Sheen');
+    fireEvent.click(container.querySelector('[data-pin-chip="Armhole Gusset"]')!);
+    expect((container.querySelector('#pin-note') as HTMLInputElement).value).toBe('Armhole Gusset');
 
     await act(async () => {
       fireEvent.click(container.querySelector('#btn-pin-save')!);
@@ -143,7 +143,7 @@ describe('CenterStage, Viewport3DCanvas RAF lifecycle, PinOverlay, and PinCompos
         pose: 'front',
         x: 50,
         y: 25,
-        note: 'Sheen',
+        note: 'Armhole Gusset',
       }),
     );
     expect(container.querySelector('#pin-composer')).toHaveClass('hidden');

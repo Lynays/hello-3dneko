@@ -8,8 +8,15 @@ export interface ToastState {
 }
 
 export type ActiveInputTarget = 'pin_note' | 'ta_brief' | 'dispatch_note' | 'mod_prompt' | string | null;
-export type ViewportPose = 'rest' | 'arms_up' | 'twist' | 'back';
-export type ViewportShader = 'toon' | 'wire' | 'heat';
+export type ViewportPose = 'rest' | 'elbow' | 'arms_up' | 'twist' | 'back';
+export type ViewportShader = 'clay' | 'wire' | 'seam' | 'heat' | 'toon';
+export type MurmurDockMode = 'compact' | 'expanded' | 'minimized';
+export type FocusZone = '' | 'rail' | 'folio' | 'stage' | 'inspector';
+
+export interface ViewportMeshRequest {
+  kind: 'modular' | 'vintage_van';
+  nonce: number;
+}
 
 export interface PendingPinCoord {
   x: number;
@@ -40,11 +47,21 @@ interface UiStoreState {
   pendingPin: PendingPinCoord | null;
   pose: ViewportPose;
   shader: ViewportShader;
+  explode: number;
+  poseDeg: number;
+  focusUnitPart: number;
+  viewportMeshRequest: ViewportMeshRequest;
   targetYaw: number;
   targetPitch: number;
   zoom3d: number;
   liveYaw: number;
   livePitch: number;
+  leftColumnCollapsed: boolean;
+  collapsedSections: Record<string, boolean>;
+  murmurMode: MurmurDockMode;
+  focusZone: FocusZone;
+  folioTransitionNonce: number;
+  authorEggOpen: boolean;
   glossaryQuery: string;
   glossaryOpenNonce: number;
   toastMessage: ToastState | null;
@@ -69,9 +86,20 @@ interface UiStoreState {
   setPendingPin: (pin: PendingPinCoord | null) => void;
   setPose: (pose: ViewportPose) => void;
   setShader: (shader: ViewportShader) => void;
+  setExplode: (explode: number) => void;
+  setPoseDeg: (deg: number) => void;
+  setFocusUnitPart: (part: number) => void;
+  requestViewportMesh: (kind: 'modular' | 'vintage_van') => void;
   setTargetOrbit: (yaw: number, pitch: number) => void;
   setZoom3d: (zoom: number) => void;
   setLiveOrbit: (yaw: number, pitch: number) => void;
+  setLeftColumnCollapsed: (collapsed: boolean) => void;
+  toggleLeftColumnCollapsed: () => boolean;
+  toggleSectionCollapsed: (key: string) => boolean;
+  setMurmurMode: (mode: MurmurDockMode) => void;
+  setFocusZone: (zone: FocusZone) => void;
+  triggerFolioTransition: () => void;
+  setAuthorEggOpen: (open: boolean) => void;
   openGlossary: (query?: string) => void;
   showToast: (msg: string, isErr?: boolean) => void;
   clearToast: () => void;
@@ -81,6 +109,41 @@ let _toastTimer: ReturnType<typeof setTimeout> | null = null;
 let _toastCounter = 0;
 
 export const THEME_STORAGE_KEY = 'hello_3dneko_theme';
+export const LEFT_COL_STORAGE_KEY = 'hello3dneko.leftCollapsed';
+export const LEFT_SEC_STORAGE_KEY = 'hello3dneko.collapsedSecs';
+export const MURMUR_MODE_STORAGE_KEY = 'hello3dneko.murmurMode';
+
+function loadSavedLeftCollapsed(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(LEFT_COL_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function loadSavedCollapsedSecs(): Record<string, boolean> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = JSON.parse(localStorage.getItem(LEFT_SEC_STORAGE_KEY) || '{}') as unknown;
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedMurmurMode(): MurmurDockMode {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(MURMUR_MODE_STORAGE_KEY);
+      if (saved === 'compact' || saved === 'expanded' || saved === 'minimized') {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return 'compact';
+}
 
 function loadSavedTheme(): ThemeMode {
   try {
@@ -142,13 +205,23 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   dispatchNote: '',
   pinNoteDraft: '',
   pendingPin: null,
-  pose: 'back',
-  shader: 'toon',
-  targetYaw: 205,
-  targetPitch: 10,
+  pose: 'rest',
+  shader: 'clay',
+  explode: 0,
+  poseDeg: 0,
+  focusUnitPart: -1,
+  viewportMeshRequest: { kind: 'modular', nonce: 0 },
+  targetYaw: 24,
+  targetPitch: 12,
   zoom3d: 1.0,
-  liveYaw: 205,
-  livePitch: 10,
+  liveYaw: 24,
+  livePitch: 12,
+  leftColumnCollapsed: loadSavedLeftCollapsed(),
+  collapsedSections: loadSavedCollapsedSecs(),
+  murmurMode: loadSavedMurmurMode(),
+  focusZone: '',
+  folioTransitionNonce: 0,
+  authorEggOpen: false,
   glossaryQuery: '',
   glossaryOpenNonce: 0,
   toastMessage: null,
@@ -190,9 +263,75 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   setPendingPin: (pendingPin) => set({ pendingPin }),
   setPose: (pose) => set({ pose }),
   setShader: (shader) => set({ shader }),
+  setExplode: (explode) => set({ explode: Math.max(0, Math.min(1, explode)) }),
+  setPoseDeg: (poseDeg) => set({ poseDeg: Math.max(0, Math.min(105, poseDeg)) }),
+  setFocusUnitPart: (focusUnitPart) => set({ focusUnitPart }),
+  requestViewportMesh: (kind) =>
+    set((s) => ({
+      viewportMeshRequest: { kind, nonce: s.viewportMeshRequest.nonce + 1 },
+      ...(kind === 'vintage_van'
+        ? { shader: 'clay' as ViewportShader, poseDeg: 0, explode: 0, targetYaw: 38, targetPitch: 14 }
+        : { targetYaw: 24, targetPitch: 12, zoom3d: 1.0, focusUnitPart: -1 }),
+    })),
   setTargetOrbit: (targetYaw, targetPitch) => set({ targetYaw, targetPitch }),
   setZoom3d: (zoom3d) => set({ zoom3d }),
   setLiveOrbit: (liveYaw, livePitch) => set({ liveYaw, livePitch }),
+  setLeftColumnCollapsed: (collapsed) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LEFT_COL_STORAGE_KEY, collapsed ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+    set({ leftColumnCollapsed: Boolean(collapsed) });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('resize'));
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
+    }
+  },
+  toggleLeftColumnCollapsed: () => {
+    const next = !get().leftColumnCollapsed;
+    get().setLeftColumnCollapsed(next);
+    return next;
+  },
+  toggleSectionCollapsed: (key) => {
+    const prev = get().collapsedSections;
+    const nextVal = !prev[key];
+    const nextMap = { ...prev, [key]: nextVal };
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LEFT_SEC_STORAGE_KEY, JSON.stringify(nextMap));
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+    set({ collapsedSections: nextMap });
+    return nextVal;
+  },
+  setMurmurMode: (mode) => {
+    const safe: MurmurDockMode =
+      mode === 'expanded' || mode === 'minimized' || mode === 'compact' ? mode : 'compact';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(MURMUR_MODE_STORAGE_KEY, safe);
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+    set({ murmurMode: safe });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('resize'));
+      setTimeout(() => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('resize'));
+        }
+      }, 240);
+    }
+  },
+  setFocusZone: (focusZone) => set({ focusZone }),
+  triggerFolioTransition: () => set((s) => ({ folioTransitionNonce: s.folioTransitionNonce + 1 })),
+  setAuthorEggOpen: (authorEggOpen) => set({ authorEggOpen }),
   openGlossary: (query) =>
     set((s) => ({
       rightTab: 'glossary',
