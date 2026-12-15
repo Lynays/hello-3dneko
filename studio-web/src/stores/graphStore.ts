@@ -13,6 +13,10 @@ import {
   DEFAULT_EDGES,
   DEFAULT_PORTS,
   DEFAULT_POSITIONS,
+  GAUSSIAN_EDGES,
+  GAUSSIAN_PORTS,
+  MODULAR_EDGES,
+  MODULAR_PORTS,
   NODE_TEMPLATES,
   cloneGraphValue,
   mapSkillPortKind,
@@ -31,6 +35,7 @@ interface GraphStoreState {
   edges: GraphEdge[];
   edgesCustomized: boolean;
   hydratedLayout: boolean;
+  layoutPreset: string | null;
   selectedId: string;
   selectedEdgeId: string | null;
   zoom: number;
@@ -82,6 +87,7 @@ interface GraphStoreState {
 
 function buildPersistPayload(s: GraphStoreState): GraphLayout {
   return {
+    ...(s.layoutPreset ? { workflow_preset: s.layoutPreset } : {}),
     nodes: s.positions,
     custom_nodes: s.customNodes,
     node_ports: s.nodePorts,
@@ -106,6 +112,7 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
   edges: cloneGraphValue(DEFAULT_EDGES),
   edgesCustomized: false,
   hydratedLayout: false,
+  layoutPreset: null,
   selectedId: 'n_turnaround',
   selectedEdgeId: null,
   zoom: 1,
@@ -120,8 +127,15 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
   activeSkillRunId: null,
 
   hydrateFromServer: (S) => {
-    if (get().hydratedLayout || !S?.graph_layout) return false;
+    const preset = S?.workflow_preset || null;
+    if (!S?.graph_layout || (get().hydratedLayout && get().layoutPreset === preset)) return false;
     const gl = S.graph_layout;
+    const baseEdges =
+      preset === 'gaussian_van'
+        ? GAUSSIAN_EDGES
+        : preset === 'agent_scratch' || preset === 'modular_7'
+          ? MODULAR_EDGES
+          : DEFAULT_EDGES;
     const nextPositions = cloneGraphValue(DEFAULT_POSITIONS);
     if (gl.nodes && typeof gl.nodes === 'object') {
       for (const [id, saved] of Object.entries(gl.nodes)) {
@@ -147,7 +161,11 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
           }))
       : [];
 
-    const nextPorts = cloneGraphValue(DEFAULT_PORTS);
+    const nextPorts = {
+      ...cloneGraphValue(DEFAULT_PORTS),
+      ...cloneGraphValue(MODULAR_PORTS),
+      ...cloneGraphValue(GAUSSIAN_PORTS),
+    };
     if (gl.node_ports && typeof gl.node_ports === 'object') {
       for (const [nid, pconf] of Object.entries(gl.node_ports)) {
         if (pconf && typeof pconf === 'object') {
@@ -159,7 +177,7 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
       }
     }
 
-    let nextEdges = cloneGraphValue(DEFAULT_EDGES);
+    let nextEdges = cloneGraphValue(baseEdges);
     let nextCustomized = false;
     if (gl.edges_customized === true && Array.isArray(gl.edges)) {
       nextCustomized = true;
@@ -203,7 +221,11 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
             custom: true,
           };
         });
-      nextEdges = [...cloneGraphValue(DEFAULT_EDGES), ...legacy];
+      nextEdges = [...cloneGraphValue(baseEdges), ...legacy];
+    }
+
+    if (baseEdges !== DEFAULT_EDGES && nextEdges.some((e) => e.from.startsWith('n_') && !e.custom)) {
+      nextEdges = [...cloneGraphValue(baseEdges), ...nextEdges.filter((e) => e.custom)];
     }
 
     set((s) => ({
@@ -213,6 +235,9 @@ export const useGraphStore = create<GraphStoreState>((set, get) => ({
       edges: nextEdges,
       edgesCustomized: nextCustomized,
       hydratedLayout: true,
+      layoutPreset: preset,
+      selectedId: baseEdges === DEFAULT_EDGES ? 'n_turnaround' : S.active_stage || 'n_turnaround',
+      selectedEdgeId: null,
       fitRequestNonce: s.fitRequestNonce + 1,
     }));
     return true;

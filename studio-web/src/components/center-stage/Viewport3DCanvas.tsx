@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
@@ -10,6 +11,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore, type ViewportPose, type ViewportShader } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
+import { downloadStageOrLocalModel } from '../../utils/download';
 import { PinOverlay } from './PinOverlay';
 import { WebGL2StudioViewport } from './webglViewportEngine';
 
@@ -36,6 +38,10 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const poseDeg = useUiStore((s) => s.poseDeg);
   const setPoseDeg = useUiStore((s) => s.setPoseDeg);
   const focusUnitPart = useUiStore((s) => s.focusUnitPart);
+  const emptyOverlayDismissed = useUiStore((s) => s.emptyOverlayDismissed);
+  const setEmptyOverlayDismissed = useUiStore((s) => s.setEmptyOverlayDismissed);
+  const localGlb = useUiStore((s) => s.localGlb);
+  const setLocalGlb = useUiStore((s) => s.setLocalGlb);
   const viewportMeshRequest = useUiStore((s) => s.viewportMeshRequest);
   const requestViewportMesh = useUiStore((s) => s.requestViewportMesh);
   const targetYaw = useUiStore((s) => s.targetYaw);
@@ -48,7 +54,8 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const setPendingPin = useUiStore((s) => s.setPendingPin);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [meshLabel, setMeshLabel] = useState('R0 Sleeve Assembly');
+  const [meshLabel, setMeshLabel] = useState('');
+  const [hasMesh, setHasMesh] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -89,6 +96,7 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
       const vp = new WebGL2StudioViewport(canvas);
       glViewportRef.current = vp;
       if (vp.meshLabel) setMeshLabel(vp.meshLabel);
+      setHasMesh(vp.hasMesh());
       return vp;
     } catch {
       glInitFailedRef.current = true;
@@ -106,29 +114,40 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
     };
   }, []);
 
-  // Respond to explicit procedural mesh switch requests (e.g. Vintage Van 3DGS or R0 Sleeve reset)
+  // Respond to explicit mesh switch or clear requests
   useEffect(() => {
     if (viewportMeshRequest.nonce === 0 || viewportMeshRequest.nonce === lastMeshNonceRef.current) return;
     lastMeshNonceRef.current = viewportMeshRequest.nonce;
     const vp = ensureWebGL();
+    if (viewportMeshRequest.kind === 'clear') {
+      if (vp) vp.clearMesh();
+      lastLoadedAssetRef.current = '';
+      setMeshLabel('');
+      setHasMesh(false);
+      setLocalGlb(null);
+      return;
+    }
     if (!vp) {
       setMeshLabel(
         viewportMeshRequest.kind === 'vintage_van'
           ? '老式小面包 · 3DGS Preview'
           : 'R0 Modular Sleeve & Armhole Assembly (Native Quad)',
       );
+      setHasMesh(true);
       return;
     }
     if (viewportMeshRequest.kind === 'vintage_van') {
       const lbl = vp.loadVintageVan();
       lastLoadedAssetRef.current = 'vintage_van';
       setMeshLabel(lbl);
+      setHasMesh(true);
     } else {
       const lbl = vp.loadProceduralModular();
       lastLoadedAssetRef.current = '';
       setMeshLabel(lbl);
+      setHasMesh(true);
     }
-  }, [viewportMeshRequest]);
+  }, [viewportMeshRequest, setLocalGlb]);
 
   // Auto-load stage GLB binary when active stage carries a .glb asset_path
   useEffect(() => {
@@ -147,9 +166,10 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
         const name = activeStage.asset_path.split(/[\\/]/).pop() || 'stage.glb';
         const lbl = glViewportRef.current.loadGlbArrayBuffer(buf, name);
         setMeshLabel(lbl);
+        setHasMesh(true);
       })
       .catch(() => {
-        // Keep procedural R0 assembly if stage GLB is unreadable
+        // Keep current stage state if GLB is unreadable
       });
     return () => {
       cancelled = true;
@@ -178,7 +198,7 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
           yaw: cam.yaw,
           pitch: cam.pitch,
           zoom: cam.zoom,
-          shader: rp.shader || 'clay',
+          shader: rp.shader || 'pbr',
           explode: rp.explode || 0,
           poseDeg: rp.poseDeg || 0,
           focusPart: typeof rp.focusUnitPart === 'number' ? rp.focusUnitPart : -1,
@@ -216,6 +236,7 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
 
   const shaders: Array<[ViewportShader, string]> = isEn
     ? [
+        ['pbr', 'Full PBR'],
         ['clay', 'Clay'],
         ['wire', 'Quad Wire'],
         ['seam', 'Seam'],
@@ -223,6 +244,7 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
         ['toon', 'Toon'],
       ]
     : [
+        ['pbr', '完整渲染'],
         ['clay', '白模'],
         ['wire', '四边面'],
         ['seam', '接缝'],
@@ -233,21 +255,55 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const peakStretch = (1.02 + Math.min(1, Math.abs(poseDeg || 0) / 95) * 0.44).toFixed(2);
   const isStretchHot = Number(peakStretch) > 1.25;
   const explodePct = Math.round((explode || 0) * 100);
+  const boundPath = String(activeStage?.asset_path || '').trim();
+  const boundName = boundPath ? boundPath.split(/[\\/]/).pop() || 'model.glb' : '';
+  const hasModel = Boolean(boundPath || localGlb);
+  const modelName = boundName || localGlb?.name || '';
+  const showEmptyOverlay = !hasMesh && !emptyOverlayDismissed;
 
-  const handleGlbFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const loadGlbFile = async (file: File | undefined) => {
     if (!file) return;
     try {
       const vp = ensureWebGL();
       if (!vp) throw new Error('WebGL2 context unavailable');
       const buf = await file.arrayBuffer();
       const lbl = vp.loadGlbArrayBuffer(buf, file.name);
+      setLocalGlb({ name: file.name, blob: new Blob([buf], { type: 'model/gltf-binary' }) });
       setMeshLabel(lbl);
+      setHasMesh(true);
       showToast(isEn ? `Loaded WebGL2 model: ${file.name}` : `已加载 WebGL2 模型：${file.name}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
-    } finally {
-      e.target.value = '';
+    }
+  };
+
+  const handleGlbFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    await loadGlbFile(file);
+    e.target.value = '';
+  };
+
+  const handleDropGlb = (e: ReactDragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.name.toLowerCase().endsWith('.glb')) {
+      void loadGlbFile(file);
+    } else if (file) {
+      showToast(isEn ? 'Please drop a .glb 3D model file' : '请拖入 .glb 格式的 3D 模型文件', true);
+    }
+  };
+
+  const handleDownloadModel = async () => {
+    try {
+      const name = await downloadStageOrLocalModel({
+        stageId: activeStage?.id,
+        assetPath: activeStage?.asset_path,
+        localGlb,
+        isEn,
+      });
+      showToast(isEn ? `Downloading ${name}` : `正在下载模型：${name}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
     }
   };
 
@@ -352,28 +408,49 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
           <button
             id="btn-v3d-load-glb"
             type="button"
-            className="btn"
+            className="btn btn-primary"
             onClick={() => fileInputRef.current?.click()}
           >
             {isEn ? 'Load .glb' : '载入 .glb'}
+          </button>
+          <button
+            id="btn-v3d-download-model"
+            type="button"
+            className="btn"
+            disabled={!hasModel}
+            title={
+              hasModel
+                ? isEn
+                  ? `Download ${modelName}`
+                  : `下载模型文件：${modelName}`
+                : isEn
+                  ? 'No bound or loaded 3D model on this stage yet'
+                  : '当前阶段尚未挂载或载入 3D 模型'
+            }
+            onClick={() => void handleDownloadModel()}
+          >
+            {isEn ? 'Download Model' : '下载模型'}
           </button>
           <button
             id="btn-v3d-reset-mesh"
             type="button"
             className="btn"
             onClick={() => {
-              requestViewportMesh('modular');
-              showToast(
-                isEn ? 'Reset to R0 dual-panel modular sleeve mesh' : '已复位为 R0 双裁片袖窿模块化网格',
-              );
+              requestViewportMesh('clear');
+              showToast(isEn ? '3D stage cleared' : '已清空 3D 舞台');
             }}
           >
-            {isEn ? 'R0 Sleeve Mesh' : 'R0 袖窿模型'}
+            {isEn ? 'Clear Stage' : '清空舞台'}
           </button>
         </div>
       </div>
 
-      <div className="viewport-box" id="v3d-box">
+      <div
+        className="viewport-box"
+        id="v3d-box"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleDropGlb}
+      >
         <canvas
           ref={canvasRef}
           id="v3d-canvas"
@@ -383,6 +460,34 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
           onPointerUp={handlePointerUp}
           onWheel={handleWheel}
         />
+        <div id="v3d-empty-overlay" className={`st-v3d-empty ${showEmptyOverlay ? '' : 'hidden'}`.trim()}>
+          <button
+            id="btn-v3d-empty-close"
+            type="button"
+            className="st-v3d-empty-close"
+            aria-label={isEn ? 'Close notice' : '关闭提示'}
+            title={isEn ? 'Close notice' : '关闭提示'}
+            onClick={() => setEmptyOverlayDismissed(true)}
+          >
+            ×
+          </button>
+          <div className="st-v3d-empty-title">
+            {isEn ? 'WebGL2 3D Stage Ready' : 'WebGL2 3D 空舞台已就绪'}
+          </div>
+          <p className="st-v3d-empty-desc">
+            {isEn
+              ? 'Drag a local .glb file here or click "Load .glb" above; assets generated via AI 3D Modeling (BYOK / Official MCP) or headless Blender also load automatically.'
+              : '直接把本地 .glb 文件拖进来，或点击上方「载入 .glb」；也可通过左侧「AI 3D 建模（BYOK 密钥 / 官方 MCP）」或无头 Blender 产模后自动载入。'}
+          </p>
+          <button
+            id="btn-v3d-empty-load"
+            type="button"
+            className="btn btn-primary"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {isEn ? 'Choose Local .glb Model' : '选择本地 .glb 模型'}
+          </button>
+        </div>
         <PinOverlay id="v3d-pins-layer" tickets={activeStage?.tickets || []} />
 
         <div id="v3d-heat-legend" className={`ac-heat-legend mono ${shader === 'heat' ? '' : 'hidden'}`.trim()}>
@@ -397,12 +502,20 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
 
         <div className="ac-webgl-hud mono">
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <span id="hud-mesh-label" style={{ fontWeight: 700 }}>{`WebGL2 · ${meshLabel}`}</span>
+            <span id="hud-mesh-label" style={{ fontWeight: 700 }}>
+              {meshLabel ? `WebGL2 · ${meshLabel}` : isEn ? 'WebGL2 · Empty Stage' : 'WebGL2 · 空舞台'}
+            </span>
             <span ref={hudCamRef} id="hud-cam">
               {`Orbit ${Math.round(((targetYaw % 360) + 360) % 360)}°/${Math.round(targetPitch)}° · ${zoom3d.toFixed(2)}×`}
             </span>
-            <span id="hud-stretch-pill" className={`ac-stretch-pill ${isStretchHot ? 'hot' : ''}`.trim()}>
-              {isEn ? `Peak ${peakStretch}×` : `峰值拉伸 ${peakStretch}×`}
+            <span id="hud-stretch-pill" className={`ac-stretch-pill ${hasMesh && isStretchHot ? 'hot' : ''}`.trim()}>
+              {hasMesh
+                ? isEn
+                  ? `Peak ${peakStretch}×`
+                  : `峰值拉伸 ${peakStretch}×`
+                : isEn
+                  ? 'Awaiting .glb'
+                  : '待载入 .glb'}
             </span>
           </div>
           <div className="ac-hud-sliders">

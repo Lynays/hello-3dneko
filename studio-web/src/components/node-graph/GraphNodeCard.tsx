@@ -47,16 +47,20 @@ export function GraphNodeCard({
 
   const cls = ['ng-node'];
   if (isSelected) cls.push('is-selected');
+  if (node.isActiveStage) cls.push('is-active-stage');
   if (node.status === 'running') cls.push('is-running');
+  if (node.status === 'ready') cls.push('is-ready');
   if (node.status === 'done') cls.push('is-done');
   if (node.isCustom) cls.push('is-custom');
 
   const badgeCls =
     node.status === 'done'
       ? 'badge-ok'
-      : node.status === 'running' || node.status === 'review'
-        ? 'badge-warn'
-        : '';
+      : node.status === 'ready'
+        ? 'badge-ready'
+        : node.status === 'running' || node.status === 'review'
+          ? 'badge-warn'
+          : '';
 
   const renderPortList = (list: GraphPort[], dir: 'in' | 'out') => {
     const isIn = dir === 'in';
@@ -188,9 +192,12 @@ export function GraphNodeCard({
               </button>
             </>
           ) : (
-            <span className={`badge ${badgeCls} mono`.trim()} style={{ fontSize: 10, padding: '1px 6px' }}>
-              {node.statusText}
-            </span>
+            <>
+              {node.isActiveStage ? <span className="ng-active-pill">ACTIVE</span> : null}
+              <span className={`badge ${badgeCls} mono`.trim()} style={{ fontSize: 10, padding: '1px 6px' }}>
+                {node.statusText}
+              </span>
+            </>
           )}
         </div>
       </div>

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hmac
+import io
 import json
 import os
 import queue
 import re
 import urllib.parse
+import zipfile
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
@@ -46,6 +48,29 @@ _STATIC_CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
 }
+
+
+def _preview_zip(directory: Path) -> bytes:
+    """Include only this run's listed PNGs and its topology report (legacy or current)."""
+    report_path = directory / "preview_report.json"
+    if report_path.resolve().parent != directory:
+        raise ValueError("Invalid report")
+    raw = report_path.read_bytes()
+    report = json.loads(raw)
+    views = report.get("renders") if isinstance(report, dict) else None
+    if not isinstance(views, dict) or not views or len(views) > 32:
+        raise ValueError("No preview views")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        for angle, filename in views.items():
+            if not re.fullmatch(r"[a-z0-9_]+", angle) or filename != f"preview_{angle}.png":
+                raise ValueError("Invalid angle")
+            image = (directory / filename).resolve()
+            if image.parent != directory or not image.is_file() or not image.stat().st_size:
+                raise ValueError("Missing view")
+            bundle.write(image, filename)
+        bundle.writestr("preview_report.json", raw)
+    return buffer.getvalue()
 
 
 def resolve_ui_root_dir() -> Path:
@@ -145,11 +170,20 @@ def make_handler(
                 self.send_header("Access-Control-Allow-Methods", _CORS_ALLOW_METHODS)
                 self.send_header("Access-Control-Allow-Headers", _CORS_ALLOW_HEADERS)
 
-        def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+        def _send_bytes(
+            self,
+            status: int,
+            content_type: str,
+            data: bytes,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(hk, hv)
             self._write_cors_headers()
             self.end_headers()
             self.wfile.write(data)
@@ -189,6 +223,8 @@ def make_handler(
             if method == "GET" and (
                 path == "/api/events"
                 or path.startswith("/api/renders/")
+                or path.startswith("/api/stage/asset/")
+                or path.startswith("/api/stage/glb/")
                 or path.startswith("/api/workspace/media/")
             ):
                 qs = urllib.parse.parse_qs(parsed.query)
@@ -259,7 +295,7 @@ def make_handler(
             if path == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.3"},
+                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.4"},
                 )
                 return
 
@@ -390,11 +426,35 @@ def make_handler(
                 if len(parts) == 2 and all(safe_name_re().match(p) for p in parts):
                     target = (manager.workspace_dir / "renders" / parts[0] / parts[1]).resolve()
                     renders_root = (manager.workspace_dir / "renders").resolve()
+                    if parts[1] == "views.zip" and re.fullmatch(r"render_[A-Za-z0-9_.-]+", parts[0]):
+                        directory = renders_root / parts[0]
+                        try:
+                            if directory.resolve() != directory:
+                                raise ValueError("Invalid render directory")
+                            archive = _preview_zip(directory)
+                        except (OSError, ValueError):
+                            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Incomplete render set"})
+                            return
+                        self._send_bytes(HTTPStatus.OK, "application/zip", archive)
+                        return
                     if renders_root in target.parents and target.is_file():
                         ctype = "image/png" if target.suffix.lower() == ".png" else "application/json; charset=utf-8"
                         self._send_bytes(HTTPStatus.OK, ctype, target.read_bytes())
                         return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "render file not found"})
+                return
+
+            if path.startswith("/api/stage/asset/"):
+                sid = urllib.parse.unquote(path[len("/api/stage/asset/") :]).strip()
+                loaded = manager.load_stage_asset_bytes(sid)
+                if loaded is not None:
+                    fname, mime, raw_bytes = loaded
+                    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", fname) or "model.glb"
+                    utf8_name = urllib.parse.quote(fname, safe="")
+                    disp = f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}'
+                    self._send_bytes(HTTPStatus.OK, mime, raw_bytes, extra_headers={"Content-Disposition": disp})
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "stage model asset not found"})
                 return
 
             if path.startswith("/api/stage/glb/"):

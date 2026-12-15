@@ -35,8 +35,9 @@ export interface GraphNodeModel {
   code: string;
   accent: string;
   title: string;
-  status: 'idle' | 'running' | 'review' | 'done';
+  status: 'idle' | 'ready' | 'running' | 'review' | 'done';
   statusText: string;
+  isActiveStage?: boolean;
   thumb: string;
   progress?: number | null;
   endpoint?: string;
@@ -443,6 +444,128 @@ const MODEL_PROVIDER_NAMES: Record<string, string> = {
   generic_http: 'Open HTTP',
 };
 
+function enrichStageNode(
+  node: Omit<GraphNodeModel, 'ports'>,
+  S: StudioServerState,
+  isEn: boolean,
+): Omit<GraphNodeModel, 'ports'> {
+  const stage = S.stages?.[node.id];
+  if (!stage) return node;
+  const units = Array.isArray(S.modular_units) ? S.modular_units : [];
+  const passedUnits = units.filter((u) => u.status === 'passed');
+  const alert = /^m[4-7]_/.test(node.id) && units.some((u) => u.status === 'alert');
+  const unresolved = (stage.tickets || []).some(
+    (tk) => !['resolved', 'wont_fix'].includes(tk.status || 'open'),
+  );
+  const metrics = (stage.metrics || []).filter(
+    (m) =>
+      m.val != null &&
+      !['', '-', '—', 'pending', 'n/a'].includes(String(m.val).trim().toLowerCase()),
+  );
+  const failed = metrics.some((m) => m.ok === false);
+  const passed = stage.status === 'passed' || stage.status === 'done';
+  const review =
+    alert ||
+    failed ||
+    unresolved ||
+    ['review', 'blocked', 'rejected', 'failed'].includes(stage.status) ||
+    (passed && Boolean(stage.approval_blocker));
+
+  const activeJobs = Array.isArray(S.active_jobs) ? S.active_jobs : [];
+  const runningJob = activeJobs.find(
+    (j) => j && j.status === 'running' && (j.stage_id === node.id || (!j.stage_id && S.active_stage === node.id)),
+  );
+  const lr = stage.latest_render || null;
+  const renderUrls = lr?.urls && typeof lr.urls === 'object' ? lr.urls : {};
+  const viewKeys = Object.keys(renderUrls);
+  const viewCount = viewKeys.length;
+  const hasRender = viewCount > 0;
+  const rawAsset = String(stage.asset_path || '').trim();
+  const assetName = rawAsset ? rawAsset.split(/[\\/]/).pop() || rawAsset : '';
+  const hasAsset = Boolean(assetName);
+  const tb = stage.turnaround_bundle || null;
+  const hasBundle = Boolean(tb && (tb.overview_url || tb.source_url));
+  const hasUnitWork = (node.id === 'm3_units' || node.id === 'm4_model') && passedUnits.length > 0;
+  const hasEvidence = hasAsset || hasRender || hasBundle || hasUnitWork;
+
+  const status: GraphNodeModel['status'] = review
+    ? 'review'
+    : passed
+      ? 'done'
+      : S.active_stage === node.id || Boolean(runningJob) || ['running', 'in_progress'].includes(stage.status)
+        ? 'running'
+        : hasEvidence
+          ? 'ready'
+          : 'idle';
+
+  const readyLabel = hasRender
+    ? isEn
+      ? `${viewCount} Views`
+      : `${viewCount}视图实拍`
+    : hasAsset
+      ? isEn
+        ? 'Asset Bound'
+        : '已挂载模型'
+      : hasBundle
+        ? isEn
+          ? '2D Ready'
+          : '已出图'
+        : isEn
+          ? `${passedUnits.length}/${units.length} OK`
+          : `${passedUnits.length}/${units.length} 通过`;
+
+  const statusText =
+    node.status === status && node.statusText
+      ? node.statusText
+      : status === 'done'
+        ? 'PASS'
+        : status === 'review'
+          ? isEn
+            ? 'Review'
+            : '待复核'
+          : status === 'running'
+            ? isEn
+              ? 'Running'
+              : '执行中'
+            : status === 'ready'
+              ? readyLabel
+              : isEn
+                ? 'Idle'
+                : '待命';
+
+  const thumb =
+    (hasRender ? renderUrls.front || renderUrls.three_quarter || renderUrls[viewKeys[0]] : '') ||
+    (hasBundle ? String(tb?.overview_url || tb?.source_url || '') : '') ||
+    node.thumb;
+
+  const rows: Array<[string, string]> = [...node.rows];
+  if (hasRender && lr?.summary) {
+    const s = lr.summary as Record<string, unknown>;
+    const faces = Number(s.face_count || 0);
+    const quadPct = s.quad_pct != null ? `${s.quad_pct}%` : '-';
+    if (faces > 0) {
+      rows[0] = [isEn ? 'Live Mesh' : '实测网格', `${faces.toLocaleString()} · ${quadPct} Quad`];
+    }
+  } else if (hasAsset) {
+    rows[0] = [isEn ? 'Asset' : '绑定资产', assetName.slice(0, 22)];
+  }
+  if (unresolved) {
+    const openCnt = (stage.tickets || []).filter(
+      (tk) => !['resolved', 'wont_fix'].includes(tk.status || 'open'),
+    ).length;
+    rows[1] = [isEn ? 'Open Pins' : '待修图钉', `${openCnt}`];
+  }
+
+  return {
+    ...node,
+    status,
+    statusText,
+    isActiveStage: S.active_stage === node.id,
+    thumb,
+    rows,
+  };
+}
+
 function getStageMetricValue(stage: StudioStage | undefined, label: string): string | null {
   const list = Array.isArray(stage?.metrics) ? stage.metrics : [];
   const hit = list.find((m) => m && m.label === label);
@@ -601,7 +724,7 @@ export function buildNodeModels(
       },
     ];
     return gsBuiltins.map((n) => ({
-      ...n,
+      ...enrichStageNode(n, S, isEn),
       isCustom: false,
       ports: resolvePortsForNode(nodePorts, n.id),
     }));
@@ -682,19 +805,16 @@ export function buildNodeModels(
         id: 'm2_hidden',
         code: 'M2',
         accent: '#e06b26',
-        title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
+        title: isEn ? 'ImageGen Hidden / UV Die-Cut' : 'ImageGen 隐藏结构 / UV 刀图',
         status: deriveStageNodeStatus(m2, activeId === 'm2_hidden'),
-        statusText: stageStatusBadgeText(m2, isEn, isEn ? 'Pending' : '待补全'),
+        statusText: stageStatusBadgeText(m2, isEn, isEn ? 'Die-Cut' : '刀版打样'),
         thumb: '',
         rows: [
-          [
-            isEn ? 'Anchors' : '补全锚点',
-            getStageMetricValue(m2, 'Anchor Marks') || (isEn ? 'Pending' : '待补全'),
-          ],
-          [isEn ? 'Engine' : '图像通道', getStageMetricValue(m2, 'Channel') || 'GPT ImageGen'],
+          [isEn ? 'UV Die-Cut' : 'UV 刀版图', getStageMetricValue(m2, 'UV Die-Cut') || 'Auto ImageGen'],
+          [isEn ? 'HD Reproj' : '高清反投', getStageMetricValue(m2, 'HD Reproject') || 'Default ON'],
         ],
         actions: [
-          { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
+          { label: isEn ? 'Complete' : '去补全/刀图', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
         ],
       },
       {
@@ -833,7 +953,8 @@ export function buildNodeModels(
       },
     ];
     return modBuiltins.map((n) => ({
-      ...n,
+      ...enrichStageNode(n, S, isEn),
+      isCustom: false,
       ports: resolvePortsForNode(nodePorts, n.id),
     }));
   }

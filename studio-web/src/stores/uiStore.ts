@@ -9,12 +9,17 @@ export interface ToastState {
 
 export type ActiveInputTarget = 'pin_note' | 'ta_brief' | 'dispatch_note' | 'mod_prompt' | string | null;
 export type ViewportPose = 'rest' | 'elbow' | 'arms_up' | 'twist' | 'back';
-export type ViewportShader = 'clay' | 'wire' | 'seam' | 'heat' | 'toon';
+export type ViewportShader = 'pbr' | 'clay' | 'wire' | 'seam' | 'heat' | 'toon';
 export type MurmurDockMode = 'compact' | 'expanded' | 'minimized';
 export type FocusZone = '' | 'rail' | 'folio' | 'stage' | 'inspector';
 
+export interface LocalGlbEntry {
+  name: string;
+  blob: Blob;
+}
+
 export interface ViewportMeshRequest {
-  kind: 'modular' | 'vintage_van';
+  kind: 'clear' | 'modular' | 'vintage_van';
   nonce: number;
 }
 
@@ -50,6 +55,9 @@ interface UiStoreState {
   explode: number;
   poseDeg: number;
   focusUnitPart: number;
+  emptyOverlayDismissed: boolean;
+  localGlb: LocalGlbEntry | null;
+  modelConfigModalOpen: boolean;
   viewportMeshRequest: ViewportMeshRequest;
   targetYaw: number;
   targetPitch: number;
@@ -89,7 +97,10 @@ interface UiStoreState {
   setExplode: (explode: number) => void;
   setPoseDeg: (deg: number) => void;
   setFocusUnitPart: (part: number) => void;
-  requestViewportMesh: (kind: 'modular' | 'vintage_van') => void;
+  setEmptyOverlayDismissed: (dismissed: boolean) => void;
+  setLocalGlb: (glb: LocalGlbEntry | null) => void;
+  setModelConfigModalOpen: (open: boolean) => void;
+  requestViewportMesh: (kind: 'clear' | 'modular' | 'vintage_van') => void;
   setTargetOrbit: (yaw: number, pitch: number) => void;
   setZoom3d: (zoom: number) => void;
   setLiveOrbit: (yaw: number, pitch: number) => void;
@@ -206,11 +217,14 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   pinNoteDraft: '',
   pendingPin: null,
   pose: 'rest',
-  shader: 'clay',
+  shader: 'pbr',
   explode: 0,
   poseDeg: 0,
   focusUnitPart: -1,
-  viewportMeshRequest: { kind: 'modular', nonce: 0 },
+  emptyOverlayDismissed: false,
+  localGlb: null,
+  modelConfigModalOpen: false,
+  viewportMeshRequest: { kind: 'clear', nonce: 0 },
   targetYaw: 24,
   targetPitch: 12,
   zoom3d: 1.0,
@@ -266,12 +280,15 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   setExplode: (explode) => set({ explode: Math.max(0, Math.min(1, explode)) }),
   setPoseDeg: (poseDeg) => set({ poseDeg: Math.max(0, Math.min(105, poseDeg)) }),
   setFocusUnitPart: (focusUnitPart) => set({ focusUnitPart }),
+  setEmptyOverlayDismissed: (emptyOverlayDismissed) => set({ emptyOverlayDismissed }),
+  setLocalGlb: (localGlb) => set({ localGlb }),
+  setModelConfigModalOpen: (modelConfigModalOpen) => set({ modelConfigModalOpen }),
   requestViewportMesh: (kind) =>
     set((s) => ({
       viewportMeshRequest: { kind, nonce: s.viewportMeshRequest.nonce + 1 },
       ...(kind === 'vintage_van'
-        ? { shader: 'clay' as ViewportShader, poseDeg: 0, explode: 0, targetYaw: 38, targetPitch: 14 }
-        : { targetYaw: 24, targetPitch: 12, zoom3d: 1.0, focusUnitPart: -1 }),
+        ? { shader: 'pbr' as ViewportShader, poseDeg: 0, explode: 0, targetYaw: 38, targetPitch: 14 }
+        : { targetYaw: 24, targetPitch: 12, zoom3d: 1.0, focusUnitPart: -1, emptyOverlayDismissed: false }),
     })),
   setTargetOrbit: (targetYaw, targetPitch) => set({ targetYaw, targetPitch }),
   setZoom3d: (zoom3d) => set({ zoom3d }),

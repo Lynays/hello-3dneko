@@ -193,38 +193,22 @@ describe('Obsidian v0.3.0 Workbench features', () => {
   it('handles GaussianVanCard dispatch and Vintage Van WebGL2 preview request', async () => {
     const gsState = makeGaussianState();
     useServerStore.getState().setServerState(gsState);
-    const dispatchSpy = vi.spyOn(StudioAPI, 'dispatchToAgent').mockResolvedValue({
-      job: {
-        id: 'j_gs',
-        kind: 'dispatch',
-        category: 'agent',
-        provider: 'mcp_bridge',
-        source: 'ui',
-        external_id: '',
-        status: 'queued',
-        progress: { phase: 'queued' },
-      },
-      prompt: '',
-      payload: {},
-    });
-    vi.spyOn(StudioAPI, 'getState').mockResolvedValue(gsState);
-
     const { container } = render(<LeftRail />);
     expect(container.querySelector('#left-gaussian-card')).not.toHaveClass('hidden');
+    expect(container.querySelector('#left-modeling-card')).not.toHaveClass('hidden');
 
     fireEvent.click(container.querySelector('#btn-gs-preview')!);
     expect(useUiStore.getState().centerMode).toBe('viewport3d');
-    expect(useUiStore.getState().viewportMeshRequest.kind).toBe('vintage_van');
 
-    await act(async () => {
-      fireEvent.click(container.querySelector('#btn-gs-dispatch')!);
-    });
-    expect(dispatchSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stage_id: 'g3_splat',
-        instruction: expect.stringContaining('3DGS'),
-      }),
-    );
+    fireEvent.click(container.querySelector('#btn-gs-config')!);
+    expect(useUiStore.getState().modelConfigModalOpen).toBe(true);
+    expect(container.querySelector('#van-config-modal')).toBeTruthy();
+    fireEvent.click(container.querySelector('#btn-van-close')!);
+    expect(useUiStore.getState().modelConfigModalOpen).toBe(false);
+
+    fireEvent.click(container.querySelector('#btn-gs-dispatch')!);
+    expect(useUiStore.getState().rightTab).toBe('dispatch');
+    expect(useUiStore.getState().dispatchNote).toContain('3DGS');
   });
 
   it('handles ModularUnitsCard CRUD, HiddenStructureCard, LocalRepairCard, and section collapse', async () => {
