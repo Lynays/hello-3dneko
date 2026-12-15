@@ -20,7 +20,7 @@
 >   - **实时「模型思考流」小框 + 左侧两级可折叠与真实进度条**：中间舞台底部常驻可 3 档折叠的实时思考流小框（同步 SSE 日志、MCP 活动与运行中任务输出）；左侧上下文栏支持整列快捷键 **`[`** 一键收起/展开与各区块独立折叠，并接入管线推进、Blender 实机作业、审核门与单元达标 4 组真实进度条。
 >   - **原生 WebGL2 3D & 动态拉伸热力图视口 + 作者彩蛋**：告别旧版 2D 假预览，升级为纯原生 WebGL2 实时渲染（支持载入本地 `.glb`、Clay / 四边面线框 / 接缝 / 动态热力图 / 卡通 5 种着色器、姿态抬臂与单元拆解滑块），并在工作台里藏了一枚属于 `GuanXuanCS` 的星光小彩蛋，欢迎大家探索！
 > - **社区共建特别致谢**：
->   - 衷心感谢 **`@Lynays`** 贡献 **PR #32**（原生部署导引页、双门入场编排与旋转 WebGL2 玻璃 Blender 标志），奠定了 `v0.3.0` 全站统一的视觉与动效基调！
+>   - 衷心感谢 **`@Lynays`** 贡献 **PR #30**（数据驱动面部表情系统 `face-expressions`、19 模型 C2 眼睑先验与 Blender QA）、**PR #31**（Agent 入门考试说明完善）与 **PR #32**（原生部署导引页、双门入场编排与旋转 WebGL2 玻璃 Blender 标志），共同成就了 `v0.3.0` 的全面跃升！
 >
 > **v0.2.1 / v0.2.0 核心底座（全部保留并持续演进）**：
 > - **9 大 Skill 驱动修复节点 (`S-TRI`–`S-VRM`) + 19 个 MCP JSON-RPC 2.0 工具**、**5 大纯标准库 BYOK 3D 建模通道（腾讯混元 3D / Tripo3D / Meshy / Hyper3D Rodin CLI / 自建 HTTP 3D）与本机 `.studio_secrets.json` 密钥库**、**2D 三视图制造工坊** 与 **125 项图形学及 AI 3D 术语知识库（快捷键 `K`）**。
@@ -114,6 +114,7 @@ Blender 不在 `PATH` 时，见 [路径设置和离线测试](docs/CLI_REFERENCE
 | **服装拟合、谐波权重求解、极限压测与多层穿透审计** | `cloth-rig` / `cloth-audit` | **已开源 · 已实机验证**（拉普拉斯谐波场 + Lipschitz 梯度松弛 + 5 点跨膜弦细分 + `cloth-audit` 多层 BVH 穿模量化审计） |
 | **视觉点选删面、外科直切与状态化修模工作台** | `visual-cull` / `surgeon` | **已开源 · 已实机验证**（10×10 网格 Face-ID 射线 + 亚像素清扫 + `bisect_plane` 笔直外科直切 + 三联图白模红警内壁/暗底线框 + 快照 `undo`） |
 | **双科 Agent 练手场与自动阅卷器** | `python run_pipeline.py dojo` | **已开源 · 双科 `100/100` 通关验证**（`--exam surgery` 外科删面 + `--exam retopo_500k` 高模四边面重拓扑，纯程序化 0 版权依赖） |
+| **数据驱动面部表情系统（眨眼/眉嘴/A-O-E）** | `python run_pipeline.py face-expressions` | **已开源 · 已实机验证**（`prepare -> study -> build -> patch-eyes`；主进程 8×8=64 格 RGBA 绘色与眼睑遮挡图集 + 外圈肤色锚定与上睑暖色传递 + 中性薄板去睫毛与 19 模型 C2 五次光滑穹顶先验；Blender 独立子进程虚拟焊合装配 12 个形态键与可选 `LashFlatten` + 眉/颊/颞/±29° 剪影/睫毛残高/虚焊裂隙全自动验收） |
 | **跨任务经验回读与 7 项实验账本** | `knowledge_recall.py` / `experiments` | **已开源 · 读写闭环验证**（启动时回读 `learned_recipes.jsonl` 与 `failure_lessons.jsonl` 动态重排策略先验） |
 | **Stage 0~5 端到端角色编排骨架** | `python run_pipeline.py run --dry-run` | **已开源 · 仅完成 Dry-Run 离线烟测**（各核心 3D 子闭环已真机跑通；全自动串联付费外部 CLI 需用户按 BYOK 自配） |
 | **后续大头演进（老式小面包 3DGS 高斯泼溅全流程、Agent 平地起模深化、全角色装配与引擎直出）** | *(后续路线图 · 全部开源)* | **持续研发并开源供给社区** |
@@ -195,7 +196,7 @@ Hello 3DNeko is created and maintained by **GuanXuanCS** (`@caishi490-pixel`) th
   - **Hiring / Sponsorship / Commercial & Vendor Inquiries**: `caishi490@gmail.com`
   - **Focus Areas / 寻求机会方向**: AI 3D Pipeline Engineering, Blender / Geometry Automation, Technical Artist (TA), Multi-Agent & MCP Systems
 - **Community Contributors / 社区贡献者（诚挚致谢）**:
-  - **[@Lynays](https://github.com/Lynays)** — [PR #21](https://github.com/caishi490-pixel/hello-3dneko/pull/21)（Studio MCP 工具集与工单生命周期扩展）、[PR #27](https://github.com/caishi490-pixel/hello-3dneko/pull/27)（1:1 模块化零构建 `frontend/` 前端架构彻底重构）、[PR #29](https://github.com/caishi490-pixel/hello-3dneko/pull/29)（五幕电影级 `Hello Neko` 开屏动画、离线 OFL Orbitron 字体与自定义猫铃铛音效）、[PR #32](https://github.com/caishi490-pixel/hello-3dneko/pull/32)（原生部署导引页双门入场编排与旋转 WebGL2 玻璃 Blender 标志）
+  - **[@Lynays](https://github.com/Lynays)** — [PR #21](https://github.com/caishi490-pixel/hello-3dneko/pull/21)（Studio MCP 工具集与工单生命周期扩展）、[PR #27](https://github.com/caishi490-pixel/hello-3dneko/pull/27)（1:1 模块化零构建 `frontend/` 前端架构彻底重构）、[PR #29](https://github.com/caishi490-pixel/hello-3dneko/pull/29)（五幕电影级 `Hello Neko` 开屏动画、离线 OFL Orbitron 字体与自定义猫铃铛音效）、[PR #30](https://github.com/caishi490-pixel/hello-3dneko/pull/30)（数据驱动面部表情系统 `face-expressions`）、[PR #31](https://github.com/caishi490-pixel/hello-3dneko/pull/31)（Agent 入门考题指引）、[PR #32](https://github.com/caishi490-pixel/hello-3dneko/pull/32)（原生部署导引页双门入场编排与旋转 WebGL2 玻璃 Blender 标志）
   - **[@Cyrene-zhi](https://github.com/Cyrene-zhi)** — [PR #28](https://github.com/caishi490-pixel/hello-3dneko/pull/28)（Closes #5 / Task-01：自定义管线阶段创建、重命名编辑、空阶段安全删除与并发锁加固）
   - **[@stoneforcolor-netizen](https://github.com/stoneforcolor-netizen)** — [PR #22](https://github.com/caishi490-pixel/hello-3dneko/pull/22)–[PR #26](https://github.com/caishi490-pixel/hello-3dneko/pull/26)（Python 3.10/3.12 离线 CI、`uv-bake --repair-uv-exchange` 与 `cloth-audit` 接入、`studio_server` 模块拆分与文档精简）
   - **[@sanda-tt](https://github.com/sanda-tt)** — [PR #2](https://github.com/caishi490-pixel/hello-3dneko/pull/2)、[PR #3](https://github.com/caishi490-pixel/hello-3dneko/pull/3)、[PR #20](https://github.com/caishi490-pixel/hello-3dneko/pull/20)（Blender 快速启动文档、网格质检性能优化、Linux 无头 Blender CPU 预览与 CLI 解析修复）
