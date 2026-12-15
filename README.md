@@ -1,12 +1,12 @@
-# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.3.3)
+# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.3.4)
 
 [English](README_EN.md) | **中文**
 
 > **基于开源项目 [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko) 的增强发行版**  
 > **原作者 / Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel)（[官网 helloneko.cn](https://helloneko.cn) ｜ 许可署名见 [`NOTICE`](NOTICE)）  
-> **本仓库维护（v0.3.3 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[下载 Windows 桌面版 v0.3.3 (.exe)](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
+> **本仓库维护（v0.3.4 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[下载 Windows 桌面版 v0.3.4 (.exe)](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
 
-**面向创作者与多模态 AI Agent 的全离线、可审计 3D 角色与硬表面生产工具链**。在完整保留上游 **逐件全息体检、闭环四边面重拓扑、自主 UV/PBR 烘焙、高清贴图反投、二次元头发重建、服装拟合绑骨、视觉外科修模、硬表面 GRE 精修与双科练手场** 的基础上，**`v0.3.3` 同步并移植了上游对工作台的界面与流程更新（黑曜石四栏布局、原生 WebGL2 视口与老式小面包 3DGS / Agent 平地起模预设、底部模型思考流与星空思考强度滑杆），同时完整保留本分支的紫罗兰双开门引导与 Tauri 桌面端能力。** 项目包含以下三项核心能力。
+**面向创作者与多模态 AI Agent 的全离线、可审计 3D 角色与硬表面生产工具链**。在完整保留上游 **逐件全息体检、闭环四边面重拓扑、自主 UV/PBR 烘焙、高清贴图反投、二次元头发重建、服装拟合绑骨、视觉外科修模、硬表面 GRE 精修与双科练手场** 的基础上，**`v0.3.4` 同步并移植了上游对工作台的界面与流程更新（黑曜石四栏布局、原生 WebGL2 视口与老式小面包 3DGS / Agent 平地起模预设、底部模型思考流与星空思考强度滑杆），同时完整保留本分支的紫罗兰双开门引导与 Tauri 桌面端能力。** 项目包含以下三项核心能力。
 
 1. **🖥️ React 19 + Tauri v2 原生桌面端（Windows x64 一键安装，内置 Python 3.12 零配置运行）**
 2. **🔌 Studio MCP Server 双向接入（19 个 JSON-RPC 2.0 工具 + Stdio 桥接，直连 Antigravity / Claude Code / Codex / Cursor）**
@@ -14,13 +14,13 @@
 
 ---
 
-## v0.3.3 主要功能
+## v0.3.4 主要功能
 
 ### 1. 原生桌面端：Hello 3DNeko Studio Desktop（React 19 + Tauri v2）
 
 彻底摆脱手动配 Python 环境与终端启停，直接下载单文件安装器开箱即用：
 
-- **一键下载安装**：前往 **[Releases · v0.3.3](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** 下载 `Hello.3DNeko.Studio_0.3.3_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
+- **一键下载安装**：前往 **[Releases · v0.3.4](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** 下载 `Hello.3DNeko.Studio_0.3.4_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
 - **零 CDN 离线运行 + 内置独立运行时**：
   - 前端基于 **React 19 + Vite 6 + Zustand** 重构为离线静态包（`studio-web/` → `frontend_dist/`），内置五幕电影级 `Hello Neko` 开屏动画、离线 SIL OFL 字体与自定义猫铃铛音效，零外部 CDN 依赖；
   - 内置独立的 **Embeddable Python 3.12** 运行时（预装 `pillow`、`requests`、`numpy`、`scipy`、`opencv-python-headless`），完整覆盖 Studio、GRE 与面部表情系统；
@@ -173,7 +173,7 @@
 ### 方式一：直接使用 Windows 桌面安装包（推荐）
 
 1. 确保本机已安装 **Blender 4.x 或 5.x**；
-2. 前往 **[v0.3.3 Release 页面](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** 下载 `Hello.3DNeko.Studio_0.3.3_x64-setup.exe` 并安装；
+2. 前往 **[v0.3.4 Release 页面](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** 下载 `Hello.3DNeko.Studio_0.3.4_x64-setup.exe` 并安装；
 3. 启动 **Hello 3DNeko Studio**，在设置页选择本机 `blender.exe` 路径即可开始使用全部节点工作流、MCP 接入与表情系统。
 
 ### 方式二：Python CLI / Web 工作台（源码运行）

@@ -30,6 +30,13 @@ export function RightRail() {
   const alertUnits = (serverState?.modular_units || []).filter((u) => u.status === 'alert');
   const showErrata = openTickets.length > 0 || (isModular && alertUnits.length > 0);
 
+  const stretchLabel = (u: { has_stretch?: boolean; stretch?: number }) =>
+    u.has_stretch && Number.isFinite(u.stretch)
+      ? `${Number(u.stretch).toFixed(2)}×`
+      : isEn
+        ? 'Unmeasured'
+        : '未测';
+
   const errataText =
     openTickets.length > 0
       ? isEn
@@ -37,8 +44,8 @@ export function RightRail() {
         : `勘误签 · ${openTickets.length} 条视觉图钉待局部返修`
       : alertUnits.length > 0
         ? isEn
-          ? `ERRATA · ${alertUnits[0].name_en || alertUnits[0].name} (${Number(alertUnits[0].stretch || 1.42).toFixed(2)}× stretch)`
-          : `勘误签 · ${alertUnits[0].name} (${Number(alertUnits[0].stretch || 1.42).toFixed(2)}× 红区)`
+          ? `ERRATA · ${alertUnits[0].name_en || alertUnits[0].name} (${stretchLabel(alertUnits[0])} stretch)`
+          : `勘误签 · ${alertUnits[0].name} (${stretchLabel(alertUnits[0])} 红区)`
         : '';
 
   const errataBtnText = isModular

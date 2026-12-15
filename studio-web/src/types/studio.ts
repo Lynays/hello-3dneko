@@ -31,6 +31,7 @@ export interface ModularUnit {
   anchor?: string;
   quads?: number;
   seam_loops?: number;
+  has_stretch?: boolean;
   stretch?: number;
   status: 'pending' | 'modeling' | 'assembled' | 'alert' | 'passed' | string;
   note?: string;
@@ -238,6 +239,7 @@ export interface StudioStage {
   latest_render: RenderBundle | null;
   latest_triage: TriageSummary | null;
   turnaround_bundle: TurnaroundBundle | null;
+  approval_blocker?: string;
 }
 
 export interface StudioAgent {
@@ -367,6 +369,7 @@ export interface GraphEdge {
 }
 
 export interface GraphLayout {
+  workflow_preset?: string;
   nodes: Record<string, { x: number; y: number }>;
   custom_nodes: GraphCustomNode[];
   node_ports: Record<string, { inputs?: GraphPort[]; outputs?: GraphPort[] }>;
@@ -396,6 +399,11 @@ export interface StudioServerState {
   logs: LogEntry[];
   mcp_queue_len: number;
   mcp_dispatch_hold: boolean;
+  pipeline_defaults?: {
+    uv_hd_reprojection?: boolean;
+    imggen_uv_diecut_sheet?: boolean;
+    studio_live_showcase?: boolean;
+  };
   mcp_activity: McpActivityEntry[];
   graph_layout: GraphLayout;
   circuit_breaker: CircuitBreakerStatus;

@@ -235,7 +235,7 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
                 assert len(glossary_data.get("categories") or []) > 0, "Expected non-empty glossary categories"
                 assert len(glossary_data.get("presets") or []) > 0, "Expected non-empty glossary presets"
 
-            # /api/skills returns 9 skill nodes and /api/skills/skill_retopo returns non-empty markdown
+            # /api/skills returns 10 skill nodes and /api/skills/skill_retopo returns non-empty markdown
             req_skills = urllib.request.Request(
                 f"{base}/api/skills", headers={"X-Studio-Token": token}
             )
@@ -243,7 +243,7 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
                 assert resp.status == 200
                 skills_data = json.loads(resp.read().decode("utf-8"))
                 skills_list = skills_data.get("skills") or []
-                assert len(skills_list) == 9, f"Expected 9 skill nodes, got {len(skills_list)}"
+                assert len(skills_list) == 10, f"Expected 10 skill nodes, got {len(skills_list)}"
 
             req_skill_retopo = urllib.request.Request(
                 f"{base}/api/skills/skill_retopo", headers={"X-Studio-Token": token}

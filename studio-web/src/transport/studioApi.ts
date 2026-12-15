@@ -80,6 +80,26 @@ export const StudioAPI = {
     if (!res.ok) return null;
     return res.arrayBuffer();
   },
+  fetchStageAsset: async (stageId: string): Promise<{ blob: Blob; filename: string } | null> => {
+    const url = resolveApiUrl(`/api/stage/asset/${encodeURIComponent(stageId)}`);
+    const res = await fetch(url, { headers: buildAuthHeaders() });
+    if (!res.ok) return null;
+    const disp = res.headers.get('Content-Disposition') || '';
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+    const asciiMatch = /filename="([^"]+)"/i.exec(disp);
+    const filename = utf8Match
+      ? decodeURIComponent(utf8Match[1])
+      : asciiMatch
+        ? asciiMatch[1]
+        : 'model.glb';
+    return { blob: await res.blob(), filename };
+  },
+  fetchRenderFile: async (urlPath: string): Promise<Blob> => {
+    const url = resolveApiUrl(urlPath);
+    const res = await fetch(url, { headers: buildAuthHeaders() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.blob();
+  },
 
   selectAgent: (agentId: string) => post<StudioAgent>('/api/agents/select', { agent_id: agentId }),
   upsertCustomAgent: (payload: Record<string, unknown>) => post<StudioAgent>('/api/agents', payload),

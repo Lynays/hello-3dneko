@@ -4,7 +4,7 @@ Runs strictly inside a child Blender process (GPL-isolated from MIT pipeline).
 Supports:
   - probe: report Blender version and Cycles GPU/CPU availability.
   - render-preview: load an input .blend/.glb (or generate a procedural open-demo
-    layered quad mesh), compute topology telemetry, and render front / 3/4 / back
+    layered quad mesh), compute topology telemetry, and render ten orthographic
     studio preview PNGs.
 """
 
@@ -56,124 +56,123 @@ def _add_material(name: str, color: tuple[float, float, float, float], roughness
 
 
 def _build_open_demo_scene() -> list[bpy.types.Object]:
-    """Create a clean, 100% procedural multi-layer anime mannequin demo asset (zero private files)."""
+    """Create a clean procedural quad red apple (body + stem + leaf) for engineering & Cycles self-check."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     created: list[bpy.types.Object] = []
 
-    mat_body = _add_material("Demo_Mannequin", (0.88, 0.84, 0.82, 1.0), 0.52)
-    mat_dress = _add_material("Demo_InnerDress", (0.56, 0.48, 0.86, 1.0), 0.48)
-    mat_corset = _add_material("Demo_WaistCorset", (0.36, 0.34, 0.78, 1.0), 0.36)
-    mat_robe = _add_material("Demo_OuterRobe", (0.86, 0.88, 0.95, 1.0), 0.58)
-    mat_hair = _add_material("Demo_HairStrands", (0.62, 0.58, 0.94, 1.0), 0.32)
+    mat_apple = _add_material("Apple_Skin", (0.78, 0.14, 0.16, 1.0), 0.32)
+    mat_stem = _add_material("Apple_Stem", (0.28, 0.17, 0.09, 1.0), 0.68)
+    mat_leaf = _add_material("Apple_Leaf", (0.22, 0.54, 0.20, 1.0), 0.42)
 
-    def _lathe(name: str, profile: list[tuple[float, float, float, float]], segs: int, mat, open_front: bool = False):
-        bm = bmesh.new()
-        rings = []
-        for z, rx, ry, pleat in profile:
-            ring = []
-            for i in range(segs):
-                a = (i / segs) * math.tau
-                wave = 1.0 + pleat * math.sin(a * 8.0) if pleat else 1.0
-                ring.append(bm.verts.new((math.sin(a) * rx * wave, -math.cos(a) * ry * wave, z)))
-            rings.append(ring)
-        for r in range(len(rings) - 1):
-            for i in range(segs):
-                ni = (i + 1) % segs
-                a_mid = ((i + 0.5) / segs) * math.tau
-                if open_front and math.cos(a_mid) > 0.65:
-                    continue
-                bm.faces.new((rings[r][i], rings[r][ni], rings[r + 1][ni], rings[r + 1][i]))
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        me = bpy.data.meshes.new(name)
-        bm.to_mesh(me)
-        bm.free()
-        for poly in me.polygons:
-            poly.use_smooth = True
-        obj = bpy.data.objects.new(name, me)
-        bpy.context.scene.collection.objects.link(obj)
-        obj.data.materials.append(mat)
-        created.append(obj)
-        return obj
+    # 1. Pure-quad lathe red apple body with natural crown & base dimples
+    bm = bmesh.new()
+    segs = 32
+    rings_n = 20
+    rings: list[list[Any]] = []
+    for r in range(1, rings_n):
+        t = r / rings_n  # 0=bottom, 1=top
+        phi = t * math.pi
+        # Classic plump apple silhouette: slightly wider upper shoulder, gentle top/bottom dimples
+        rad = 0.255 * math.sin(phi) * (1.0 + 0.14 * math.sin(phi * 1.15) - 0.08 * math.cos(phi))
+        rad = max(0.018, rad)
+        dimple = 0.0
+        if t > 0.78:
+            dimple = -0.068 * ((t - 0.78) / 0.22) ** 2
+        elif t < 0.20:
+            dimple = 0.042 * ((0.20 - t) / 0.20) ** 2
+        z = 0.24 - 0.23 * math.cos(phi) + dimple
+        ring = []
+        for i in range(segs):
+            a = (i / segs) * math.tau
+            # Subtle 5-lobe organic apple contour
+            lobe = 1.0 + 0.022 * math.cos(a * 5.0) * math.sin(phi)
+            ring.append(bm.verts.new((math.sin(a) * rad * lobe, -math.cos(a) * rad * lobe, z)))
+        rings.append(ring)
 
-    # Head sphere
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=14, radius=0.115, location=(0.0, 0.0, 1.44))
-    head = bpy.context.active_object
-    head.name = "Demo_Head"
-    head.scale = (0.94, 1.0, 1.08)
-    bpy.ops.object.transform_apply(scale=True)
-    for poly in head.data.polygons:
+    for r in range(len(rings) - 1):
+        for i in range(segs):
+            ni = (i + 1) % segs
+            bm.faces.new((rings[r][i], rings[r][ni], rings[r + 1][ni], rings[r + 1][i]))
+
+    # Close bottom and top dimples cleanly with quads (even ring count -> quad fan cap)
+    bot_center = bm.verts.new((0.0, 0.0, 0.055))
+    top_center = bm.verts.new((0.0, 0.0, 0.398))
+    for i in range(0, segs, 2):
+        i1 = (i + 1) % segs
+        i2 = (i + 2) % segs
+        bm.faces.new((bot_center, rings[0][i2], rings[0][i1], rings[0][i]))
+        bm.faces.new((top_center, rings[-1][i], rings[-1][i1], rings[-1][i2]))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    apple_me = bpy.data.meshes.new("Test_Apple_Body")
+    bm.to_mesh(apple_me)
+    bm.free()
+    for poly in apple_me.polygons:
         poly.use_smooth = True
-    head.data.materials.append(mat_body)
-    created.append(head)
+    apple_obj = bpy.data.objects.new("Test_Apple_Body", apple_me)
+    bpy.context.scene.collection.objects.link(apple_obj)
+    apple_obj.data.materials.append(mat_apple)
+    created.append(apple_obj)
 
-    # Inner dress quad shell
-    _lathe(
-        "Demo_Inner_Dress",
-        [
-            (1.28, 0.11, 0.09, 0.0),
-            (1.10, 0.14, 0.11, 0.0),
-            (0.95, 0.11, 0.09, 0.0),
-            (0.76, 0.22, 0.19, 0.06),
-            (0.42, 0.33, 0.28, 0.10),
-        ],
-        28,
-        mat_dress,
-    )
-
-    # Waist corset
-    _lathe(
-        "Demo_Waist_Corset",
-        [
-            (1.06, 0.145, 0.118, 0.0),
-            (0.95, 0.128, 0.106, 0.0),
-            (0.86, 0.156, 0.130, 0.0),
-        ],
-        28,
-        mat_corset,
-    )
-
-    # Outer open-front robe
-    _lathe(
-        "Demo_Outer_Robe",
-        [
-            (1.30, 0.21, 0.17, 0.0),
-            (1.12, 0.23, 0.19, 0.0),
-            (0.84, 0.28, 0.23, 0.02),
-            (0.54, 0.37, 0.31, 0.04),
-        ],
-        28,
-        mat_robe,
-        open_front=True,
-    )
-
-    # Stylized crown hair strands
-    bm_hair = bmesh.new()
-    strands = 16
-    for s in range(strands):
-        ang = (s / strands) * math.tau
-        is_front = math.cos(ang) > 0.45
-        length = 0.24 if is_front else 0.56 + (s % 3) * 0.05
-        rings = []
-        for step in range(8):
-            t = step / 7.0
-            rad = 0.125 + t * (0.02 if is_front else 0.075)
-            half_w = 0.028 * (1.0 - t * 0.55)
-            z = 1.54 - t * length
-            cx, cy = math.sin(ang) * rad, -math.cos(ang) * rad
-            tx, ty = math.cos(ang) * half_w, math.sin(ang) * half_w
-            rings.append((bm_hair.verts.new((cx - tx, cy - ty, z)), bm_hair.verts.new((cx + tx, cy + ty, z))))
-        for r in range(len(rings) - 1):
-            bm_hair.faces.new((rings[r][0], rings[r][1], rings[r + 1][1], rings[r + 1][0]))
-    bmesh.ops.recalc_face_normals(bm_hair, faces=bm_hair.faces[:])
-    hair_me = bpy.data.meshes.new("Demo_Hair_Strands")
-    bm_hair.to_mesh(hair_me)
-    bm_hair.free()
-    for poly in hair_me.polygons:
+    # 2. Curved quad apple stem
+    bm_stem = bmesh.new()
+    stem_segs = 10
+    stem_rings = []
+    for k in range(7):
+        u = k / 6.0
+        cx = 0.018 * (u ** 1.6)
+        cy = -0.010 * (u ** 1.4)
+        cz = 0.392 + u * 0.115
+        sr = 0.011 * (1.0 - 0.25 * u) + 0.004 * (u ** 3)
+        ring = []
+        for i in range(stem_segs):
+            a = (i / stem_segs) * math.tau
+            ring.append(bm_stem.verts.new((cx + math.cos(a) * sr, cy + math.sin(a) * sr, cz)))
+        stem_rings.append(ring)
+    for k in range(len(stem_rings) - 1):
+        for i in range(stem_segs):
+            ni = (i + 1) % stem_segs
+            bm_stem.faces.new((stem_rings[k][i], stem_rings[k][ni], stem_rings[k + 1][ni], stem_rings[k + 1][i]))
+    bmesh.ops.recalc_face_normals(bm_stem, faces=bm_stem.faces[:])
+    stem_me = bpy.data.meshes.new("Test_Apple_Stem")
+    bm_stem.to_mesh(stem_me)
+    bm_stem.free()
+    for poly in stem_me.polygons:
         poly.use_smooth = True
-    hair_obj = bpy.data.objects.new("Demo_Hair_Strands", hair_me)
-    bpy.context.scene.collection.objects.link(hair_obj)
-    hair_obj.data.materials.append(mat_hair)
-    created.append(hair_obj)
+    stem_obj = bpy.data.objects.new("Test_Apple_Stem", stem_me)
+    bpy.context.scene.collection.objects.link(stem_obj)
+    stem_obj.data.materials.append(mat_stem)
+    created.append(stem_obj)
+
+    # 3. Crisp quad apple leaf tucked beside the stem
+    bm_leaf = bmesh.new()
+    leaf_rows = []
+    for r in range(7):
+        u = r / 6.0
+        w = 0.056 * math.sin(u * math.pi)
+        lx = 0.014 + u * 0.145
+        ly = -0.006 - u * 0.032
+        lz = 0.445 + math.sin(u * math.pi) * 0.036 - u * 0.012
+        arch = 0.010 * math.sin(u * math.pi)
+        leaf_rows.append([
+            bm_leaf.verts.new((lx, ly - w, lz + arch)),
+            bm_leaf.verts.new((lx, ly, lz - arch * 0.3)),
+            bm_leaf.verts.new((lx, ly + w, lz + arch)),
+        ])
+    for r in range(len(leaf_rows) - 1):
+        for c in range(2):
+            bm_leaf.faces.new((leaf_rows[r][c], leaf_rows[r][c + 1], leaf_rows[r + 1][c + 1], leaf_rows[r + 1][c]))
+    bmesh.ops.recalc_face_normals(bm_leaf, faces=bm_leaf.faces[:])
+    leaf_me = bpy.data.meshes.new("Test_Apple_Leaf")
+    bm_leaf.to_mesh(leaf_me)
+    bm_leaf.free()
+    for poly in leaf_me.polygons:
+        poly.use_smooth = True
+    leaf_obj = bpy.data.objects.new("Test_Apple_Leaf", leaf_me)
+    bpy.context.scene.collection.objects.link(leaf_obj)
+    leaf_obj.data.materials.append(mat_leaf)
+    created.append(leaf_obj)
+
     return created
 
 
@@ -205,6 +204,10 @@ def _setup_studio_render(scene: bpy.types.Scene, res: int, samples: int) -> tupl
     scene.render.resolution_y = res
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = False
+    scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1.0
+    scene.render.use_border = False
+    scene.render.use_compositing = False
+    scene.render.use_sequencer = False
     scene.view_settings.view_transform = "AgX"
 
     for name, loc, energy, size, color in (
@@ -271,7 +274,7 @@ def action_render_preview(input_path: str, out_dir: Path, res: int, samples: int
         _build_open_demo_scene()
 
     junk = set(junk_objects(bpy.context.scene.objects))
-    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.visible_get() and o not in junk]
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.visible_get() and not o.hide_render and o not in junk]
     if not mesh_objs:
         raise RuntimeError("No visible mesh objects found in scene")
 
@@ -282,22 +285,44 @@ def action_render_preview(input_path: str, out_dir: Path, res: int, samples: int
     non_manifold = sum(r.get("welded_non_manifold_edges", 0) for r in part_reports)
     quad_pct = round(100.0 * total_quads / max(1, total_faces), 2)
 
-    mins, maxs = _world_bounds(mesh_objs)
+    scene = bpy.context.scene
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    evaluated = [obj.evaluated_get(deps) for obj in mesh_objs]
+    mins, maxs = _world_bounds(evaluated)
     center = (mins + maxs) * 0.5
-    span = max(maxs.x - mins.x, maxs.y - mins.y, maxs.z - mins.z, 0.2)
-
-    device, cam = _setup_studio_render(bpy.context.scene, res=res, samples=samples)
+    span = max(max(maxs - mins), 0.001)
+    corners = [obj.matrix_world @ Vector(c) - center for obj in evaluated for c in obj.bound_box]
+    for obj in scene.objects:
+        if obj.type == "LIGHT" or (obj.type == "MESH" and obj not in mesh_objs):
+            obj.hide_render = True
+    device, cam = _setup_studio_render(scene, res=res, samples=samples)
+    for obj in scene.objects:
+        if obj.type == "LIGHT" and not obj.hide_render:
+            ratio = span / 1.9
+            obj.location = center + (obj.location - Vector((0, 0, 0.95))) * ratio
+            obj.data.size *= ratio
+            obj.data.energy *= ratio ** 2
     views = {}
+    # Camera positions in Blender world axes. Front is -Y, up is +Z.
     camera_presets = (
-        ("front", (0.0, -1.0, 0.08)),
-        ("three_quarter", (-0.68, -0.73, 0.14)),
-        ("back", (0.18, 1.0, 0.10)),
+        ("front", (0, -1, 0)), ("three_quarter", (-1, -1, 0.24)),
+        ("left", (-1, 0, 0)), ("rear_left", (-1, 1, 0.24)),
+        ("back", (0, 1, 0)), ("rear_right", (1, 1, 0.24)),
+        ("right", (1, 0, 0)), ("front_right", (1, -1, 0.24)),
+        ("top", (0, 0, 1)), ("bottom", (0, 0, -1)),
     )
+    rotations = {name: (-Vector(d)).to_track_quat("-Z", "Y") for name, d in camera_presets}
+    # One common scale across the entire turntable, including diagonal views.
+    extent = max(max(abs(p.x), abs(p.y)) for q in rotations.values()
+                 for c in corners for p in [q.inverted() @ c])
+    cam.data.ortho_scale = max(extent * 2.18, 0.001)
+    cam.data.clip_start = span * 0.01
+    cam.data.clip_end = span * 8
+    cam.rotation_mode = "QUATERNION"
     for label, direction in camera_presets:
-        dvec = Vector(direction).normalized()
-        cam.location = center + dvec * (span * 2.6)
-        cam.rotation_euler = (center - cam.location).to_track_quat("-Z", "Y").to_euler()
-        cam.data.ortho_scale = span * 1.18
+        cam.location = center + Vector(direction).normalized() * (span * 2.6)
+        cam.rotation_quaternion = rotations[label]
         png_path = out_dir / f"preview_{label}.png"
         bpy.context.scene.render.filepath = str(png_path)
         bpy.ops.render.render(write_still=True)
@@ -327,6 +352,11 @@ def action_render_preview(input_path: str, out_dir: Path, res: int, samples: int
             for r in part_reports
         ],
         "renders": views,
+        "camera_directions": dict(camera_presets),
+        "ortho_scale": cam.data.ortho_scale,
+        "resolution": res,
+        "samples": scene.cycles.samples,
+        "frame": scene.frame_current,
     }
     (out_dir / "preview_report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return payload

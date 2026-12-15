@@ -2,19 +2,19 @@ import { useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
-import { StudioAPI } from '../../transport/studioApi';
 import { CollapsibleSection } from './CollapsibleSection';
 
 export function GaussianVanCard() {
   const { lang } = useI18n();
   const isEn = lang === 'en';
   const serverState = useServerStore((s) => s.serverState);
-  const setServerState = useServerStore((s) => s.setServerState);
   const activeStage = selectActiveStage(serverState);
 
   const setCenterMode = useUiStore((s) => s.setCenterMode);
   const setRightTab = useUiStore((s) => s.setRightTab);
-  const requestViewportMesh = useUiStore((s) => s.requestViewportMesh);
+  const dispatchNote = useUiStore((s) => s.dispatchNote);
+  const setDispatchNote = useUiStore((s) => s.setDispatchNote);
+  const setModelConfigModalOpen = useUiStore((s) => s.setModelConfigModalOpen);
   const showToast = useUiStore((s) => s.showToast);
 
   const [sourcePath, setSourcePath] = useState('');
@@ -23,36 +23,32 @@ export function GaussianVanCard() {
 
   const isGaussian = serverState?.workflow_preset === 'gaussian_van';
 
-  const handleDispatch = async () => {
+  const handleDispatch = () => {
     const src = sourcePath.trim();
     const note = `[老式小面包 · 3DGS 高斯泼溅 · ${activeStage?.short || 'G3'}] 数据源：${src || '(待挂载本地视频/图像集)'}；训练步数：${iters}；表面提取：${extract}。请重点剔除浮空噪点并修补反光风挡与底盘。`;
-    try {
-      await StudioAPI.dispatchToAgent({
-        stage_id: serverState?.active_stage,
-        agent_id: serverState?.active_agent,
-        instruction: note,
-        mode: 'dry_run',
-      });
-      showToast(
-        isEn
-          ? 'Dispatched Vintage Van 3DGS task (dry-run check)'
-          : '已派发「老式小面包 · 3DGS」任务（通道校验）',
-      );
-      setRightTab('stream');
-      const fresh = await StudioAPI.getState();
-      setServerState(fresh);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), true);
+    if (
+      dispatchNote.trim() &&
+      dispatchNote !== note &&
+      typeof window !== 'undefined' &&
+      !window.confirm(isEn ? 'Replace the current draft?' : '替换当前附加指令草稿？')
+    ) {
+      return;
     }
+    setDispatchNote(note);
+    setRightTab('dispatch');
+    showToast(
+      isEn
+        ? 'Draft ready. Review execution mode before sending.'
+        : '指令已填入右栏，检查执行模式后再派发',
+    );
   };
 
   const handlePreview = () => {
     setCenterMode('viewport3d');
-    requestViewportMesh('vintage_van');
     showToast(
       isEn
-        ? 'Loaded Vintage Van WebGL2 preview (drag Explode slider to inspect parts!)'
-        : '已载入复古老式小面包 WebGL2 预览（可拖「单元拆解」滑块炸开车身！）',
+        ? 'Switched to WebGL2 stage — drag or choose a local .glb file to inspect'
+        : '已切到 WebGL2 空舞台 · 可直接拖入或选择本地 .glb 检视',
     );
   };
 
@@ -94,13 +90,21 @@ export function GaussianVanCard() {
         </select>
       </div>
       <div className="grid-2" style={{ gap: 6 }}>
-        <button id="btn-gs-dispatch" type="button" className="btn btn-primary" onClick={() => void handleDispatch()}>
-          {isEn ? 'Dispatch 3DGS' : '派发本步 3DGS'}
+        <button
+          id="btn-gs-config"
+          type="button"
+          className="btn"
+          onClick={() => setModelConfigModalOpen(true)}
+        >
+          {isEn ? 'Model / Test' : '配置模型 / 测连通'}
         </button>
-        <button id="btn-gs-preview" type="button" className="btn" onClick={handlePreview}>
-          {isEn ? 'WebGL2 Van' : 'WebGL2 小面包'}
+        <button id="btn-gs-dispatch" type="button" className="btn btn-primary" onClick={handleDispatch}>
+          {isEn ? 'Draft 3DGS' : '拟定 3DGS 指令'}
         </button>
       </div>
+      <button id="btn-gs-preview" type="button" className="btn btn-full" onClick={handlePreview}>
+        {isEn ? 'Load Local .glb in WebGL2' : '载入本地 .glb 检视'}
+      </button>
     </CollapsibleSection>
   );
 }

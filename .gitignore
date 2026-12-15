@@ -17,6 +17,8 @@ mcp-test/
 !assets/
 !assets/showcase/
 !assets/showcase/*.png
+!assets/showcase/v03/
+!assets/showcase/v03/*.png
 *.jpg
 !assets/showcase/*.jpg
 *.jpeg

@@ -10,7 +10,10 @@
   - 对输出图与指标执行独立质量关口核验。
 - **2D & Texture Worker（2D 三视图 / 修美 / 贴图优化 Worker）**：
   - **Stage 1**：按 `templates/codex_stage1_2d_prompt.md` 生成纯白 `#FFFFFF` 底 `40°` A-Pose 三视图（锁左右一致）及模块化拆件图；
-  - **Stage 4**：按 `templates/codex_stage4_uv_polish_prompt.md` 结合 UV 密度审计 (`audit_uv_atlas`) 优化贴图与粗糙度通道，输出 `stage4_apply.json`。
+  - **Stage M2 / `skill_uv_diecut_imggen`（UV 展开图 / 刀版图）**：对于包装、产品或平地起模资产，Agent 默认自主调用本机可用的 ImageGen（如 Codex 内置 `image_gen`、Gemini 或 OpenAI Images）生成正交无透视的 2D UV 展开图 / 刀版图（或四向平铺设计板），审图确认后再投射烘焙；
+  - **Stage 4 / `skill_uv_hd_retex`（UV 高清反投默认开启）**：UV 高清反投默认开启（`pipeline_defaults.uv_hd_reprojection = true`），结合 `uv-hd-retex` 固定机位反投或零重叠刀版 UV 映射输出高清贴图与粗糙度通道，确保字体与表面细节锐利无糊边。
+- **Studio 实时可视化展示（默认开启）**：
+  - 执行建模、刀图反投或返修任务时，默认连接本机 Studio（`http://127.0.0.1:8766` / `/mcp`），实时同步阶段流转、最小建模单元、质检图钉、`perfect_*.glb` 资产挂载与无头 Blender 10 视图实拍，让代理人在页面上直接看到每一步操作。
 
 ## 工程安全、隐私与合规铁律
 

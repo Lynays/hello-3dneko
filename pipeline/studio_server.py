@@ -18,6 +18,7 @@ import queue
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -178,13 +179,13 @@ def _blank_stage(
     elif kind == "hidden_structure":
         metrics = [
             {"label": "Source Views", "val": "-", "ref": "From M1", "ok": True},
-            {"label": "Anchor Marks", "val": "-", "ref": "Armhole / Seam", "ok": True},
-            {"label": "Gusset Plate", "val": "-", "ref": "Underarm OK", "ok": True},
-            {"label": "Channel", "val": "GPT ImageGen", "ref": "BYOA / BYOK", "ok": True},
+            {"label": "UV Die-Cut", "val": "Auto ImageGen", "ref": "UV 展开图 / 刀版图", "ok": True},
+            {"label": "HD Reproject", "val": "Default ON", "ref": "UV 高清反投", "ok": True},
+            {"label": "Channel", "val": "ImageGen", "ref": "Codex / BYOA / BYOK", "ok": True},
         ]
         gates = [
-            {"text": "Hidden inner layers, armhole gussets, and double-wall cross-sections generated", "ok": False},
-            {"text": "Interface anchor points aligned with M1 turnaround silhouette", "ok": False},
+            {"text": "Hidden structure plates or flat orthographic UV unwrap / packaging die-cut sheet generated via ImageGen", "ok": False},
+            {"text": "UV HD reprojection enabled by default and aligned with quad UV panels", "ok": False},
         ]
     elif kind == "unit_split":
         metrics = [
@@ -405,7 +406,7 @@ def _lifecycle_stages() -> dict[str, dict[str, Any]]:
 def _modular_stages() -> dict[str, dict[str, Any]]:
     return {
         "m1_turnaround": _blank_stage("m1_turnaround", "M1", label="三视图", title="三视图定型", kind="concept_2d"),
-        "m2_hidden": _blank_stage("m2_hidden", "M2", label="隐藏结构补全", title="GPT ImageGen 补全隐藏结构", kind="hidden_structure"),
+        "m2_hidden": _blank_stage("m2_hidden", "M2", label="隐藏结构/UV刀图", title="ImageGen 隐藏结构与 UV 展开刀版图", kind="hidden_structure"),
         "m3_units": _blank_stage("m3_units", "M3", label="最小建模单元", title="最小建模单元拆分", kind="unit_split"),
         "m4_model": _blank_stage("m4_model", "M4", label="独立建模", title="独立四边面建模", kind="unit_model"),
         "m5_assemble": _blank_stage("m5_assemble", "M5", label="拼接总装", title="接口环拼接总装", kind="unit_assemble"),
@@ -505,6 +506,9 @@ def _preset_stages(preset_id: str) -> dict[str, dict[str, Any]]:
     return _default_stages()
 
 
+WORKFLOW_PRESETS = ("classic_3", "gaussian_van", "agent_scratch", "lifecycle_5", "modular_7")
+
+
 class StudioStateManager(StudioJobs):
     """Thread-safe state, headless Blender runner, BYOA dispatcher, and SSE broadcaster."""
 
@@ -529,6 +533,7 @@ class StudioStateManager(StudioJobs):
         self.modular_units: list[dict[str, Any]] = []
         self.active_unit_id: str = ""
         self.next_stage_number: int = 4
+        self.preset_drafts: dict[str, dict[str, Any]] = {}
         self.workflow_preset: str = "classic_3"
         self.active_stage: str = "s1"
         self.custom_agents: list[dict[str, Any]] = []
@@ -538,6 +543,11 @@ class StudioStateManager(StudioJobs):
         self.lang: str = "zh"
         self.onboarding_completed: bool = False
         self.mcp_dispatch_hold: bool = False
+        self.pipeline_defaults: dict[str, Any] = {
+            "uv_hd_reprojection": True,
+            "imggen_uv_diecut_sheet": True,
+            "studio_live_showcase": True,
+        }
         self.graph_layout: dict[str, Any] = {
             "nodes": {},
             "custom_nodes": [],
@@ -579,12 +589,40 @@ class StudioStateManager(StudioJobs):
                 "last_probe_at": None,
             }
 
+    @staticmethod
+    def _restore_preview_metrics(stage: dict[str, Any]) -> None:
+        # Legacy preview jobs replaced the entire stage metric list. Preserve the
+        # original readings in latest_render.summary and reset only that exact schema.
+        labels = [m.get("label") for m in stage.get("metrics", []) if isinstance(m, dict)]
+        if stage.get("latest_render") and labels == ["无头实测面数", "四边面率", "非流形边", "Cycles 耗时"]:
+            defaults = _blank_stage(stage["id"], stage.get("short", ""), kind=stage.get("kind", "mesh_qc"))
+            stage["metrics"] = defaults["metrics"]
+
     def _load_persisted(self) -> None:
         if not self.state_file.is_file():
             return
         try:
             raw = json.loads(self.state_file.read_text(encoding="utf-8"))
-            if raw.get("workflow_preset") in ("classic_3", "gaussian_van", "agent_scratch", "lifecycle_5", "modular_7"):
+            drafts = raw.get("preset_drafts")
+            if isinstance(drafts, dict):
+                self.preset_drafts = {
+                    key: value
+                    for key, value in drafts.items()
+                    if key in WORKFLOW_PRESETS
+                    and isinstance(value, dict)
+                    and isinstance(value.get("stages"), dict)
+                    and value["stages"]
+                    and all(
+                        isinstance(stage, dict) and stage.get("id") == sid
+                        for sid, stage in value["stages"].items()
+                    )
+                    and isinstance(value.get("modular_units"), list)
+                    and all(isinstance(unit, dict) and unit.get("id") for unit in value["modular_units"])
+                }
+            for draft in self.preset_drafts.values():
+                for stage in draft["stages"].values():
+                    self._restore_preview_metrics(stage)
+            if raw.get("workflow_preset") in WORKFLOW_PRESETS:
                 self.workflow_preset = str(raw["workflow_preset"])
                 self.stages = _preset_stages(self.workflow_preset)
                 self.active_stage = next(iter(self.stages.keys()))
@@ -612,6 +650,7 @@ class StudioStateManager(StudioJobs):
                             or isinstance(sdata[key], type(stage[key]))
                         ):
                             stage[key] = sdata[key]
+                    self._restore_preview_metrics(stage)
                     raw_tickets = stage.get("tickets")
                     if isinstance(raw_tickets, list):
                         normalized_tickets: list[dict[str, Any]] = []
@@ -667,6 +706,10 @@ class StudioStateManager(StudioJobs):
                 self.mcp_dispatch_hold = raw["mcp_dispatch_hold"]
             if isinstance(raw.get("graph_layout"), dict):
                 self.graph_layout = self._sanitize_graph_layout(raw["graph_layout"], merge_existing=False)
+            if isinstance(raw.get("pipeline_defaults"), dict):
+                for key in ("uv_hd_reprojection", "imggen_uv_diecut_sheet", "studio_live_showcase"):
+                    if key in raw["pipeline_defaults"]:
+                        self.pipeline_defaults[key] = bool(raw["pipeline_defaults"][key])
             if isinstance(raw.get("custom_agents"), list):
                 self.custom_agents = raw["custom_agents"]
             if isinstance(raw.get("modular_units"), list) and raw["modular_units"]:
@@ -685,6 +728,7 @@ class StudioStateManager(StudioJobs):
         payload = {
             "updated_at": now_iso(),
             "workflow_preset": self.workflow_preset,
+            "preset_drafts": self.preset_drafts,
             "active_stage": self.active_stage,
             "next_stage_number": self.next_stage_number,
             "active_agent": self.active_agent,
@@ -693,6 +737,7 @@ class StudioStateManager(StudioJobs):
             "lang": self.lang,
             "onboarding_completed": self.onboarding_completed,
             "mcp_dispatch_hold": self.mcp_dispatch_hold,
+            "pipeline_defaults": self.pipeline_defaults,
             "graph_layout": self.graph_layout,
             "custom_agents": self.custom_agents,
             "modular_units": self.modular_units,
@@ -905,6 +950,8 @@ class StudioStateManager(StudioJobs):
 
     def save_graph_layout(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
+            if body.get("workflow_preset", self.workflow_preset) != self.workflow_preset:
+                raise ValueError("Workflow changed before layout save")
             self.graph_layout = self._sanitize_graph_layout(body, merge_existing=True)
             self._save_persisted()
             out = copy.deepcopy(self.graph_layout)
@@ -1001,6 +1048,34 @@ class StudioStateManager(StudioJobs):
             cleaned["progress"] = {"phase": st, "percent": pct, "detail": ""}
         return cleaned
 
+    def _approval_blocker(self, stage: dict[str, Any]) -> str:
+        if self.workflow_preset not in ("agent_scratch", "modular_7", "gaussian_van"):
+            return ""
+        if any(t.get("status") not in ("resolved", "wont_fix") for t in stage.get("tickets", [])):
+            return "仍有未结工单"
+        if stage["kind"] in ("unit_split", "unit_model", "unit_assemble", "dynamic_heatmap", "local_repair"):
+            if not self.modular_units:
+                return "尚无建模单元"
+            if stage["kind"] != "unit_split" and any(u.get("status") == "alert" for u in self.modular_units):
+                return "仍有建模单元待返修"
+        if any(
+            m.get("ok") is False and m.get("val") is not None and str(m["val"]).strip() not in ("", "-", "—")
+            for m in stage.get("metrics", [])
+        ):
+            return "仍有未达标指标"
+        checks = stage.get("gate_checks", [])
+        if not checks or not all(g.get("ok") is True for g in checks):
+            return "请逐项核对审核清单"
+        return ""
+
+    def _stage_snapshot(self, stage: dict[str, Any]) -> dict[str, Any]:
+        result = copy.deepcopy(stage)
+        blocker = self._approval_blocker(stage)
+        result["approval_blocker"] = blocker
+        if blocker and result["status"] in ("passed", "done"):
+            result.update(status="review", status_text="待复核")
+        return result
+
     def snapshot_state(self) -> dict[str, Any]:
         with self._lock:
             agents = self.list_agents()
@@ -1017,7 +1092,7 @@ class StudioStateManager(StudioJobs):
                 "onboarding_checks": self._onboarding_checks(),
                 "blender": copy.deepcopy(self.blender_info),
                 "agents": copy.deepcopy(agents),
-                "stages": copy.deepcopy(self.stages),
+                "stages": {sid: self._stage_snapshot(stage) for sid, stage in self.stages.items()},
                 "modular_units": copy.deepcopy(self.modular_units),
                 "active_unit_id": self.active_unit_id,
                 "turnaround_presets": copy.deepcopy(TURNAROUND_POSE_PRESETS),
@@ -1027,6 +1102,7 @@ class StudioStateManager(StudioJobs):
                 "logs": copy.deepcopy(self.logs[:60]),
                 "mcp_queue_len": len(self.mcp_queue),
                 "mcp_dispatch_hold": self.mcp_dispatch_hold,
+                "pipeline_defaults": copy.deepcopy(self.pipeline_defaults),
                 "mcp_activity": copy.deepcopy(self.mcp_activity[:30]),
                 "graph_layout": copy.deepcopy(self.graph_layout),
                 "circuit_breaker": self.get_circuit_breaker_status(),
@@ -1224,24 +1300,42 @@ class StudioStateManager(StudioJobs):
 
     def apply_workflow_preset(self, preset_id: str) -> dict[str, Any]:
         pid = str(preset_id or "").strip()
-        if pid not in ("classic_3", "gaussian_van", "agent_scratch", "lifecycle_5", "modular_7"):
+        if pid not in WORKFLOW_PRESETS:
             raise ValueError(
                 "Unsupported workflow preset (expected 'classic_3', 'gaussian_van', 'agent_scratch', 'lifecycle_5', or 'modular_7')"
             )
         with self._lock:
             if self.workflow_preset != pid:
+                previous = self.workflow_preset
+                fields = ("stages", "active_stage", "modular_units", "active_unit_id", "graph_layout")
+                current = {key: getattr(self, key) for key in fields}
+                draft = self.preset_drafts.pop(pid, None)
+                self.preset_drafts[previous] = current
+                layout = draft.get("graph_layout") if draft else None
+                self.graph_layout = self._sanitize_graph_layout(
+                    layout if isinstance(layout, dict) else {}, merge_existing=False
+                )
                 self.workflow_preset = pid
-                self.stages = _preset_stages(pid)
-                self.active_stage = next(iter(self.stages.keys()))
-                if pid == "modular_7":
-                    if not self.modular_units:
-                        self.modular_units = _default_modular_units()
-                        self.active_unit_id = self.modular_units[0]["id"]
-                else:
-                    # Clean blank release presets start completely empty of mock units
-                    self.modular_units = []
-                    self.active_unit_id = ""
-                self._save_persisted()
+                self.stages = draft["stages"] if draft else _preset_stages(pid)
+                self.modular_units = draft["modular_units"] if draft else (
+                    _default_modular_units() if pid == "modular_7" else []
+                )
+                sid = draft.get("active_stage") if draft else None
+                self.active_stage = sid if isinstance(sid, str) and sid in self.stages else next(iter(self.stages))
+                uid = draft.get("active_unit_id") if draft else None
+                self.active_unit_id = uid if any(u["id"] == uid for u in self.modular_units) else (
+                    self.modular_units[0]["id"] if self.modular_units else ""
+                )
+                try:
+                    self._save_persisted()
+                except OSError:
+                    self.workflow_preset = previous
+                    self.preset_drafts.pop(previous)
+                    if draft:
+                        self.preset_drafts[pid] = draft
+                    for key, value in current.items():
+                        setattr(self, key, value)
+                    raise
         labels = {
             "classic_3": "空空如也 · 空白 3 步画布",
             "gaussian_van": "预设 1 · 老式小面包（3DGS 高斯泼溅）",
@@ -1280,6 +1374,7 @@ class StudioStateManager(StudioJobs):
                         pass
                 if "stretch" in body:
                     try:
+                        existing["has_stretch"] = True
                         existing["stretch"] = round(max(0.5, min(5.0, float(body["stretch"]))), 2)
                     except (TypeError, ValueError):
                         pass
@@ -1299,7 +1394,8 @@ class StudioStateManager(StudioJobs):
                     "name_en": str(body.get("name_en") or name)[:64],
                     "anchor": str(body.get("anchor") or "R0_Anchor")[:64],
                     "quads": max(0, int(body.get("quads") or 0)),
-                    "seam_loops": max(0, int(body.get("seam_loops") or 24)),
+                    "seam_loops": max(0, int(body.get("seam_loops") or 0)),
+                    "has_stretch": body.get("stretch") is not None,
                     "stretch": round(max(0.5, min(5.0, float(body.get("stretch") or 1.0))), 2),
                     "status": str(
                         body.get("status")
@@ -1344,6 +1440,34 @@ class StudioStateManager(StudioJobs):
         snap = self.snapshot_state()
         self.broadcast("state", snap)
         return snap
+
+    def load_stage_asset_bytes(self, stage_id: str) -> tuple[str, str, bytes] | None:
+        """Load bound 3D model bytes for safe browser download (.glb/.gltf/.blend/.obj/.fbx/.stl/.ply)."""
+        allowed_mimes = {
+            ".glb": "model/gltf-binary",
+            ".gltf": "model/gltf+json",
+            ".blend": "application/x-blender",
+            ".obj": "text/plain; charset=utf-8",
+            ".fbx": "application/octet-stream",
+            ".stl": "model/stl",
+            ".ply": "application/octet-stream",
+        }
+        with self._lock:
+            st = self.stages.get(stage_id)
+            if not st:
+                return None
+            raw_path = str(st.get("asset_path") or "").strip()
+        if not raw_path:
+            return None
+        p = Path(raw_path).expanduser()
+        if not p.is_absolute():
+            p = (self.workspace_dir / p).resolve()
+        ext = p.suffix.lower()
+        if not p.is_file() or ext not in allowed_mimes:
+            return None
+        if p.stat().st_size > 256 * 1024 * 1024:
+            return None
+        return p.name, allowed_mimes[ext], p.read_bytes()
 
     def load_stage_glb_bytes(self, stage_id: str) -> tuple[str, bytes] | None:
         with self._lock:
@@ -1856,8 +1980,13 @@ class StudioStateManager(StudioJobs):
         with self._lock:
             stage = self.stages[stage_id]
             if check_index is not None and 0 <= check_index < len(stage["gate_checks"]):
-                stage["gate_checks"][check_index]["ok"] = bool(check_val)
+                stage["gate_checks"][check_index]["ok"] = check_val is True
+                if check_val is not True and stage["status"] in ("passed", "done"):
+                    stage.update(status="review", status_text="待复核")
             elif decision == "approve":
+                blocker = self._approval_blocker(stage)
+                if blocker:
+                    raise ValueError(blocker)
                 stage["status"] = "passed"
                 stage["status_text"] = "已签收"
                 for g in stage["gate_checks"]:
@@ -2753,7 +2882,16 @@ class StudioStateManager(StudioJobs):
 
 
 class _StudioHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = os.name != "nt"
+    # Winsock SO_REUSEADDR allows a second active listener on this address.
+    if os.name == "nt":
+        allow_reuse_address = False
+        allow_reuse_port = False
+
+        def server_bind(self) -> None:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+    else:
+        allow_reuse_address = True
 
 
 def _resolve_runtime_ui_html_path() -> Path:

@@ -15,7 +15,8 @@ export function GateTab() {
 
   const isVisible = rightTab === 'gate';
   const checks = activeStage?.gate_checks || [];
-  const allOk = checks.length > 0 && checks.every((g) => g.ok);
+  const blocker = activeStage?.approval_blocker || '';
+  const allOk = !blocker && checks.length > 0 && checks.every((g) => g.ok);
 
   const handleDecision = async (decision: 'approve' | 'reject' | 'rollback') => {
     if (!activeStage) return;
@@ -54,7 +55,7 @@ export function GateTab() {
           {t('gateTitle')}
         </h3>
         <span id="gate-tag" className={`badge ${allOk ? 'badge-ok' : 'badge-warn'}`.trim()}>
-          {allOk ? t('gateReady') : t('gatePending')}
+          {blocker || (allOk ? t('gateReady') : t('gatePending'))}
         </span>
       </div>
 
@@ -95,6 +96,8 @@ export function GateTab() {
           id="btn-gate-approve"
           type="button"
           className="btn btn-primary btn-full"
+          disabled={Boolean(blocker)}
+          title={blocker}
           onClick={() => void handleDecision('approve')}
         >
           <ShieldIcon />

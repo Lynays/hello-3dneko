@@ -31,6 +31,7 @@ export function DispatchTab() {
   const setPinsVisible = useUiStore((s) => s.setPinsVisible);
   const setTargetOrbit = useUiStore((s) => s.setTargetOrbit);
   const setActiveAngle = useUiStore((s) => s.setActiveAngle);
+  const setCenterMode = useUiStore((s) => s.setCenterMode);
   const dispatchNote = useUiStore((s) => s.dispatchNote);
   const setDispatchNote = useUiStore((s) => s.setDispatchNote);
   const dispatchMode = useUiStore((s) => s.dispatchMode);
@@ -54,7 +55,11 @@ export function DispatchTab() {
     setFocusedTicketId(tk.id);
     setPinsVisible(true);
     setTargetOrbit(tk.yaw || 0, tk.pitch || 10);
-    if (tk.pose === 'front' || tk.pose === 'three_quarter' || tk.pose === 'back') {
+    const urls = activeStage?.latest_render?.urls || {};
+    if (Object.prototype.hasOwnProperty.call(urls, tk.pose)) {
+      setActiveAngle(tk.pose);
+      setCenterMode('blender_live');
+    } else if (tk.pose === 'front' || tk.pose === 'three_quarter' || tk.pose === 'back') {
       setActiveAngle(tk.pose);
     }
   };
@@ -140,7 +145,17 @@ export function DispatchTab() {
                     </button>
                   )}
                 </div>
-                <div className={`metric-val mono ${m.ok ? 'ok-text' : 'err-text'}`}>{m.val}</div>
+                <div
+                  className={`metric-val mono ${
+                    [null, undefined, '', '-', '—', 'Pending'].includes(m.val)
+                      ? ''
+                      : m.ok
+                        ? 'ok-text'
+                        : 'err-text'
+                  }`.trim()}
+                >
+                  {m.val}
+                </div>
                 <div className="metric-ref mono">{m.ref}</div>
               </div>
             );
