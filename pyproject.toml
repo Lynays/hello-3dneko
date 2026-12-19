@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hello-3dneko"
-version = "0.3.2"
+version = "0.4.0"
 description = "Agent-driven stylized 3D character production, geometry validation, and closed-loop refinement."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,13 +30,16 @@ gre = ["numpy>=1.24"]
 face = ["numpy>=1.24", "scipy>=1.11", "opencv-python-headless>=4.8"]
 
 [project.scripts]
+hello-neko-memory = "neko_sandbox.server:main"
+hello-neko-memory-mcp = "neko_sandbox.stdio:main"
 hello-3dneko = "run_pipeline:main"
 
 [tool.setuptools]
 py-modules = ["run_pipeline"]
 
 [tool.setuptools.packages.find]
-include = ["pipeline*", "gre*", "frontend*"]
+include = ["pipeline*", "gre*", "frontend*", "neko_sandbox"]
 
 [tool.setuptools.package-data]
-frontend = ["*.html", "views/*.html", "css/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/*.ogg", "audio/*.mp3", "audio/*.wav", "js/*.js", "js/core/*.js", "js/modules/*.js"]
+neko_sandbox = ["*.css", "*.js", "*.sql", "README.md"]
+frontend = ["assets/onboarding/*.svg", "assets/onboarding/*.webp", "*.html", "views/*.html", "css/*.css", "fonts/*.woff2", "fonts/*.txt", "audio/*.ogg", "audio/*.mp3", "audio/*.wav", "js/*.js", "js/core/*.js", "js/modules/*.js"]

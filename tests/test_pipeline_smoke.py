@@ -610,9 +610,9 @@ class PipelineSmokeTests(unittest.TestCase):
                 REPO_ROOT / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md",
             ]
             + [path for folder in ("pipeline", "blender_scripts", "gpl_workers", "workflows",
-                                   "templates", "tests", "gre", "gre_testdata")
+                                   "templates", "tests", "gre", "gre_testdata", "neko_sandbox")
                for path in sorted((REPO_ROOT / folder).rglob("*"))
-               if path.suffix in {".py", ".md", ".json", ".yaml", ".toml"}]
+               if path.suffix in {".py", ".md", ".json", ".yaml", ".toml", ".js", ".css", ".sql"}]
             + sorted((REPO_ROOT / "skills").rglob("*.md"))
             + [path for path in sorted((REPO_ROOT / "frontend").rglob("*"))
                if path.suffix in {".html", ".js", ".css", ".json"}]
@@ -634,6 +634,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(set(gre.rglob("*.py")), registry)
         external_py = [REPO_ROOT / "run_pipeline.py"] + [
             *sorted((REPO_ROOT / "pipeline").rglob("*.py")),
+            *sorted((REPO_ROOT / "neko_sandbox").rglob("*.py")),
             *sorted((REPO_ROOT / "workflows").rglob("*.py")),
             *(gre / f"{module}.py" for module in sorted(GRE_CORE)),
             *sorted((REPO_ROOT / "tests").rglob("*.py")),

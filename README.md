@@ -1,4 +1,4 @@
-# Hello 3DNeko (`hello-3dneko`) · v0.3.2
+# Hello 3DNeko (`hello-3dneko`) · v0.4.0
 
 > **Independent Open-Source Project · Created & Maintained by [GuanXuanCS (@caishi490-pixel)](https://github.com/caishi490-pixel)**  
 > **Official Site**: [helloneko.cn](https://helloneko.cn) ｜ **Hiring / Sponsorship / Contact**: `caishi490@gmail.com` ｜ **Attribution**: [`NOTICE`](NOTICE)
@@ -11,9 +11,11 @@
 
 我们希望，每一位创作者都能拥有一个熟悉自己、理解自己，并且能够随着一次次创作不断成长的 Agent 工作台。
 
-[了解当前版本](#current-version) · [快速启动](#quick-start) · [查看实机作品](docs/SHOWCASE_V03.md)
+[试用 v0.4 记忆沙盒](neko_sandbox/README.md) · [了解当前版本](#current-version) · [快速启动](#quick-start) · [查看实机作品](docs/SHOWCASE_V03.md)
 
-> **架构愿景**　下面五层描述了 HelloNeko 的设计方向。智能体集群、跨项目记忆与持续学习仍在设计中。已发布功能请查看[功能总览](docs/CAPABILITIES_AND_ENV.md)。
+> **v0.4.0 · 记忆沙盒**　从仓库根目录运行 `python -m neko_sandbox.server --open`。打开工艺页，点「填入试做参数」并保存，再点「试做」，就能在新节点对照发束。可用 Studio 工单和本地 GLB 练习四层记忆、撤销与断点续接。[使用与验收](neko_sandbox/README.md) · [更新记录](docs/RELEASE_v0.4.0.md)
+>
+> 下文是五层架构愿景。当前参数试做限于示例发束。完整智能体集群、自动学习任意建模工艺和跨项目迁移仍在设计中。
 
 ### 第一层 · 最小化建模单元
 

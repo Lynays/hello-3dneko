@@ -2,6 +2,11 @@
 
 # User generated workspaces, intermediate attempts, renders & models
 projects/
+# Studio memory sandbox. Private vaults and runtime session credentials stay local.
+sandbox-data/
+**/.session
+*.sqlite
+*.sqlite-*
 archive_private/
 mcp-test/
 *.blend
