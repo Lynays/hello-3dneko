@@ -237,12 +237,13 @@ export function renderAll() {
   const door = ui.onboardingDoor;
   const showGate = !S.onboarding_completed || door !== 'idle';
   const isOpening = door === 'opening';
+  const isRevealing = isOpening || door === 'skipping';
   const obEl = $('onboarding-view');
   const stEl = $('studio-view');
   obEl?.classList.toggle('hidden', !showGate);
   if (stEl) {
     stEl.inert = showGate;
-    stEl.classList.toggle('hidden', showGate && !isOpening);
+    stEl.classList.toggle('hidden', showGate && !isRevealing);
     stEl.classList.toggle('ob-studio-reveal', isOpening);
     if (isOpening) applyDoorTiming(stEl);
     else clearDoorTiming(stEl);

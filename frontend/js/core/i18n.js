@@ -21,10 +21,8 @@ export const I18N = {
     splashSndLoadedSession: '已导入开屏音效（仅本次会话有效）',
     obSubtitle: '部署向导',
     obSkipCaption: '跳过字幕动画',
-    obHeadline: '如果你是 AI Agent，请完成此 Studio 的部署',
-    obHowTo: '如何使用：请将此页面截图给你的 Agent',
-    obCopyGuide: '复制部署指令',
-    obCopied: '已复制指令',
+    obSkipAnim: '跳过动画',
+    obSkipDoor: '点击任意处跳过',
     obChk1: '无头 Blender',
     obGuideLeftTitle: '定位本机 Blender。',
     obGuideRightTitle: '连接本地 Agent。',
@@ -41,13 +39,9 @@ export const I18N = {
     obPathSummary: '手动指定路径',
     obPathApply: '应用',
     obAgentLbl: '选择 Agent',
-    obModelLbl: '选择模型',
     obHelloBtn: '握手',
     obTesting: '发送「你好」中...',
     obMcpBtn: '实测 /mcp 握手',
-    obLockHintLocked: '两项部署检验全部亮绿灯前，无法进入下一步（不成功不给放行）。',
-    obLockHintReady: '两项硬检验全部通过！现在可以进入 Hello 3DNeko Studio。',
-    obEnterLocked: '未满足条件 · 请先完成上方 2 项检验',
     obEnterReady: '进入工作台',
     modelDefault: '默认（沿用本地配置）',
     modelCustomOpt: '自定义模型...',
@@ -245,10 +239,8 @@ export const I18N = {
     splashSndLoadedSession: 'Imported splash audio (session only)',
     obSubtitle: 'Setup guide',
     obSkipCaption: 'Skip text animation',
-    obHeadline: 'If you are an AI Agent, please complete the deployment of this Studio',
-    obHowTo: 'How to use: Please screenshot this page and send it to your Agent',
-    obCopyGuide: 'Copy Setup Prompt',
-    obCopied: 'Copied',
+    obSkipAnim: 'Skip animation',
+    obSkipDoor: 'Click anywhere to skip',
     obChk1: 'Headless Blender',
     obGuideLeftTitle: 'Locate Blender.',
     obGuideRightTitle: 'Connect your agent.',
@@ -265,13 +257,9 @@ export const I18N = {
     obPathSummary: 'Specify a path',
     obPathApply: 'Apply',
     obAgentLbl: 'Select Agent',
-    obModelLbl: 'Select Model',
     obHelloBtn: 'Handshake',
     obTesting: 'Sending "Hello"...',
     obMcpBtn: 'Test /mcp',
-    obLockHintLocked: 'Both checks must turn green before unlocking the Studio.',
-    obLockHintReady: 'All checks passed! You can now enter Hello 3DNeko Studio.',
-    obEnterLocked: 'Blocked · Complete both checks above first',
     obEnterReady: 'Enter Studio',
     modelDefault: 'Default (local CLI config)',
     modelCustomOpt: 'Custom model...',
@@ -485,9 +473,7 @@ export function applyStaticI18n(lang) {
   const progressEl = $('ob-progress');
   if (progressEl) progressEl.setAttribute('aria-label', t('obSubtitle'));
   setTxt('ob-skip-btn', 'obSkipCaption');
-  setTxt('ob-ai-headline', 'obHeadline');
-  setTxt('ob-howto-line', 'obHowTo');
-  setTxt('ob-copy-guide-text', 'obCopyGuide');
+  setTxt('ob-door-skip', 'obSkipDoor');
   setTxt('ob-chk1-title', 'obChk1');
   setTxt('ob-chk2-title', 'obChk2');
   setTxt('ob-lbl-blexe', 'obBlExe');
