@@ -1,5 +1,9 @@
 # Hello 3DNeko (`hello-3dneko`) · v0.4.0
 
+<p align="center">
+  🌐 <b>简体中文</b> ｜ <a href="README.en.md">English</a> ｜ <a href="README.ko.md">한국어</a>
+</p>
+
 <a name="qq-group"></a>
 
 <div align="center">
