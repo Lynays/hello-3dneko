@@ -56,6 +56,7 @@ export const StudioAPI = {
   generateTurnaround: (payload) => post('/api/turnaround/generate', payload),
 
   // AI 3D modeling providers & local BYOK credentials
+  verifyModelingProvider: (payload) => post('/api/modeling/verify', payload),
   startModelingJob: (payload) => post('/api/modeling/generate', payload),
   resumeModelingJob: (jobId) => post(`/api/modeling/jobs/${encodeURIComponent(jobId)}/resume`, {}),
   getCredentials: () => api('/api/credentials'),
@@ -73,6 +74,8 @@ export const StudioAPI = {
   updateGate: (payload) => post('/api/gate', payload),
   cancelJob: (jobId) => post(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   setMcpHold: (hold) => post('/api/mcp/hold', { hold: Boolean(hold) }),
+  getMcpStatus: () => api('/api/mcp/status'),
+  verifyMcpConnection: (payload) => post('/api/mcp/verify', payload),
   resetCircuitBreaker: () => post('/api/circuit-breaker/reset', {}),
 
   // Node graph layout persistence & Skill-driven repair nodes

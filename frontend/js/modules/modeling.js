@@ -461,6 +461,10 @@ function openVanConnectModal() {
             <span>宿主中已配置的 MCP 服务名</span>
             <input id="van-mcp-server" type="text" class="input mono" value="hyper3d" placeholder="例如：hyper3d / tripo3d / blender" />
           </label>
+          <label class="ng-field">
+            <span>目标 HTTP MCP 端口地址（可选，填了则直测其 JSON-RPC 端口）</span>
+            <input id="van-mcp-url" type="text" class="input mono" value="" placeholder="留空则检测本机宿主配置，或填 http://127.0.0.1:9876/mcp" />
+          </label>
           <div id="van-mcp-hint" class="st-mcp-hint-box mono"></div>
         </div>
 
@@ -481,11 +485,61 @@ function openVanConnectModal() {
     document.body.append(modal);
 
     let modalTab = state.channelMode || 'byok';
+    let mcpPollTimer = null;
+    let mcpCheckInFlight = false;
     const setStatus = (kind, text) => {
       const box = modal.querySelector('#van-test-status');
       const msg = modal.querySelector('#van-test-msg');
       if (box) box.className = `st-van-status mono ${kind ? `is-${kind}` : ''}`;
       if (msg) msg.textContent = text;
+    };
+
+    const stopMcpPolling = () => {
+      if (mcpPollTimer) {
+        clearInterval(mcpPollTimer);
+        mcpPollTimer = null;
+      }
+    };
+
+    const runMcpVerify = async ({ silent = false } = {}) => {
+      if (mcpCheckInFlight || modal.classList.contains('hidden') || modalTab !== 'mcp') return;
+      mcpCheckInFlight = true;
+      const serverName = (modal.querySelector('#van-mcp-server')?.value || '').trim();
+      const serverUrl = (modal.querySelector('#van-mcp-url')?.value || '').trim();
+      if (!silent) {
+        setStatus('testing', '正在实测 Studio /mcp 端口、外部宿主心跳与目标 MCP...');
+      }
+      try {
+        const res = await StudioAPI.verifyMcpConnection({
+          server_name: serverName,
+          server_url: serverUrl,
+        });
+        if (modal.classList.contains('hidden') || modalTab !== 'mcp') return;
+        const ms = Math.round(res?.latency_ms || 0);
+        const pollHint = '（每 5s 自动轮询）';
+        if (res?.status === 'ok') {
+          setStatus('ok', `✓ ${res.reply} · ${ms} ms ${pollHint}`);
+        } else if (res?.status === 'warn') {
+          setStatus('warn', `⚠ ${res.reply} · ${ms} ms ${pollHint}`);
+        } else {
+          setStatus('err', `✗ ${res?.reply || 'MCP 连通校验失败'} · ${ms} ms`);
+        }
+      } catch (err) {
+        if (!silent) {
+          setStatus('err', `✗ MCP 连通测试失败：${err.message}`);
+        }
+      } finally {
+        mcpCheckInFlight = false;
+      }
+    };
+
+    const startMcpPolling = () => {
+      stopMcpPolling();
+      void runMcpVerify({ silent: false });
+      mcpPollTimer = setInterval(() => {
+        if (document.hidden || modal.classList.contains('hidden') || modalTab !== 'mcp') return;
+        void runMcpVerify({ silent: true });
+      }, 5000);
     };
 
     const renderModalCreds = () => {
@@ -552,31 +606,36 @@ function openVanConnectModal() {
       }
       const vid = modal.querySelector('#van-mcp-vendor')?.value || 'hyper3d_rodin';
       const serverName = (modal.querySelector('#van-mcp-server')?.value || '').trim() || 'hyper3d';
+      const serverUrl = (modal.querySelector('#van-mcp-url')?.value || '').trim();
       if ($('mod-mcp-vendor')) $('mod-mcp-vendor').value = vid;
       if ($('mod-mcp-server-name')) $('mod-mcp-server-name').value = serverName;
-      return { mode: 'mcp', vendor: vid, serverName };
+      return { mode: 'mcp', vendor: vid, serverName, serverUrl };
     };
 
     modal.querySelector('#btn-van-tab-byok')?.addEventListener('click', () => {
       modalTab = 'byok';
+      stopMcpPolling();
       syncTabs();
       renderModalCreds();
+      setStatus('', '尚未测试连通 · 填好 API Key 后点「测试连通」进行零扣费实测');
     });
     modal.querySelector('#btn-van-tab-mcp')?.addEventListener('click', () => {
       modalTab = 'mcp';
       syncTabs();
       syncModalMcp();
+      startMcpPolling();
     });
     modal.querySelector('#van-provider')?.addEventListener('change', () => {
       renderModalCreds();
-      setStatus('', '已切换服务商 · 点击「测试连通」校验配置');
+      setStatus('', '已切换服务商 · 点击「测试连通」校验 API Key 与网络');
     });
     modal.querySelector('#van-mcp-vendor')?.addEventListener('change', () => {
       syncModalMcp();
-      setStatus('', '已切换官方 MCP · 点击「测试连通」验证握手');
+      if (modalTab === 'mcp') void runMcpVerify({ silent: false });
     });
 
     const closeModal = () => {
+      stopMcpPolling();
       modal.classList.add('hidden');
       renderModeling(ui.serverState, getStage());
     };
@@ -587,41 +646,27 @@ function openVanConnectModal() {
     modal.querySelector('#btn-van-test')?.addEventListener('click', async () => {
       const btn = modal.querySelector('#btn-van-test');
       if (btn) btn.disabled = true;
-      setStatus('testing', '正在实测通道连通性...');
-      const t0 = performance.now();
+      setStatus('testing', '正在实测通道连通性与鉴权...');
       try {
         const cfg = await saveModalInputs();
         if (cfg.mode === 'byok') {
-          const credRes = await StudioAPI.getCredentials();
-          const providers = Array.isArray(credRes?.providers) ? credRes.providers : [];
-          const found = providers.find((p) => p.id === cfg.provider);
+          const res = await StudioAPI.verifyModelingProvider({ provider: cfg.provider });
           if (ui.serverState) {
-            ui.serverState.credentials_summary = credRes.credentials;
-            ui.serverState.modeling_providers = providers;
+            if (res.credentials) ui.serverState.credentials_summary = res.credentials;
+            if (Array.isArray(res.providers)) ui.serverState.modeling_providers = res.providers;
           }
           renderModalCreds();
-          const dry = await StudioAPI.startModelingJob({
-            stage_id: getStage()?.id,
-            provider: cfg.provider,
-            action: 'generate',
-            prompt: 'vintage van connectivity dry-run check',
-            dry_run: true,
-            sync: false,
-          });
-          const ms = Math.round(performance.now() - t0);
-          if (found?.available) {
-            setStatus('ok', `✓ 连通成功 · ${ms} ms · ${found.name_zh || cfg.provider} 密钥就绪且通道预演通过 (${dry.status})`);
+          const ms = Math.round(res?.latency_ms || 0);
+          if (res?.ok && res?.verified) {
+            setStatus('ok', `✓ ${res.message} · ${ms} ms`);
+          } else if (res?.status === 'missing_credentials') {
+            setStatus('warn', `⚠ ${res.message}`);
           } else {
-            setStatus('warn', `⚠ 预演通路正常 (${ms} ms)，但 ${found?.name_zh || cfg.provider} 尚未配置完整密钥或本机 CLI`);
+            setStatus('err', `✗ ${res?.message || '密钥鉴权或网络连通失败'} · ${ms} ms`);
           }
         } else {
-          const ping = await StudioAPI.pingAgent({ agent_id: 'mcp_bridge', message: `test 3d mcp ${cfg.serverName}` });
-          const ms = Math.round(ping?.latency_ms ?? (performance.now() - t0));
-          if (ping?.ok) {
-            setStatus('ok', `✓ MCP 通道连通 · ${ms} ms · Studio /mcp 握手正常，已绑定目标官方 3D MCP：${cfg.serverName}`);
-          } else {
-            setStatus('err', `✗ MCP 握手失败：${ping?.reply || '请检查本地 Studio MCP 服务'}`);
-          }
+          await runMcpVerify({ silent: false });
+          if (!mcpPollTimer) startMcpPolling();
         }
       } catch (err) {
         setStatus('err', `✗ 连通测试失败：${err.message}`);
@@ -644,10 +689,15 @@ function openVanConnectModal() {
       syncTabs();
       renderModalCreds();
       syncModalMcp();
-      setStatus('', '尚未测试连通 · 填好上方配置后点「测试连通」');
+      if (modalTab === 'mcp') {
+        startMcpPolling();
+      } else {
+        stopMcpPolling();
+        setStatus('', '尚未测试连通 · 填好上方配置后点「测试连通」进行真实鉴权');
+      }
     };
   }
 
-  modal._refresh?.();
   modal.classList.remove('hidden');
+  modal._refresh?.();
 }
