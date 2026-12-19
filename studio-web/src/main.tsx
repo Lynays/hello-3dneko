@@ -11,6 +11,7 @@ import './styles/node_graph.css';
 import './styles/viewport.css';
 import './styles/right_rail.css';
 import './styles/acetate_studio.css';
+import './styles/memory.css';
 
 import { App } from './App';
 

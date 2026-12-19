@@ -1,0 +1,43 @@
+#studio-view .col-right .tabs .tab { justify-content: center; min-width: 0; gap: 2px; font-size: clamp(10px, .81vw, 12px); }
+#studio-view .col-right .memory { flex: 1; padding: 14px; color: var(--st-paper); font-size: 12px; line-height: 1.55; }
+.memory fieldset { display: flex; flex-direction: column; gap: 10px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.memory fieldset > * { flex: none; }
+.memory fieldset > .mem-row:first-child strong { font-size: 15px; }
+.memory :is(p, small, summary, strong) { overflow-wrap: anywhere; }
+.memory small { display: block; font-size: 11px; color: var(--st-muted); }
+.memory p { margin: 2px 0; white-space: pre-wrap; color: var(--st-muted); }
+.memory p[role] { color: var(--st-warn); }
+.memory .mem-live { color: var(--st-ok); }
+.memory .mem-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.memory .mem-grow { flex: 1; }
+.memory :is(input:not([type=checkbox]), textarea, select, button, .mem-file) {
+  font: inherit; color: inherit; border-radius: 7px; padding: 6px 8px;
+  border: 1px solid var(--st-line); background: var(--st-deep); min-width: 0;
+}
+.memory :is(input:not([type=checkbox]), textarea, select) { width: 100%; }
+.memory .mem-row input:not([type=checkbox]) { flex: 1; min-width: 80px; }
+.memory .mem-row select { width: auto; max-width: 52%; }
+.memory textarea { resize: vertical; }
+.memory :is(button, summary, .mem-file) { cursor: pointer; }
+.memory button, .memory .mem-file { color: var(--st-muted); background: var(--st-elev); }
+.memory :is(button, .mem-file):hover { color: var(--st-paper); border-color: var(--st-trace); }
+.memory button[aria-pressed=true] { background: var(--st-trace-glow); color: var(--st-paper); border-color: var(--st-line-strong); }
+.memory button.mem-primary { background: var(--st-trace); color: var(--st-night); font-weight: 600; }
+.memory button.mem-danger { color: var(--st-err); }
+.memory :disabled { opacity: .55; cursor: default; }
+.memory nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.memory nav button { padding: 6px 0; }
+.memory .mem-context { color: var(--st-trace); }
+.memory .mem-context > :not(summary) { margin-top: 6px; }
+.memory article { background: var(--st-panel-2); border: 1px solid var(--st-line); border-radius: 10px; padding: 10px; }
+.memory article :is(section, .mem-row), .memory .mem-tools { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-line); }
+.memory article button { font-size: 11px; padding: 4px 6px; }
+.memory .mem-file { position: relative; overflow: hidden; }
+.memory .mem-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.memory .mem-file:focus-within { outline: 2px solid var(--st-trace); }
+
+#studio-view[data-sandbox] :is(#btn-open-setup, #btn-agent-dock, #top-blender-badge, .stage-delete,
+  [data-mode="blender_live"], [data-mode="turnaround2d"]) { display: none; }
+.memory-intro { padding: 14px; line-height: 1.7; color: var(--st-muted); font-size: 12px; }
+.memory-intro h3 { color: var(--st-trace); font-size: 14px; }
+.memory-intro p { margin-top: 8px; }

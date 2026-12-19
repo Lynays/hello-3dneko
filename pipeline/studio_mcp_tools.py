@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+from neko_sandbox.studio import MEMORY_SPECS, TOOLS as MEMORY_TOOLS
 from pipeline.studio_glossary import search_glossary
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -367,6 +368,7 @@ def _opt_bool(args: dict[str, Any], key: str, default: bool | None = None) -> bo
 # ---------------------------------------------------------------------------
 
 MCP_TOOL_SPECS: list[dict[str, Any]] = [
+    *MEMORY_SPECS,
     {
         "name": "studio_get_state",
         "description": (
@@ -1267,6 +1269,7 @@ def _tool_read_skill_node(manager: Any, args: dict[str, Any]) -> dict[str, Any]:
 
 
 TOOL_HANDLERS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {
+    **{name: (lambda manager, args, key=name: manager.memory.tool(key, args)) for name in MEMORY_TOOLS},
     "studio_get_state": _tool_get_state,
     "studio_list_tickets": _tool_list_tickets,
     "studio_add_log": _tool_add_log,

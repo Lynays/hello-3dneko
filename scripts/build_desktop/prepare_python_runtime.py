@@ -27,6 +27,8 @@ PINNED_PACKAGES = (
 
 BACKEND_WHITELIST_DIRS = (
     "pipeline",
+    "neko_sandbox",
+    "frontend_dist",
     "gre",
     "templates",
     "skills",

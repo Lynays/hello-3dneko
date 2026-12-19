@@ -27,6 +27,7 @@ from pipeline.studio_server import StudioStateManager, _split_cli, create_studio
 
 EXPECTED_MCP_TOOLS = frozenset(
     {
+        "neko_context", "neko_recall", "neko_propose", "neko_task_pack",
         "studio_get_state",
         "studio_list_tickets",
         "studio_add_log",

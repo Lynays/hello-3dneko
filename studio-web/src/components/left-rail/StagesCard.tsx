@@ -509,7 +509,7 @@ export function StagesCard() {
                   type="button"
                   className="btn stage-delete"
                   aria-label={`${t('stageDelete')}: ${rawTitle}`}
-                  disabled={stageLocked || stages.length <= 1}
+                  disabled={serverState?.memory_sandbox || stageLocked || stages.length <= 1}
                   title={stages.length <= 1 ? t('stageDeleteLast') : ''}
                   onClick={() => openDelete(s.id)}
                 >

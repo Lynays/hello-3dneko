@@ -295,7 +295,7 @@ def make_handler(
             if path == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.3.4"},
+                    {"ok": True, "status": "ok", "service": "hello-3dneko-studio", "version": "0.4.0"},
                 )
                 return
 
@@ -503,6 +503,8 @@ def make_handler(
                             {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
                         )
                         return
+                    if manager.memory.enabled and self.client_address[0] not in ("127.0.0.1", "::1"):
+                        return self._send_json(403, {"error": "Local workspace only"})
                     rpc_resp = manager.handle_mcp_rpc(body)
                     if rpc_resp is None:
                         self.send_response(HTTPStatus.NO_CONTENT)
@@ -513,6 +515,33 @@ def make_handler(
                         return
                     self._send_json(HTTPStatus.OK, rpc_resp)
                     return
+
+                if path in ("/api/memory", "/api/memory/import"):
+                    from neko_sandbox.studio import LIMIT
+
+                    if self.client_address[0] not in ("127.0.0.1", "::1"):
+                        self.close_connection = True
+                        return self._send_json(403, {"error": "Local workspace only"})
+                    if self.headers.get("Origin") and not _resolve_token():
+                        parsed_origin = urllib.parse.urlsplit(self.headers["Origin"])
+                        if parsed_origin.netloc != self.headers.get("Host"):
+                            self.close_connection = True
+                            return self._send_json(403, {"error": "Memory requires same origin"})
+
+                    size = int(self.headers.get("Content-Length", "0"))
+                    upload = path.endswith("/import")
+                    if not 0 < size <= (LIMIT if upload else 1024 * 1024):
+                        self.close_connection = True
+                        raise ValueError("Invalid memory request size")
+                    if upload:
+                        result = manager.memory.import_glb(self.rfile.read(size))
+                    else:
+                        body = self._read_json()
+                        op = body.pop("op")
+                        result = manager.memory.action(op, body)
+                        if op in ("enable", "disable"):
+                            manager.broadcast("state", manager.snapshot_state())
+                    return self._send_json(HTTPStatus.OK, result)
 
                 body = self._read_json()
 
