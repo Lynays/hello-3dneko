@@ -154,7 +154,9 @@ function renderMonitor(S) {
         const pipeline = isPipeline(job);
         const pct = pipeline ? null : computePercent(job);
         const phase = (job.progress && (job.progress.detail || job.progress.phase)) || job.status;
-        const canCancel = job.status === 'running' && (!pipeline || phase !== 'cancelling');
+        const canCancel = pipeline
+          ? (job.status === 'running' && phase !== 'cancelling' && job.can_cancel !== false)
+          : job.can_cancel === true;
         const canResume = job.status === 'interrupted_recoverable' && job.external_id;
         const outAsset = job.output_asset || (job.result && job.result.primary_asset) || '';
         return `
@@ -198,6 +200,8 @@ function renderMonitor(S) {
             if (response.cancel_requested && response.job) {
               const current = ui.serverState?.active_jobs?.find((j) => j.id === id) || state.accepted;
               if (current?.id === id && current.status === 'running') current.progress = response.job.progress;
+            } else if (response.cancelled === false) {
+              toast(isEn ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
             }
           }
           catch (e) { toast(tr(e.message), true); }

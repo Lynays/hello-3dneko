@@ -296,23 +296,85 @@ function mat4LookAt(eye, target, up) {
 /**
  * Lightweight zero-dependency GLB 2.0 parser -> flattened triangle mesh arrays for WebGL2.
  */
+// glTF stores column-major matrices, with local transforms composed as T * R * S.
+function nodeMatrix(node) {
+  if (node.matrix) return node.matrix;
+  const [x, y, z, w] = node.rotation || [0, 0, 0, 1];
+  const [a, b, c] = node.scale || [1, 1, 1];
+  return [
+    a*(1-2*y*y-2*z*z), a*2*(x*y+z*w), a*2*(x*z-y*w), 0,
+    b*2*(x*y-z*w), b*(1-2*x*x-2*z*z), b*2*(y*z+x*w), 0,
+    c*2*(x*z+y*w), c*2*(y*z-x*w), c*(1-2*x*x-2*y*y), 0,
+    ...(node.translation || [0, 0, 0]), 1,
+  ];
+}
+
+function forEachMeshInstance(doc, draw) {
+  const nodes = doc.nodes || [];
+  if (!nodes.length && !doc.scenes?.length) {
+    doc.meshes.forEach((mesh, i) => draw(mesh, i, nodeMatrix({})));
+    return;
+  }
+  const children = new Set(nodes.flatMap(n => n.children || []));
+  const roots = doc.scenes?.length ? doc.scenes[doc.scene ?? 0]?.nodes || []
+    : nodes.map((_, i) => i).filter(i => !children.has(i));
+  const visited = new Set();
+  function visit(i, parent) {
+    if (!nodes[i] || visited.has(i)) throw new Error('Invalid GLB node hierarchy');
+    visited.add(i);
+    const node = nodes[i];
+    const local = nodeMatrix(node);
+    const world = local.map((_, j) => {
+      const row = j % 4, col = j - row;
+      return parent[row]*local[col] + parent[row+4]*local[col+1]
+        + parent[row+8]*local[col+2] + parent[row+12]*local[col+3];
+    });
+    if (node.mesh != null) draw(doc.meshes[node.mesh], node.mesh, world);
+    for (const child of node.children || []) visit(child, world);
+  }
+  for (const root of roots) visit(root, nodeMatrix({}));
+}
+
+function transformVectors(values, m, normal = false) {
+  const out = new Float32Array(values.length);
+  // Inverse transpose for normals, including nonuniform scale and reflected nodes.
+  if (normal) {
+    const [a,b,c,,d,e,f,,g,h,i] = m;
+    const det = a*(e*i-f*h) + b*(f*g-d*i) + c*(d*h-e*g);
+    if (!det) return null;
+    m = [e*i-f*h, f*g-d*i, d*h-e*g, 0, c*h-b*i, a*i-c*g, b*g-a*h, 0,
+      b*f-c*e, c*d-a*f, a*e-b*d, 0, 0, 0, 0].map(v => v / det);
+  }
+  for (let j = 0; j < values.length; j += 3) {
+    const x = values[j], y = values[j+1], z = values[j+2];
+    for (let k = 0; k < 3; k++) {
+      out[j+k] = m[k]*x + m[k+4]*y + m[k+8]*z + m[k+12];
+      if (!Number.isFinite(out[j+k])) throw new Error('Non-finite GLB vertex');
+    }
+  }
+  return out;
+}
+
 export function parseGlbBinary(arrayBuffer) {
   const dv = new DataView(arrayBuffer);
-  if (arrayBuffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) {
+  if (arrayBuffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67 ||
+      dv.getUint32(4, true) !== 2 || dv.getUint32(8, true) !== arrayBuffer.byteLength) {
     throw new Error('Not a valid GLB 2.0 binary');
   }
   let offset = 12;
   let gltf = null;
-  let binStart = 0;
+  let binStart = 0, binLength = 0;
   while (offset + 8 <= arrayBuffer.byteLength) {
     const chunkLen = dv.getUint32(offset, true);
     const chunkType = dv.getUint32(offset + 4, true);
     offset += 8;
+    if (offset + chunkLen > arrayBuffer.byteLength) throw new Error('Truncated GLB chunk');
     if (chunkType === 0x4e4f534a) {
       const jsonBytes = new Uint8Array(arrayBuffer, offset, chunkLen);
       gltf = JSON.parse(new TextDecoder('utf-8').decode(jsonBytes));
     } else if (chunkType === 0x004e4942) {
       binStart = offset;
+      binLength = chunkLen;
     }
     offset += chunkLen;
   }
@@ -320,16 +382,45 @@ export function parseGlbBinary(arrayBuffer) {
     throw new Error('GLB missing meshes or binary chunk');
   }
 
-  const readAccessor = (idx) => {
-    const acc = gltf.accessors[idx];
-    const bv = gltf.bufferViews[acc.bufferView];
-    const byteOffset = binStart + (bv.byteOffset || 0) + (acc.byteOffset || 0);
-    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type] || 1;
-    const count = acc.count * comps;
-    if (acc.componentType === 5126) return new Float32Array(arrayBuffer, byteOffset, count);
-    if (acc.componentType === 5123) return new Uint16Array(arrayBuffer, byteOffset, count);
-    if (acc.componentType === 5125) return new Uint32Array(arrayBuffer, byteOffset, count);
-    return new Uint8Array(arrayBuffer, byteOffset, count);
+  const readView = (idx) => {
+    const view = gltf.bufferViews?.[idx];
+    const offset = view?.byteOffset ?? 0;
+    if (!view || (view.buffer ?? 0) !== 0 || !Number.isInteger(offset) || offset < 0 ||
+        !Number.isInteger(view.byteLength) || view.byteLength < 0 || offset + view.byteLength > binLength) {
+      throw new Error('Invalid or external GLB buffer view');
+    }
+    return view;
+  };
+  const readAccessor = (idx, type) => {
+    const acc = gltf.accessors?.[idx];
+    if (!acc || acc.type !== type || acc.sparse) throw new Error('Unsupported GLB accessor');
+    const bv = readView(acc.bufferView);
+    const ArrayType = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array,
+      5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[acc.componentType];
+    if (!ArrayType) throw new Error('Unsupported GLB component type');
+    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3 }[type];
+    const width = ArrayType.BYTES_PER_ELEMENT;
+    const stride = bv.byteStride ?? (width * comps);
+    const start = acc.byteOffset ?? 0;
+    if (!Number.isInteger(acc.count) || acc.count <= 0 || !Number.isInteger(start) || start < 0 ||
+        !Number.isInteger(stride) || stride < width * comps || stride % width ||
+        start + (acc.count - 1) * stride + width * comps > bv.byteLength) {
+      throw new Error('GLB accessor outside its buffer view');
+    }
+    const step = stride / width;
+    const data = new ArrayType(arrayBuffer, binStart + (bv.byteOffset || 0) + start,
+      (acc.count - 1) * step + comps);
+    if (step === comps && !acc.normalized) return data;
+    const result = new Float32Array(acc.count * comps);
+    const max = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[acc.componentType];
+    if (acc.normalized && !max) throw new Error('Invalid GLB normalization');
+    for (let i = 0; i < acc.count; i++) {
+      for (let k = 0; k < comps; k++) {
+        const v = data[i * step + k];
+        result[i * comps + k] = acc.normalized ? Math.max(-1, v / max) : v;
+      }
+    }
+    return result;
   };
 
   const pos = [];
@@ -345,7 +436,7 @@ export function parseGlbBinary(arrayBuffer) {
   // Parse embedded GLB materials & image blobs for Full Textured PBR rendering
   const imageBlobs = (gltf.images || []).map((img) => {
     if (img.bufferView === undefined) return null;
-    const bv = gltf.bufferViews[img.bufferView];
+    const bv = readView(img.bufferView);
     const start = binStart + (bv.byteOffset || 0);
     const bytes = new Uint8Array(arrayBuffer, start, bv.byteLength);
     return new Blob([bytes.slice()], { type: img.mimeType || 'image/png' });
@@ -368,13 +459,17 @@ export function parseGlbBinary(arrayBuffer) {
     };
   });
 
-  gltf.meshes.forEach((mesh, meshIdx) => {
+  forEachMeshInstance(gltf, (mesh, meshIdx, world) => {
     (mesh.primitives || []).forEach((prim) => {
-      if (prim.attributes?.POSITION === undefined) return;
-      const pArr = readAccessor(prim.attributes.POSITION);
-      const nArr = prim.attributes?.NORMAL !== undefined ? readAccessor(prim.attributes.NORMAL) : null;
-      const uvArr = prim.attributes?.TEXCOORD_0 !== undefined ? readAccessor(prim.attributes.TEXCOORD_0) : null;
-      const idxArr = prim.indices !== undefined ? readAccessor(prim.indices) : null;
+      if (prim.attributes?.POSITION === undefined || (prim.mode ?? 4) !== 4) return;
+      const pArr = transformVectors(readAccessor(prim.attributes.POSITION, 'VEC3'), world);
+      const nArr = prim.attributes.NORMAL != null
+        ? transformVectors(readAccessor(prim.attributes.NORMAL, 'VEC3'), world, true) : null;
+      const uvArr = prim.attributes.TEXCOORD_0 != null ? readAccessor(prim.attributes.TEXCOORD_0, 'VEC2') : null;
+      const idxArr = prim.indices != null ? readAccessor(prim.indices, 'SCALAR') : null;
+      if ((nArr && nArr.length !== pArr.length) || (uvArr && uvArr.length / 2 !== pArr.length / 3) ||
+          (idxArr && !(idxArr instanceof Uint8Array || idxArr instanceof Uint16Array || idxArr instanceof Uint32Array)) ||
+          (idxArr ? idxArr.length % 3 : pArr.length % 9)) throw new Error('Invalid GLB triangle data');
       const triCount = idxArr ? Math.floor(idxArr.length / 3) : Math.floor(pArr.length / 9);
       const partId = meshIdx % 4;
       const firstVertex = pos.length / 3;
@@ -382,6 +477,7 @@ export function parseGlbBinary(arrayBuffer) {
         const i0 = idxArr ? idxArr[t * 3] : t * 3;
         const i1 = idxArr ? idxArr[t * 3 + 1] : t * 3 + 1;
         const i2 = idxArr ? idxArr[t * 3 + 2] : t * 3 + 2;
+        if (Math.max(i0, i1, i2) >= pArr.length / 3) throw new Error('GLB index out of range');
         const p0 = [pArr[i0 * 3], pArr[i0 * 3 + 1], pArr[i0 * 3 + 2]];
         const p1 = [pArr[i1 * 3], pArr[i1 * 3 + 1], pArr[i1 * 3 + 2]];
         const p2 = [pArr[i2 * 3], pArr[i2 * 3 + 1], pArr[i2 * 3 + 2]];

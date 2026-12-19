@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -248,10 +249,42 @@ class StudioJobs(StudioPipelineActions):
 
     _RETOPO_NON_TERMINAL_PHASES = frozenset({"queued", "initializing", "baseline_ready", "running_iteration"})
 
+    def _bind_stage_asset_locked(self, stage: dict[str, Any], path: str) -> None:
+        # A new export can overwrite the same file. Invalidate even on a same-path rebind.
+        stage.update(asset_path=path, asset_revision=uuid.uuid4().hex, latest_render=None, latest_triage=None)
+        for kind in ("blender_preview", "triage"):
+            self._latest_stage_jobs.pop((id(stage), kind), None)
+
+    def _publish_stage_result_locked(
+        self, stage: dict[str, Any], job: dict[str, Any], updates: dict[str, Any]
+    ) -> bool:
+        # Presets can reuse stage IDs. A draft keeps the original stage object alive.
+        key = (id(stage), job["kind"])
+        if self._latest_stage_jobs.get(key) != job["id"]:
+            return False
+        before = stage.copy()
+        try:
+            stage.update(updates)
+            self._save_persisted()
+        except Exception:
+            stage.clear()
+            stage.update(before)
+            raise
+        self._latest_stage_jobs.pop(key)
+        if "asset_path" in updates:
+            self._latest_stage_jobs.pop((id(stage), "triage"), None)
+        return True
+
+    def _forget_stage_job_locked(self, job_id: str) -> None:
+        for key, value in list(self._latest_stage_jobs.items()):
+            if value == job_id:
+                del self._latest_stage_jobs[key]
+
     def _fail_stage_job(self, job: dict[str, Any], error_msg: str = "") -> None:
         with self._lock:
             if job.get("status") not in {"queued", "running"}:
                 return
+            self._forget_stage_job_locked(job["id"])
             job["status"] = "failed"
             job["finished_at"] = now_iso()
             if error_msg:
@@ -365,6 +398,7 @@ class StudioJobs(StudioPipelineActions):
                 "log_tail": [],
             }
             self.jobs[run_id] = job
+            self._latest_stage_jobs[id(preview_stage), job["kind"]] = run_id
 
         resolved_input: Path | None = None
         try:
@@ -416,6 +450,14 @@ class StudioJobs(StudioPipelineActions):
 
         def _worker() -> dict[str, Any]:
             try:
+                return _collect_preview()
+            except Exception as exc:
+                self._fail_stage_job(job, str(exc))
+                self.add_log("ERROR", f"[{run_id}] Blender preview failed: {exc}")
+                raise
+
+        def _collect_preview() -> dict[str, Any]:
+            try:
                 assert proc.stdout is not None
                 try:
                     for raw in proc.stdout:
@@ -447,10 +489,19 @@ class StudioJobs(StudioPipelineActions):
             report_file = out_dir / "preview_report.json"
             if rc == 0 and report_file.is_file():
                 report = json.loads(report_file.read_text(encoding="utf-8"))
-                urls = {
-                    k: f"/api/renders/{run_id}/{fname}"
-                    for k, fname in report.get("renders", {}).items()
-                }
+                views = report.get("renders") if isinstance(report, dict) else None
+                if not isinstance(views, dict) or not 1 <= len(views) <= 32 or report.get("ok") is False:
+                    raise ValueError("Blender preview report contains no usable views")
+                if not isinstance(report.get("summary", {}), dict):
+                    raise ValueError("Invalid Blender preview summary")
+                urls = {}
+                for angle, filename in views.items():
+                    if not re.fullmatch(r"[a-z0-9_]+", angle) or filename != f"preview_{angle}.png":
+                        raise ValueError(f"Invalid preview filename for {angle}")
+                    image = out_dir / filename
+                    if not image.is_file() or image.stat().st_size == 0:
+                        raise ValueError(f"Missing preview image: {filename}")
+                    urls[angle] = f"/api/renders/{run_id}/{filename}"
                 render_bundle = {
                     "run_id": run_id,
                     "source": report.get("source"),
@@ -469,29 +520,35 @@ class StudioJobs(StudioPipelineActions):
                     self.blender_info["last_probe_at"] = now_iso()
                     # Render telemetry belongs to the photo set, never to the workflow gate.
                     # Keep the original stage even when the user switches presets mid-render.
+                    updates = {"latest_render": render_bundle}
                     if resolved_input is not None:
-                        preview_stage["asset_path"] = str(resolved_input)
                         trusted = getattr(self, "_trusted_asset_dirs", None)
                         if isinstance(trusted, list) and resolved_input.parent not in trusted:
                             trusted.append(resolved_input.parent)
-                    preview_stage["latest_render"] = render_bundle
+                        if str(resolved_input) != preview_stage.get("asset_path"):
+                            updates.update(asset_path=str(resolved_input), asset_revision=uuid.uuid4().hex, latest_triage=None)
+                    published = self._publish_stage_result_locked(preview_stage, job, updates)
+                    job["published"] = published
                     job["status"] = "completed"
                     job["finished_at"] = now_iso()
                     job["progress"] = {"phase": "completed", "res": res_i, "samples": samples_i}
                     job["result"] = render_bundle
                     job["error"] = None
-                    self._save_persisted()
+                destination = "已回传舞台" if published else "仅保留在任务结果，舞台资产或请求已更新"
                 self.add_log(
                     "BLENDER",
-                    f"[{run_id}] 无头渲染完成（{report.get('elapsed_seconds')}s · {report.get('summary', {}).get('face_count', 0)} 面 · {report.get('cycles_device')}），{len(urls)} 张实拍图已回传视口",
+                    f"[{run_id}] 无头渲染完成（{report.get('elapsed_seconds')}s · "
+                    f"{report.get('summary', {}).get('face_count', 0)} 面 · {report.get('cycles_device')}），"
+                    f"{len(urls)} 张实拍图{destination}",
                 )
-                if self.stages.get(sid) is preview_stage and self.active_stage == sid:
+                if (published and self.stages.get(sid) is preview_stage and self.active_stage == sid
+                        and preview_stage.get("latest_render") is render_bundle):
                     self.broadcast("render_complete", {"stage_id": sid, "render": render_bundle})
                 self.broadcast("state", self.snapshot_state())
                 return render_bundle
 
-            self._fail_stage_job(job, f"Blender render failed with exit code {rc}")
-            self.add_log("ERROR", f"[{run_id}] 无头 Blender 渲染退出码 {rc}")
+            if rc == 0:
+                raise RuntimeError("Blender exited without preview_report.json")
             raise RuntimeError(f"Blender render failed with exit code {rc}")
 
         if sync:
@@ -535,6 +592,8 @@ class StudioJobs(StudioPipelineActions):
                 "log_tail": [],
             }
             self.jobs[run_id] = job
+            triage_stage = self.stages[sid]
+            self._latest_stage_jobs[id(triage_stage), job["kind"]] = run_id
 
         try:
             resolved_input = _validate_asset_path(raw_input)
@@ -560,14 +619,14 @@ class StudioJobs(StudioPipelineActions):
                     work_dir=out_dir,
                 )
                 with self._lock:
-                    if sid in self.stages:
-                        self.stages[sid]["latest_triage"] = summary
+                    job["published"] = self._publish_stage_result_locked(
+                        triage_stage, job, {"latest_triage": summary}
+                    )
                     job["status"] = "completed"
                     job["finished_at"] = now_iso()
                     job["progress"] = {"phase": "completed", "mesh_count": summary["mesh_count"]}
                     job["result"] = summary
                     job["error"] = None
-                    self._save_persisted()
                     job_copy = self._sanitize_job(job)
                 self.add_log(
                     "TRIAGE",
@@ -916,6 +975,7 @@ class StudioJobs(StudioPipelineActions):
             poll_fn = getattr(proc, "poll", None)
             if callable(poll_fn) and poll_fn() is not None:
                 return False
+            self._forget_stage_job_locked(job_id)
             job["status"] = "cancelled"
             job["finished_at"] = now_iso()
             progress = job.get("progress")

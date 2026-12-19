@@ -117,12 +117,13 @@ function renderRightRail(S, st) {
   }
 
   // Running job pill & cancel button
-  const running = (S.active_jobs || []).find((j) => j.status === 'running');
+  const jobs = S.active_jobs || [];
+  const running = jobs.find((j) => j.can_cancel) || jobs.find((j) => j.status === 'running');
   const cancelBtn = $('btn-cancel-job');
   const runPill = $('running-job-pill');
   if (running) {
     const isCancelling = running.source === 'pipeline_action' && running.progress?.phase === 'cancelling';
-    cancelBtn?.classList.toggle('hidden', isCancelling);
+    cancelBtn?.classList.toggle('hidden', isCancelling || !running.can_cancel);
     if (cancelBtn) {
       cancelBtn.dataset.jid = running.id;
       cancelBtn.disabled = isCancelling;
@@ -219,7 +220,11 @@ export function initRightRail() {
     if (!jid || btn.disabled) return;
     btn.disabled = true;
     try {
-      await StudioAPI.cancelJob(jid);
+      const response = await StudioAPI.cancelJob(jid);
+      if (!response.cancel_requested && response.cancelled === false) {
+        toast(ui.lang === 'en' ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
+        btn.disabled = false;
+      }
     } catch (e) {
       toast(t(e.message), true);
       btn.disabled = false;

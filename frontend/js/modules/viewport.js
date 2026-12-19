@@ -17,7 +17,10 @@ import { WebGL2StudioViewport } from './webgl_viewport.js';
 
 let glViewport = null;
 let glInitFailed = false;
-let lastLoadedStageAsset = '';
+let stageKey = '';
+let loadVersion = 0;
+let stageLoad = null;
+let stageLoadState = 'idle';
 let lastLocalGlb = null;
 
 function ensureWebGL() {
@@ -34,23 +37,58 @@ function ensureWebGL() {
   }
 }
 
+function cancelMeshLoad() {
+  loadVersion++;
+  stageLoad?.abort();
+  stageLoad = null;
+}
+
+function clearViewportMesh() {
+  cancelMeshLoad();
+  glViewport?.clearMesh();
+  lastLocalGlb = null;
+  ui.emptyOverlayDismissed = false;
+  ui.focusUnitPart = -1;
+}
+
+function syncStageMesh(S, st) {
+  const key = JSON.stringify([S.workflow_preset, st?.id, st?.asset_path, st?.asset_revision]);
+  if (stageKey !== key) {
+    stageKey = key;
+    clearViewportMesh();
+    stageLoadState = 'idle';
+  }
+  if (ui.mode !== 'viewport3d') {
+    if (stageLoadState === 'failed') stageLoadState = 'idle';
+    return;
+  }
+  if (stageLoadState === 'idle' && /\.glb$/i.test(st?.asset_path || '')) {
+    maybeLoadStageGlb(st);
+  }
+}
+
 async function maybeLoadStageGlb(st) {
-  if (!st || !st.asset_path || !String(st.asset_path).toLowerCase().endsWith('.glb')) return;
-  const key = `${st.id}:${st.asset_path}`;
-  if (key === lastLoadedStageAsset) return;
   const vp = ensureWebGL();
   if (!vp) return;
-  lastLoadedStageAsset = key;
+  const version = ++loadVersion;
+  stageLoad = new AbortController();
+  stageLoadState = 'loading';
   try {
-    const res = await fetch(`/api/stage/glb/${encodeURIComponent(st.id)}`);
-    if (!res.ok) return;
+    const res = await fetch('/api/stage/glb/' + encodeURIComponent(st.id), {
+      signal: stageLoad.signal, cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = await res.arrayBuffer();
-    const label = vp.loadGlbArrayBuffer(buf, st.asset_path.split(/[\\/]/).pop() || 'stage.glb');
-    if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
-    syncSliders();
+    if (version !== loadVersion) return;
+    vp.loadGlbArrayBuffer(buf, st.asset_path.split(/[\\/]/).pop());
+    stageLoadState = 'loaded';
     render3DChrome();
-  } catch {
-    // Keep procedural R0 modular sleeve assembly if stage asset is not readable
+  } catch (err) {
+    if (version !== loadVersion) return;
+    stageLoadState = 'failed';
+    toast((ui.lang === 'en' ? 'GLB preview failed: ' : 'GLB 预览失败：') + err.message, true);
+  } finally {
+    if (version === loadVersion) stageLoad = null;
   }
 }
 
@@ -103,9 +141,10 @@ function renderGallery(S, st) {
   $('live-download').disabled = $('live-archive').disabled = !live;
   const boundPath = String(st.asset_path || '').trim();
   const boundName = boundPath ? (boundPath.split(/[\\/]/).pop() || 'model.glb') : '';
-  const hasModel = Boolean(boundPath || lastLocalGlb);
-  const modelName = boundName || lastLocalGlb?.name || '';
   for (const id of ['live-download-model', 'btn-v3d-download-model']) {
+    const local = id === 'btn-v3d-download-model' && lastLocalGlb;
+    const modelName = local?.name || boundName;
+    const hasModel = Boolean(modelName);
     const btn = $(id);
     if (!btn) continue;
     btn.textContent = en ? 'Download Model' : '下载模型';
@@ -168,23 +207,23 @@ async function exportPhotoSet(all) {
   } catch (error) { toast(error.message, true); }
 }
 
-async function downloadCurrentModel() {
+async function downloadCurrentModel(event) {
   const st = getStage();
   const en = ui.lang === 'en';
   const boundPath = String(st?.asset_path || '').trim();
   try {
     let blob = null;
     let filename = 'model.glb';
-    if (boundPath && st?.id) {
+    if (event.currentTarget.id === 'btn-v3d-download-model' && lastLocalGlb) {
+      blob = lastLocalGlb;
+      filename = lastLocalGlb.name;
+    } else if (boundPath && st?.id) {
       const response = await fetch('/api/stage/asset/' + encodeURIComponent(st.id));
       if (!response.ok) {
         throw new Error(en ? 'Stage model file not found or unsupported format.' : '当前阶段的模型文件不存在或格式不支持下载');
       }
       blob = await response.blob();
       filename = boundPath.split(/[\\/]/).pop() || 'model.glb';
-    } else if (lastLocalGlb?.blob) {
-      blob = lastLocalGlb.blob;
-      filename = lastLocalGlb.name || 'model.glb';
     } else {
       toast(en ? 'No 3D model available to download on this stage yet.' : '当前阶段暂无可下载的 3D 模型', true);
       return;
@@ -346,7 +385,9 @@ export function startViewportLoop() {
 }
 
 function renderViewport(S, st) {
-  if (!S || !st) return;
+  if (!S) return;
+  syncStageMesh(S, st);
+  if (!st) return;
 
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('btn-active', b.dataset.mode === ui.mode));
   $('panel-blender-live')?.classList.toggle('hidden', ui.mode !== 'blender_live');
@@ -357,9 +398,6 @@ function renderViewport(S, st) {
 
   renderGallery(S, st);
 
-  if (ui.mode === 'viewport3d') {
-    maybeLoadStageGlb(st);
-  }
   renderPins();
   render3DChrome();
 }
@@ -367,7 +405,9 @@ function renderViewport(S, st) {
 export function initViewport() {
   StudioApp.openPinComposer = openPinComposer;
 
-  $('btn-quick-render')?.addEventListener('click', triggerBlenderRender);
+  $('btn-quick-render')?.addEventListener('click', () => {
+    triggerBlenderRender({ sourcePath: getStage()?.asset_path || undefined });
+  });
   document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => { ui.mode = b.dataset.mode; renderAll(); }));
   $('live-angle-tabs').addEventListener('click', e => {
     const btn = e.target.closest('[data-ang]');
@@ -401,18 +441,24 @@ export function initViewport() {
 
   const loadGlbFile = async (file) => {
     if (!file) return;
+    cancelMeshLoad();
+    const version = loadVersion;
+    stageLoadState = 'loading';
     try {
       const vp = ensureWebGL();
       if (!vp) throw new Error('WebGL2 context unavailable');
       const buf = await file.arrayBuffer();
-      const label = vp.loadGlbArrayBuffer(buf, file.name);
-      lastLocalGlb = { name: file.name, blob: new Blob([buf], { type: 'model/gltf-binary' }) };
-      if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
-      syncSliders();
-      renderViewport();
-      toast(`已加载 WebGL2 模型：${file.name}`);
+      if (version !== loadVersion) return;
+      vp.loadGlbArrayBuffer(buf, file.name);
+      lastLocalGlb = file;
+      stageLoadState = 'local';
+      renderAll();
+      toast((ui.lang === 'en' ? 'Loaded GLB: ' : '已加载 WebGL2 模型：') + file.name);
     } catch (err) {
+      if (version !== loadVersion) return;
+      stageLoadState = glViewport?.hasMesh() ? 'loaded' : 'idle';
       toast(err.message, true);
+      renderAll();
     }
   };
 
@@ -444,17 +490,12 @@ export function initViewport() {
   }
 
   $('btn-v3d-reset-mesh')?.addEventListener('click', () => {
-    const vp = ensureWebGL();
-    if (vp) vp.clearMesh();
+    clearViewportMesh();
+    stageLoadState = 'cleared';
     ui.targetYaw = 24;
     ui.targetPitch = 12;
     ui.zoom = 1.0;
-    ui.focusUnitPart = -1;
-    lastLoadedStageAsset = '';
-    lastLocalGlb = null;
-    ui.emptyOverlayDismissed = false;
-    syncSliders();
-    renderViewport();
+    renderAll();
     toast('已清空 3D 舞台');
   });
 
@@ -522,7 +563,8 @@ export function initViewport() {
   });
 
   $('btn-pin-save')?.addEventListener('click', async () => {
-    if (!ui.pendingPin) return;
+    const pin = ui.pendingPin;
+    if (!pin) return;
     const note = $('pin-note').value.trim();
     if (!note) { $('pin-note').focus(); return; }
     try {
@@ -536,6 +578,7 @@ export function initViewport() {
         y: ui.pendingPin.y,
         note,
       });
+      if (ui.pendingPin !== pin) return;
       ui.pendingPin = null;
       $('pin-note').value = '';
       $('pin-composer').classList.add('hidden');

@@ -63,7 +63,8 @@ class StudioViewsTests(unittest.TestCase):
                 # Empty stage returns 404
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"{base}/api/stage/asset/s1", timeout=5)
-                self.assertEqual(ctx.exception.code, 404)
+                with ctx.exception:
+                    self.assertEqual(ctx.exception.code, 404)
 
                 # Non-model extension is rejected with 404
                 secret = root / "notes.txt"
@@ -71,7 +72,8 @@ class StudioViewsTests(unittest.TestCase):
                 mgr.stages["s1"]["asset_path"] = str(secret)
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(f"{base}/api/stage/asset/s1", timeout=5)
-                self.assertEqual(ctx.exception.code, 404)
+                with ctx.exception:
+                    self.assertEqual(ctx.exception.code, 404)
 
                 # Valid .glb downloads cleanly with attachment Content-Disposition
                 glb = root / "wondersun_milk.glb"
