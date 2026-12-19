@@ -25,6 +25,7 @@ from pipeline.studio_mcp_tools import (
     DEFAULT_RETOPO_MIN_FACES,
     PYMESHLAB_OPERATIONS,
 )
+from pipeline.studio_pipeline_actions import ACTION_SOURCE, PipelineActionError, StudioPipelineActions
 
 PREVIEW_WORKER_SCRIPT = REPO_ROOT / "blender_scripts" / "studio_preview_worker.py"
 ALLOWED_ASSET_SUFFIXES = frozenset({".glb", ".gltf", ".blend"})
@@ -243,7 +244,7 @@ def _safe_run(fn) -> None:
         pass
 
 
-class StudioJobs:
+class StudioJobs(StudioPipelineActions):
     """Job operations against the state owned by StudioStateManager."""
 
     _RETOPO_NON_TERMINAL_PHASES = frozenset({"queued", "initializing", "baseline_ready", "running_iteration"})
@@ -371,6 +372,8 @@ class StudioJobs:
         blender_path = self._resolve_blender()
 
         with self._lock:
+            if self._busy_pipeline_action():
+                raise StageEditError("pipelineBusy")
             sid = str(stage_id).strip() if stage_id is not None and str(stage_id).strip() else self.active_stage
             if sid not in self.stages:
                 raise StageEditError("stageNotFound")
@@ -518,8 +521,12 @@ class StudioJobs:
                     # Render telemetry belongs to the photo set, never to the workflow gate.
                     # Keep the original stage even when the user switches presets mid-render.
                     updates = {"latest_render": render_bundle}
-                    if resolved_input is not None and str(resolved_input) != preview_stage.get("asset_path"):
-                        updates.update(asset_path=str(resolved_input), asset_revision=uuid.uuid4().hex, latest_triage=None)
+                    if resolved_input is not None:
+                        trusted = getattr(self, "_trusted_asset_dirs", None)
+                        if isinstance(trusted, list) and resolved_input.parent not in trusted:
+                            trusted.append(resolved_input.parent)
+                        if str(resolved_input) != preview_stage.get("asset_path"):
+                            updates.update(asset_path=str(resolved_input), asset_revision=uuid.uuid4().hex, latest_triage=None)
                     published = self._publish_stage_result_locked(preview_stage, job, updates)
                     job["published"] = published
                     job["status"] = "completed"
@@ -562,6 +569,8 @@ class StudioJobs:
         sync: bool = True,
     ) -> dict[str, Any]:
         with self._lock:
+            if self._busy_pipeline_action():
+                raise StageEditError("pipelineBusy")
             sid = str(stage_id).strip() if stage_id is not None and str(stage_id).strip() else self.active_stage
             if sid not in self.stages:
                 raise StageEditError("stageNotFound")
@@ -777,6 +786,8 @@ class StudioJobs:
             raise ValueError("Parameter 'dry_run' must be a boolean")
 
         with self._lock:
+            if self._busy_pipeline_action():
+                raise StageEditError("pipelineBusy")
             sid = str(stage_id).strip() if stage_id is not None and str(stage_id).strip() else self.active_stage
             if sid not in self.stages:
                 raise StageEditError("stageNotFound")
@@ -908,7 +919,7 @@ class StudioJobs:
                 kind_val = job.get("kind")
                 work_dir_str = str(job.get("work_dir") or "").strip()
                 max_iters_val = int((job.get("progress") or {}).get("max_iters") or job.get("max_iters") or 5)
-            if kind_val == "retopo" and work_dir_str:
+            if kind_val == "retopo" and work_dir_str and job.get("source") != ACTION_SOURCE:
                 progress = self._inspect_retopo_progress_safe(Path(work_dir_str), max_iters_val)
                 if progress is not None:
                     with self._lock:
@@ -933,7 +944,7 @@ class StudioJobs:
             selected_ids = matched_ids[-limit_i:]
             for jid in selected_ids:
                 job = self.jobs[jid]
-                if job.get("kind") == "retopo" and job.get("work_dir"):
+                if job.get("kind") == "retopo" and job.get("work_dir") and job.get("source") != ACTION_SOURCE:
                     max_iters_val = int((job.get("progress") or {}).get("max_iters") or job.get("max_iters") or 5)
                     retopo_targets.append((jid, Path(str(job["work_dir"])), max_iters_val))
 
@@ -951,6 +962,11 @@ class StudioJobs:
         return {"count": len(items), "jobs": items}
 
     def cancel_job(self, job_id: str) -> bool:
+        try:
+            if self.request_pipeline_cancel(job_id) is not None:
+                return True
+        except PipelineActionError:
+            return False
         with self._lock:
             proc = self._active_procs.get(job_id)
             job = self.jobs.get(job_id)

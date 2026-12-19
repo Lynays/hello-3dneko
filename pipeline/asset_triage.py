@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from .asset_ids import mesh_part_id
-from .config import DEFAULT_BLENDER_EXE
+from .config import DEFAULT_BLENDER_EXE, studio_progress
 from .retopo_backends import AUTOREMESHER_ROUTE, AutoRemesherAdapter, PyMeshLabAdapter
 from .sandbox import ShortPathWorkspace
 from .uv_backends import xatlas_available
@@ -75,6 +75,7 @@ def triage_asset(input_asset, output_dir, *, blender_exe=DEFAULT_BLENDER_EXE):
     output = Path(output_dir).resolve()
     with ShortPathWorkspace(output) as workspace:
         report_path = workspace.path("profile.json")
+        studio_progress("Inspecting mesh geometry and topology")
         ok, log = _run_blender(blender_exe, INSPECTOR_SCRIPT, [
             "--input", str(source), "--out-json", str(report_path), "--triage",
         ], workspace.path("triage.log"), timeout=300)
@@ -90,6 +91,7 @@ def triage_asset(input_asset, output_dir, *, blender_exe=DEFAULT_BLENDER_EXE):
         meshes = report["meshes"]
         if not meshes:
             raise ValueError("Asset contains no inspectable mesh parts")
+        studio_progress("Classifying parts and choosing retopology routes")
         parts = route_parts(meshes, backends)
         profile = {
             "schema_version": "2.1", "source_path": str(source), "available_backends": backends,

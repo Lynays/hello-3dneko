@@ -20,7 +20,7 @@ from typing import Any
 
 from .asset_triage import route_parts
 from .budget_allocator import allocate_object_budgets
-from .config import DEFAULT_BLENDER_EXE, REPO_ROOT, now_iso, require_blender
+from .config import DEFAULT_BLENDER_EXE, REPO_ROOT, now_iso, require_blender, studio_progress
 from .experiment_ledger import record_experiment
 from .knowledge_recall import apply_priors_to_candidates, load_strategy_priors
 from .retopo_backends import (
@@ -818,6 +818,7 @@ def run_closed_loop_retopo(
 
     # Step 1: Geometry Detector on raw model
     baseline_json = work_dir / "01_baseline_detector.json"
+    studio_progress("Inspecting the source mesh")
     ok_det, det_log = _run_blender(
         blender_exe,
         INSPECTOR_SCRIPT,
@@ -860,6 +861,7 @@ def run_closed_loop_retopo(
     best_attempt: dict[str, Any] | None = None
 
     for it in range(1, max_iterations + 1):
+        studio_progress(f"Planning retopology iteration {it}/{max_iterations}")
         try:
             strat_id, actions, rationale = agent_decide_repair_plan(
                 baseline_metrics,
@@ -976,6 +978,7 @@ def run_closed_loop_retopo(
         verdict = None
         val_json = iter_dir / "validation_verdict.json"
         if tk_ok and cand_glb.is_file():
+            studio_progress(f"Validating retopology iteration {it}/{max_iterations}")
             val_ok, _ = _run_blender(
                 blender_exe,
                 VALIDATOR_SCRIPT,

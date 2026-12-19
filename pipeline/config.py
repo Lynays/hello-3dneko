@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import string
+import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,6 +88,11 @@ DEFAULT_COMFY_KEY_FILE = _env_first(
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def studio_progress(message: str) -> None:
+    if os.environ.get("HELLO_3DNEKO_STUDIO_PROGRESS") == "1":
+        print(message, file=sys.stderr, flush=True)
 
 
 @dataclass

@@ -49,6 +49,7 @@ from pipeline.studio_agents import (
     probe_http_mcp_endpoint,
 )
 from pipeline.studio_http import SAFE_NAME_RE, UI_HTML_PATH, make_handler as _make_handler
+from pipeline.studio_pipeline_actions import ACTION_SOURCE
 from pipeline.studio_skills import (
     build_skill_repair_instruction,
     list_skill_nodes,
@@ -103,7 +104,7 @@ _MCP_READ_ONLY_TOOLS = frozenset(
 
 
 def _infer_job_category(kind: str) -> str:
-    if kind in ("blender_preview", "triage", "retopo"):
+    if kind in ("blender_preview", "triage", "retopo", "uv-bake"):
         return "blender_geom"
     if kind in ("turnaround_2d", "turnaround_slice"):
         return "turnaround_2d"
@@ -116,7 +117,7 @@ def _infer_job_provider(job: dict[str, Any]) -> str:
     if job.get("provider"):
         return str(job["provider"])
     kind = str(job.get("kind") or "")
-    if kind in ("blender_preview", "triage", "retopo"):
+    if kind in ("blender_preview", "triage", "retopo", "uv-bake"):
         return "blender"
     if job.get("agent_id"):
         return str(job["agent_id"])
@@ -530,6 +531,9 @@ class StudioStateManager(StudioJobs):
         self._sse_clients: list[queue.Queue[dict[str, Any]]] = []
         self._latest_stage_jobs: dict[tuple[int, str], str] = {}
         self._active_procs: dict[str, subprocess.Popen[str]] = {}
+        self._pipeline_worker: threading.Thread | None = None
+        self._pipeline_stopping = False
+        self._trusted_asset_dirs: list[Path] = []
 
         self.stages: dict[str, dict[str, Any]] = _default_stages()
         self.modular_units: list[dict[str, Any]] = []
@@ -815,18 +819,28 @@ class StudioStateManager(StudioJobs):
                         job["status"] = "interrupted_recoverable"
                     else:
                         job["status"] = "interrupted"
+                    if job.get("source") == ACTION_SOURCE:
+                        job["progress"] = {"phase": "interrupted"}
                 self.jobs[str(job["id"])] = job
         except Exception:
             pass
 
-    def _save_persisted_jobs(self) -> None:
+    def _save_persisted_jobs(self, *, strict: bool = False) -> None:
         try:
-            items = [self._sanitize_job(j, compact_log_limit=20) for j in list(self.jobs.values())[-40:]]
+            items = [self._sanitize_job(j, compact_log_limit=20) for j in self._recent_jobs(40)]
             tmp = self.jobs_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(self.jobs_file)
         except OSError:
-            pass
+            if strict:
+                raise
+
+    def _recent_jobs(self, limit: int) -> list[dict]:
+        jobs = list(self.jobs.values())[-limit:]
+        active = self._busy_pipeline_action()
+        if active and active not in jobs:
+            jobs = [*jobs[1:], active]
+        return jobs
 
     def get_circuit_breaker_status(self) -> dict[str, Any]:
         state = self.breaker._load()
@@ -1065,14 +1079,22 @@ class StudioStateManager(StudioJobs):
     def broadcast(self, event: str, data: dict[str, Any]) -> None:
         packet = {"event": event, "data": data}
         with self._lock:
-            dead = []
+            recovery = None
             for q in self._sse_clients:
                 try:
                     q.put_nowait(packet)
                 except queue.Full:
-                    dead.append(q)
-            for q in dead:
-                self._sse_clients.remove(q)
+                    # A slow browser needs the latest state, not a permanently silent connection.
+                    while True:
+                        try:
+                            q.get_nowait()
+                        except queue.Empty:
+                            break
+                    if recovery is None:
+                        recovery = {"event": "state", "data": self.snapshot_state()}
+                    q.put_nowait(recovery)
+                    if event not in ("state", "log"):
+                        q.put_nowait(packet)
 
     def add_log(self, tag: str, msg: str) -> dict[str, Any]:
         entry = {"ts": time.strftime("%H:%M:%S"), "tag": tag, "msg": msg}
@@ -1086,7 +1108,15 @@ class StudioStateManager(StudioJobs):
         with self._lock:
             cleaned = {k: copy.deepcopy(v) for k, v in job.items() if k != "proc"}
             proc = self._active_procs.get(job.get("id"))
-            cleaned["can_cancel"] = job.get("status") == "running" and proc is not None and proc.poll() is None
+            if job.get("source") == "pipeline_action":
+                phase = (job.get("progress") or {}).get("phase")
+                cleaned["can_cancel"] = (
+                    job.get("status") == "running"
+                    and phase != "cancelling"
+                    and (proc is None or proc.poll() is None)
+                )
+            else:
+                cleaned["can_cancel"] = job.get("status") == "running" and proc is not None and proc.poll() is None
         if compact_log_limit is not None and isinstance(cleaned.get("log_tail"), list):
             cleaned["log_tail"] = cleaned["log_tail"][-compact_log_limit:]
         kind = str(cleaned.get("kind") or "job")
@@ -1160,7 +1190,7 @@ class StudioStateManager(StudioJobs):
                 "last_handshake": copy.deepcopy(self.last_handshake),
                 "active_jobs": [
                     self._sanitize_job(job, compact_log_limit=SNAPSHOT_JOB_LOG_TAIL_LIMIT)
-                    for job in list(self.jobs.values())[-16:]
+                    for job in self._recent_jobs(16)
                 ],
             }
 
@@ -1357,6 +1387,8 @@ class StudioStateManager(StudioJobs):
             )
         with self._lock:
             if self.workflow_preset != pid:
+                if self._busy_pipeline_action():
+                    raise StageEditError("pipelineBusy")
                 previous = self.workflow_preset
                 fields = ("stages", "active_stage", "modular_units", "active_unit_id", "graph_layout")
                 current = {key: getattr(self, key) for key in fields}
@@ -1930,6 +1962,9 @@ class StudioStateManager(StudioJobs):
 
             if resolved_asset is not None:
                 self._bind_stage_asset_locked(stage, str(resolved_asset))
+                parent = resolved_asset.parent
+                if parent not in self._trusted_asset_dirs:
+                    self._trusted_asset_dirs.append(parent)
             if matched_snap is not None:
                 for sn in stage.get("snapshots", []):
                     sn["active"] = sn.get("id") == snap_id
@@ -3175,6 +3210,14 @@ class _StudioHTTPServer(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
 
+    def __init__(self, address, manager):
+        self.manager = manager
+        super().__init__(address, make_handler(manager))
+
+    def server_close(self):
+        self.manager.stop_pipeline_actions()
+        super().server_close()
+
 
 def create_studio_server(
     host: str = "127.0.0.1",
@@ -3184,7 +3227,7 @@ def create_studio_server(
 ) -> tuple[ThreadingHTTPServer, StudioStateManager]:
     ws = workspace_dir or Path(tempfile.gettempdir()) / "hello_3dneko_studio"
     manager = StudioStateManager(workspace_dir=ws, blender_exe=blender_exe)
-    server = _StudioHTTPServer((host, port), make_handler(manager))
+    server = _StudioHTTPServer((host, port), manager)
     connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     manager.server_url = f"http://{connect_host}:{server.server_port}"
     return server, manager

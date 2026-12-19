@@ -122,12 +122,17 @@ function renderRightRail(S, st) {
   const cancelBtn = $('btn-cancel-job');
   const runPill = $('running-job-pill');
   if (running) {
-    cancelBtn?.classList.toggle('hidden', !running.can_cancel);
-    if (cancelBtn) cancelBtn.dataset.jid = running.id;
+    const isCancelling = running.source === 'pipeline_action' && running.progress?.phase === 'cancelling';
+    cancelBtn?.classList.toggle('hidden', isCancelling || !running.can_cancel);
+    if (cancelBtn) {
+      cancelBtn.dataset.jid = running.id;
+      cancelBtn.disabled = isCancelling;
+    }
     runPill?.classList.remove('hidden');
     if (runPill) runPill.textContent = running.id;
   } else {
     cancelBtn?.classList.add('hidden');
+    if (cancelBtn) cancelBtn.disabled = false;
     runPill?.classList.add('hidden');
   }
 
@@ -209,11 +214,21 @@ export function initRightRail() {
     } catch (e) { toast(e.message, true); }
   });
 
-  $('btn-cancel-job')?.addEventListener('click', () => {
-    const jid = $('btn-cancel-job').dataset.jid;
-    if (jid) StudioAPI.cancelJob(jid).then(({ cancelled }) => {
-      if (!cancelled) toast(ui.lang === 'en' ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
-    }).catch((e) => toast(e.message, true));
+  $('btn-cancel-job')?.addEventListener('click', async () => {
+    const btn = $('btn-cancel-job');
+    const jid = btn?.dataset.jid;
+    if (!jid || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const response = await StudioAPI.cancelJob(jid);
+      if (!response.cancel_requested && response.cancelled === false) {
+        toast(ui.lang === 'en' ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
+        btn.disabled = false;
+      }
+    } catch (e) {
+      toast(t(e.message), true);
+      btn.disabled = false;
+    }
   });
 
   $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }).catch(err => toast(err.message, true)));

@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.config import DEFAULT_BLENDER_EXE, REPO_ROOT
+from pipeline.config import DEFAULT_BLENDER_EXE, REPO_ROOT, studio_progress
 from pipeline.experiment_ledger import record_experiment
 from pipeline.knowledge_recall import apply_priors_to_candidates, load_strategy_priors
 from pipeline.uv_backends import XATLAS_PADDING, XAtlasProfile, xatlas_available
@@ -490,6 +490,7 @@ def run_closed_loop_uv_bake(
 
     # Step 1: Check integrity of both inputs
     high_det_json = work_dir / "01_high_integrity.json"
+    studio_progress("Checking the high-poly reference and low-poly target")
     low_det_json = work_dir / "01_low_integrity.json"
     ok_h, log_h = _run_blender(
         blender_exe,
@@ -534,6 +535,7 @@ def run_closed_loop_uv_bake(
     }
 
     for it in range(1, max_iterations + 1):
+        studio_progress(f"Preparing UV and baking iteration {it}/{max_iterations}")
         try:
             strat_id, actions, rationale = agent_decide_uv_bake_plan(
                 baseline_low,

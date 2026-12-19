@@ -11,6 +11,7 @@ import {
   onRender,
   onSSE,
   renderAll,
+  t,
   toast,
   ui,
 } from '../core/store.js';
@@ -386,7 +387,7 @@ export function initModularWorkflow() {
       triggerFolioTransition();
       toast(ui.lang === 'en' ? 'Loaded Preset 2: Agent From-Scratch Modular Pipeline' : '已载入预设 2：Agent 平地起模（从零 7 步拼装）');
     } catch (e) {
-      toast(e.message, true);
+      toast(t(e.message), true);
     }
   });
 
@@ -519,7 +520,7 @@ export function initModularWorkflow() {
       inp.value = '';
       toast(`已加入 R0 最小建模单元：${name}`);
     } catch (e) {
-      toast(e.message, true);
+      toast(t(e.message), true);
     }
   });
 
@@ -535,7 +536,7 @@ export function initModularWorkflow() {
       });
       toast(nextAlert ? `已标记「${u.name}」为红区勘误` : `已标记「${u.name}」待复验`);
     } catch (e) {
-      toast(e.message, true);
+      toast(t(e.message), true);
     }
   });
 
