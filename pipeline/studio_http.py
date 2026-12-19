@@ -375,6 +375,17 @@ def make_handler(
                 )
                 return
 
+            if path == "/api/mcp/status":
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "mcp_host": manager.get_mcp_host_status(),
+                        "mcp_dispatch_hold": manager.mcp_dispatch_hold,
+                        "mcp_queue_len": len(manager.mcp_queue),
+                    },
+                )
+                return
+
             if path == "/api/mcp/activity":
                 qs = urllib.parse.parse_qs(parsed.query)
                 raw_limit = (qs.get("limit") or ["30"])[0]
@@ -506,6 +517,14 @@ def make_handler(
                     if manager.memory.enabled and self.client_address[0] not in ("127.0.0.1", "::1"):
                         return self._send_json(403, {"error": "Local workspace only"})
                     rpc_resp = manager.handle_mcp_rpc(body)
+                    if (not self.headers.get("X-Studio-Self-Probe")
+                            and isinstance(rpc_resp, dict) and "result" in rpc_resp):
+                        remote = f"{self.client_address[0]}:{self.client_address[1]}" if self.client_address else ""
+                        manager.record_external_mcp_hit(
+                            body,
+                            remote_addr=remote,
+                            user_agent=str(self.headers.get("User-Agent") or ""),
+                        )
                     if rpc_resp is None:
                         self.send_response(HTTPStatus.NO_CONTENT)
                         self.send_header("Cache-Control", "no-store")
@@ -515,6 +534,14 @@ def make_handler(
                         return
                     self._send_json(HTTPStatus.OK, rpc_resp)
                     return
+
+                if path in ("/api/modeling/verify", "/api/mcp/verify"):
+                    if self.client_address[0] not in ("127.0.0.1", "::1") or (
+                        self.headers.get("Origin") and not _resolve_token()
+                        and urllib.parse.urlsplit(self.headers["Origin"]).netloc != self.headers.get("Host")
+                    ):
+                        self.close_connection = True
+                        return self._send_json(403, {"error": "Verification requires local Studio"})
 
                 if path in ("/api/memory", "/api/memory/import"):
                     from neko_sandbox.studio import LIMIT
@@ -721,6 +748,16 @@ def make_handler(
                     self._send_json(HTTPStatus.OK, manager.set_mcp_dispatch_hold(bool(body.get("hold", False))))
                     return
 
+                if path == "/api/mcp/verify":
+                    self._send_json(
+                        HTTPStatus.OK,
+                        manager.verify_mcp_connection(
+                            server_name=str(body.get("server_name", "")),
+                            server_url=str(body.get("server_url", "")),
+                        ),
+                    )
+                    return
+
                 if path == "/api/graph/layout":
                     self._send_json(HTTPStatus.OK, manager.save_graph_layout(body if isinstance(body, dict) else {}))
                     return
@@ -751,6 +788,13 @@ def make_handler(
                             instruction=str(body.get("instruction", "")),
                             mode=str(body.get("mode", "dry_run")),
                         ),
+                    )
+                    return
+
+                if path == "/api/modeling/verify":
+                    self._send_json(
+                        HTTPStatus.OK,
+                        manager.verify_modeling_provider(str(body.get("provider", "hunyuan3d"))),
                     )
                     return
 

@@ -23,6 +23,7 @@ import mimetypes
 import os
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -60,6 +61,7 @@ class ModelingProvider(Protocol):
     name: str
 
     def probe(self) -> dict[str, Any]: ...
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]: ...
     def submit(self, req: ModelingRequest) -> dict[str, Any]: ...
     def poll(self, external_id: str, req: ModelingRequest) -> dict[str, Any]: ...
     def download(self, external_id: str, out_dir: Path, req: ModelingRequest) -> dict[str, Any]: ...
@@ -159,6 +161,20 @@ class RodinCliProvider:
             "env_hint": "HELLO_3DNEKO_HYPER3D_CMD (hyper3d CLI)",
             "description": "Local Hyper3D Rodin CLI (Gen-2.5 / BANG / Shell Rigging) with idempotent generation_id.",
         }
+
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        found = shutil.which(self.hyper3d_cmd)
+        if not found:
+            return _check("missing_credentials", "未找到 Hyper3D CLI，请检查命令路径。")
+        if Path(found).name.lower() not in ("hyper3d", "hyper3d.cmd", "hyper3d.exe", "hyper3d.bat"):
+            return _check("invalid_config", "请选择 Hyper3D CLI 可执行文件。")
+        proc = subprocess.run(
+            [found, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+        )
+        if proc.returncode:
+            return _check("cli_error", "Hyper3D CLI 启动失败。")
+        return _check("ok", "Hyper3D CLI 可用，仅验证本机程序，未验证云端账户。", check_scope="local_cli")
 
     def submit(self, req: ModelingRequest) -> dict[str, Any]:
         if req.action == "generate":
@@ -340,6 +356,32 @@ class Hunyuan3DProvider:
             ),
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        sid, skey = self._credentials()
+        if not sid or not skey:
+            return _check("missing_credentials", "请填写腾讯云 SecretId 和 SecretKey。")
+        url, host, region = self._endpoint_and_region()
+        payload = b'{"JobId":"0000000000000000000"}'
+        headers = _tc3_sign_headers(
+            secret_id=sid, secret_key=skey, service=self.service, host=host,
+            action="QueryHunyuanTo3DProJob", version=self.api_version, region=region,
+            payload_bytes=payload,
+        )
+        data = _read_probe(urllib.request.Request(url, data=payload, headers=headers), timeout)
+        response = data.get("Response")
+        if not isinstance(response, dict):
+            raise ValueError("Unexpected response")
+        error = response.get("Error")
+        if isinstance(error, dict):
+            code = str(error.get("Code", ""))
+            if code.startswith(("AuthFailure", "UnauthorizedOperation", "InvalidCredential")):
+                return _check("auth_error", "腾讯云签名无效或无查询权限。")
+            if code.split(".")[0] != "ResourceNotFound":
+                return _check("unverified", "混元 3D 已响应，但未能确认查询权限。")
+        elif not response.get("RequestId") or error is not None:
+            raise ValueError("Unexpected response")
+        return _check("ok", "混元 3D 已接受签名查询，未创建任务。")
+
     def _call_tc3(self, action: str, body: dict[str, Any], req: ModelingRequest, *, timeout: int = 60) -> dict[str, Any]:
         sid, skey = self._credentials()
         if not sid or not skey:
@@ -496,6 +538,9 @@ class Tripo3DProvider:
                 "image-to-model, text-to-model, and /tasks/{id} polling)."
             ),
         }
+
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        return _verify_balance(self._base_url() + "/account/balance", self._api_key(), timeout, tripo=True)
 
     def _upload_file(self, base: str, token: str, img_path: Path) -> str:
         content_type, body = _build_multipart_file_body("file", img_path)
@@ -657,6 +702,9 @@ class MeshyProvider:
             "description": "Meshy OpenAPI v2 (multi-image-to-3d, image-to-3d, and text-to-3d with PBR GLB export).",
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        return _verify_balance(self._base_url() + "/openapi/v2/balance", self._api_key(), timeout)
+
     def submit(self, req: ModelingRequest) -> dict[str, Any]:
         token = self._api_key()
         if not token:
@@ -798,6 +846,22 @@ class GenericHttp3DProvider:
             ),
         }
 
+    def verify_connection(self, timeout: float = 10.0) -> dict[str, Any]:
+        url = os.environ.get("HELLO_3DNEKO_3D_SUBMIT_URL", "").strip()
+        if not url:
+            return _check("missing_credentials", "请填写自建服务的提交地址。")
+        token = os.environ.get("HELLO_3DNEKO_3D_API_KEY", "").strip()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        req = urllib.request.Request(url, method="HEAD", headers=headers)
+        try:
+            _read_probe(req, timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (404, 405, 501):
+                raise
+            exc.close()
+            return _check("unverified", "服务未提供可用的 HEAD 检查，未向生成接口提交任务。")
+        return _check("ok", "HTTP HEAD 请求成功，仅确认服务响应，未验证生成权限。", check_scope="http")
+
     def _headers(self, req: ModelingRequest) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
         key_env = req.api_key_env.strip() or "HELLO_3DNEKO_3D_API_KEY"
@@ -918,3 +982,63 @@ def probe_modeling_providers(*, hyper3d_cmd: str = DEFAULT_HYPER3D_CMD) -> list[
         RodinCliProvider(hyper3d_cmd=hyper3d_cmd).probe(),
         GenericHttp3DProvider().probe(),
     ]
+
+
+class _NoProbeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        # Credentials belong to the configured endpoint only.
+        return None
+
+
+def _read_probe(req: urllib.request.Request, timeout: float) -> dict[str, Any]:
+    parsed = urllib.parse.urlsplit(req.full_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+        raise ValueError("Invalid probe endpoint")
+    with urllib.request.build_opener(_NoProbeRedirect).open(req, timeout=timeout) as response:
+        if req.get_method() == "HEAD":
+            return {}
+        data = json.loads(response.read(65536))
+        if not isinstance(data, dict):
+            raise ValueError("Expected an object")
+        return data
+
+
+def _check(status: str, message: str, **details: Any) -> dict[str, Any]:
+    ok = status == "ok"
+    return {"ok": ok, "verified": ok, "status": status, "message": message, **details}
+
+
+def _verify_balance(url: str, token: str, timeout: float, *, tripo: bool = False) -> dict[str, Any]:
+    if not token:
+        return _check("missing_credentials", "请先填写 API Key。")
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    data = _read_probe(req, timeout)
+    if tripo:
+        if data.get("code") != 0:
+            return _check("unverified", "Tripo 拒绝了余额查询，请检查密钥和权限。")
+        data = data.get("data")
+    if not isinstance(data, dict) or type(data.get("balance")) not in (int, float):
+        raise ValueError("Expected a balance")
+    return _check("ok", "密钥鉴权通过，已完成只读余额查询。")
+
+
+def verify_modeling_provider(
+    provider_id: str,
+    *,
+    hyper3d_cmd: str = DEFAULT_HYPER3D_CMD,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Do not submit a job or reflect vendor response bodies, secrets or URLs into logs."""
+    provider = get_modeling_provider(provider_id, hyper3d_cmd=hyper3d_cmd)
+    t0 = time.perf_counter()
+    try:
+        result = provider.verify_connection(timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        status = "auth_error" if exc.code in (401, 403) else "network_error"
+        result = _check(status, f"服务返回 HTTP {exc.code}，请检查配置与权限。", http_status=exc.code)
+    except (OSError, subprocess.TimeoutExpired):
+        result = _check("network_error", "无法连接到服务或操作超时。")
+    except (ValueError, TypeError):
+        result = _check("protocol_error", "地址或服务响应格式不符合预期。")
+    return {**result, "provider": provider.id, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)}

@@ -38,6 +38,7 @@ from pipeline.modeling_providers import (
     ModelingRequest,
     get_modeling_provider,
     probe_modeling_providers,
+    verify_modeling_provider as _verify_modeling_provider,
 )
 from pipeline.studio_agents import (
     _builtin_agents,
@@ -45,7 +46,9 @@ from pipeline.studio_agents import (
     _detect_cli as _detect_cli,
     _probe_local_models,
     _sanitize_exe_label,
+    discover_local_mcp_servers,
     ping_agent as _ping_agent,
+    probe_http_mcp_endpoint,
 )
 from pipeline.studio_http import SAFE_NAME_RE, UI_HTML_PATH, make_handler as _make_handler, resolve_ui_root_dir
 
@@ -560,6 +563,18 @@ class StudioStateManager(StudioJobs):
         self.logs: list[dict[str, Any]] = []
         self.mcp_activity: list[dict[str, Any]] = []
         self.mcp_queue: list[dict[str, Any]] = []
+        self.server_url: str = ""
+        self.mcp_host_ttl_sec: float = 90.0
+        self._mcp_host_state: dict[str, Any] = {
+            "last_seen_at": None,
+            "last_seen_epoch": 0.0,
+            "last_method": "",
+            "client_name": "",
+            "client_version": "",
+            "remote_addr": "",
+            "request_count": 0,
+            "initialized": False,
+        }
         self.jobs: dict[str, dict[str, Any]] = {}
         self.last_handshake: dict[str, Any] | None = None
         self.blender_info: dict[str, Any] = self._initial_blender_status()
@@ -1106,6 +1121,7 @@ class StudioStateManager(StudioJobs):
                 "memory_enabled": self.memory.enabled,
                 "mcp_queue_len": len(self.mcp_queue),
                 "mcp_dispatch_hold": self.mcp_dispatch_hold,
+                "mcp_host": self.get_mcp_host_status(),
                 "pipeline_defaults": copy.deepcopy(self.pipeline_defaults),
                 "mcp_activity": copy.deepcopy(self.mcp_activity[:30]),
                 "graph_layout": copy.deepcopy(self.graph_layout),
@@ -2812,6 +2828,215 @@ class StudioStateManager(StudioJobs):
         ).start()
         return {"job": job_snap, "resumed": True}
 
+    def record_external_mcp_hit(
+        self,
+        body: Any,
+        *,
+        remote_addr: str = "",
+        user_agent: str = "",
+    ) -> dict[str, Any]:
+        """Record real external host HTTP traffic hitting Studio's /mcp port."""
+        method = str(body.get("method") or "").strip() if isinstance(body, dict) else ""
+        params = body.get("params") if isinstance(body, dict) and isinstance(body.get("params"), dict) else {}
+        client_info = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
+        cname = str(client_info.get("name") or "").strip()
+        cver = str(client_info.get("version") or "").strip()
+        now_ts = time.time()
+        with self._lock:
+            st = self._mcp_host_state
+            st["last_seen_at"] = now_iso()
+            st["last_seen_epoch"] = now_ts
+            if method:
+                st["last_method"] = method[:64]
+            if cname:
+                st["client_name"] = redact_secrets(cname)[:80]
+            elif not st["client_name"] and user_agent.strip():
+                st["client_name"] = redact_secrets(user_agent.split()[0])[:64]
+            if cver:
+                st["client_version"] = cver[:40]
+            if remote_addr:
+                st["remote_addr"] = str(remote_addr)[:64]
+            st["request_count"] = int(st.get("request_count") or 0) + 1
+            if method in ("initialize", "notifications/initialized"):
+                st["initialized"] = True
+        return self.get_mcp_host_status()
+
+    def get_mcp_host_status(self) -> dict[str, Any]:
+        """Return live connection state of external AI hosts hitting Studio's /mcp HTTP endpoint."""
+        with self._lock:
+            st = copy.deepcopy(self._mcp_host_state)
+            ttl = float(self.mcp_host_ttl_sec)
+            server_url = self.server_url
+        last_epoch = float(st.get("last_seen_epoch") or 0.0)
+        age = round(max(0.0, time.time() - last_epoch), 1) if last_epoch > 0 else None
+        connected = bool(last_epoch > 0 and age is not None and age <= ttl)
+        return {
+            "connected": connected,
+            "age_seconds": age,
+            "ttl_seconds": ttl,
+            "last_seen_at": st.get("last_seen_at"),
+            "last_method": st.get("last_method") or "",
+            "client_name": st.get("client_name") or "",
+            "client_version": st.get("client_version") or "",
+            "remote_addr": st.get("remote_addr") or "",
+            "request_count": int(st.get("request_count") or 0),
+            "initialized": bool(st.get("initialized")),
+            "mcp_endpoint": f"{server_url.rstrip('/')}/mcp" if server_url else "/mcp",
+        }
+
+    def verify_modeling_provider(self, provider_id: str, *, timeout: float = 10.0) -> dict[str, Any]:
+        """Execute a real, non-billable connectivity & auth check for the chosen BYOK 3D provider."""
+        pid = str(provider_id or "").strip() or "hunyuan3d"
+        hyper3d_cmd = os.environ.get("HELLO_3DNEKO_HYPER3D_CMD", "").strip() or DEFAULT_HYPER3D_CMD
+        self.breaker.check_before_call("modeling_verify")
+        result = _verify_modeling_provider(pid, hyper3d_cmd=hyper3d_cmd, timeout=timeout)
+        tag = "3D-VERIFY" if result.get("ok") else "WARN"
+        result["message"] = redact_secrets(result["message"])
+        self.add_log(tag, f"[{result['provider']}] {result['message']}")
+        return {**result, "tested_at": now_iso()}
+
+    def verify_mcp_connection(
+        self,
+        *,
+        server_name: str = "",
+        server_url: str = "",
+        timeout: float = 6.0,
+        home_dir: Path | None = None,
+    ) -> dict[str, Any]:
+        """Actively verify Studio's /mcp HTTP port, external host connection, and target 3D MCP."""
+        t0 = time.perf_counter()
+        raw_name = str(server_name or "").strip()
+        raw_url = str(server_url or "").strip()
+        if not raw_url and raw_name.startswith(("http://", "https://")):
+            raw_url, raw_name = raw_name, ""
+
+        # 1. Active HTTP loopback probe of Studio's own /mcp port (marked self-probe so it never fakes a host)
+        studio_url = str(self.server_url or "").strip()
+        if studio_url:
+            studio_probe = probe_http_mcp_endpoint(
+                f"{studio_url.rstrip('/')}/mcp",
+                timeout=min(5.0, float(timeout)),
+                extra_headers={"X-Studio-Self-Probe": "1"},
+            )
+            studio_port_ok = bool(studio_probe.get("ok"))
+            studio_latency_ms = float(studio_probe.get("latency_ms") or 0.0)
+            studio_tool_count = int(studio_probe.get("tool_count") or 0)
+        else:
+            rpc = self.handle_mcp_rpc({"jsonrpc": "2.0", "id": "self-probe", "method": "tools/list", "params": {}})
+            studio_port_ok = isinstance(rpc, dict) and "error" not in rpc
+            studio_latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            studio_tool_count = len((rpc or {}).get("result", {}).get("tools", []))
+
+        # 2. Live external host status (real HTTP requests from Antigravity / Codex / Claude / Cursor / studio-mcp)
+        host_status = self.get_mcp_host_status()
+        ext_connected = bool(host_status.get("connected"))
+
+        # 3. Target official 3D MCP server check (direct HTTP probe OR local AI host MCP config discovery)
+        discovered = discover_local_mcp_servers(home_dir=home_dir) if raw_name and not raw_url else []
+        target_info: dict[str, Any] = {
+            "name": raw_name,
+            "url": "",
+            "status": "not_checked",
+            "verified": False,
+            "configured": False,
+            "transport": "",
+            "host": "",
+            "message": "",
+        }
+
+        if raw_url:
+            tp = probe_http_mcp_endpoint(raw_url, timeout=float(timeout))
+            target_info.update(
+                url=tp.get("endpoint", ""),
+                status="ok" if tp.get("ok") else str(tp.get("status") or "unreachable"),
+                verified=bool(tp.get("ok")),
+                configured=bool(tp.get("ok")),
+                transport="http",
+                latency_ms=tp.get("latency_ms"),
+                tool_count=tp.get("tool_count"),
+                server_info=tp.get("server_name") or "",
+                message=str(tp.get("message") or ""),
+            )
+        elif raw_name:
+            needle = raw_name.lower()
+            matched = next(
+                (
+                    s
+                    for s in discovered
+                    if s["name"].lower() == needle
+                    or s["name"].lower().startswith(f"{needle}_")
+                    or s["name"].lower().startswith(f"{needle}-")
+                ),
+                None,
+            )
+            if matched is None:
+                target_info.update(
+                    status="not_configured",
+                    verified=False,
+                    configured=False,
+                    message="未找到对应的宿主配置。请检查服务名或填写 HTTP MCP 地址。",
+                )
+            elif matched["transport"] == "http" and matched.get("url"):
+                tp = probe_http_mcp_endpoint(matched["url"], timeout=float(timeout))
+                target_info.update(
+                    url=matched["url"],
+                    host=matched["host"],
+                    transport="http",
+                    configured=True,
+                    verified=bool(tp.get("ok")),
+                    status="ok" if tp.get("ok") else str(tp.get("status") or "unreachable"),
+                    latency_ms=tp.get("latency_ms"),
+                    tool_count=tp.get("tool_count"),
+                    message=f"[{matched['host']}] {tp.get('message', '')}",
+                )
+            else:
+                cmd_ok = bool(matched.get("command_available"))
+                target_info.update(
+                    host=matched["host"],
+                    transport="stdio",
+                    configured=True,
+                    command_label=matched.get("command_label") or "",
+                    command_available=cmd_ok,
+                    verified=False,
+                    status="configured_stdio" if cmd_ok else "command_missing",
+                    message=(
+                        f"已在 {matched['host']} 宿主配置中发现 stdio MCP「{matched['name']}」（命令 {matched.get('command_label') or '-'} 可用）。"
+                        if cmd_ok
+                        else f"在 {matched['host']} 宿主中发现了「{matched['name']}」，但启动命令 {matched.get('command_label') or '-'} 未在 PATH 找到。"
+                    ),
+                )
+
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        host_note = "近期检测到外部宿主活动" if ext_connected else "近期未检测到外部宿主活动"
+        if not studio_port_ok:
+            status, ok = "err", False
+            reply = "本机 Studio /mcp 握手失败，请检查服务。"
+        elif raw_url or raw_name:
+            ok = target_info["verified"]
+            status = "ok" if ok else "err"
+            if target_info["status"] == "configured_stdio":
+                status = "warn"
+                target_info["message"] += "未启动 stdio 进程，无法确认目标服务在线。"
+            reply = f"{target_info['message']} {host_note}。"
+        else:
+            ok = ext_connected
+            status = "ok" if ok else "warn"
+            reply = f"Studio /mcp 握手成功（{studio_tool_count} 个工具），{host_note}。"
+
+        return {
+            "ok": ok,
+            "status": status,
+            "latency_ms": latency_ms,
+            "studio_port_ok": studio_port_ok,
+            "studio_latency_ms": studio_latency_ms,
+            "studio_tool_count": studio_tool_count,
+            "external_host_connected": ext_connected,
+            "mcp_host": host_status,
+            "target": target_info,
+            "reply": redact_secrets(reply),
+            "tested_at": now_iso(),
+        }
+
     # --- Built-in MCP JSON-RPC 2.0 Handler ---
     def handle_mcp_rpc(self, body: Any) -> dict[str, Any] | None:
         is_tool_call = isinstance(body, dict) and str(body.get("method") or "").strip() == "tools/call"
@@ -2945,6 +3170,8 @@ def create_studio_server(
             raise
         server = _StudioHTTPServer((host, 0), handler)
     server.memory = manager.memory
+    connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
+    manager.server_url = f"http://{connect_host}:{server.server_port}"
     return server, manager
 
 

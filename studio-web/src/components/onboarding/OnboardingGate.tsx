@@ -225,7 +225,7 @@ export function OnboardingGate() {
     setTestingMcp(true);
     try {
       const res = await StudioAPI.pingAgent({ agent_id: 'mcp_bridge' });
-      showToast(`${res.agent_name} · ${fmtMs(res.latency_ms)}`, !res.ok);
+      showToast(`${res.reply} · ${fmtMs(res.latency_ms)}`, !res.ok);
       const fresh = await StudioAPI.getState();
       setServerState(fresh);
     } catch (err) {

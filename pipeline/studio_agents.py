@@ -8,11 +8,15 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pipeline.config import REPO_ROOT, now_iso
+from pipeline.guards import redact_secrets
 
 if TYPE_CHECKING:
     from pipeline.studio_server import StudioStateManager
@@ -44,6 +48,243 @@ def _dedupe_models(items: list[str], limit: int = 16) -> list[str]:
         if len(out) >= limit:
             break
     return out
+
+
+def _sanitize_url_no_query(raw_url: str) -> str:
+    cleaned = str(raw_url or "").strip()
+    if not cleaned:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+            return ""
+        _ = parsed.port
+    except ValueError:
+        return ""
+    return redact_secrets(urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")))
+
+
+def _parse_mcp_json_or_sse(raw_bytes: bytes) -> dict[str, Any] | None:
+    text = raw_bytes.decode("utf-8", errors="replace").strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        pass
+    # Streamable HTTP MCP servers may reply with `data: {...}` SSE frames
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("data:"):
+            payload = s[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                parsed = json.loads(payload)
+                if isinstance(parsed, dict):
+                    return parsed
+            except ValueError:
+                continue
+    return None
+
+
+def probe_http_mcp_endpoint(
+    url: str,
+    *,
+    timeout: float = 6.0,
+    extra_headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Actively probe an HTTP/Streamable-HTTP MCP server via JSON-RPC 2.0 initialize & tools/list."""
+    t0 = time.perf_counter()
+    cleaned = str(url or "").strip()
+    endpoint = _sanitize_url_no_query(cleaned)
+
+    def result(status: str, message: str, **details: Any) -> dict[str, Any]:
+        return {
+            "ok": status == "ok", "status": status, "message": redact_secrets(message),
+            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            **details,
+        }
+
+    if not endpoint or endpoint != cleaned:
+        return result("invalid_url", "请填写不含凭据、查询参数或片段的 HTTP(S) MCP 地址。")
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "X-Studio-Self-Probe": "1",
+        **(extra_headers or {}),
+    }
+    deadline = time.monotonic() + timeout
+
+    def rpc(method: str, params: dict[str, Any], *, notify: bool = False) -> dict[str, Any]:
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+        if not notify:
+            payload["id"] = "studio-" + method
+        req = urllib.request.Request(cleaned, data=json.dumps(payload).encode(), headers=headers)
+        with urllib.request.urlopen(req, timeout=max(0.1, deadline - time.monotonic())) as resp:
+            if notify:
+                return {}
+            if resp.headers.get("Mcp-Session-Id"):
+                headers["Mcp-Session-Id"] = resp.headers["Mcp-Session-Id"]
+            reply = None
+            if resp.headers.get_content_type() == "text/event-stream":
+                remaining = 262144
+                while remaining > 0 and time.monotonic() < deadline:
+                    line = resp.readline(remaining)
+                    if not line:
+                        break
+                    remaining -= len(line)
+                    reply = _parse_mcp_json_or_sse(line)
+                    if reply and reply.get("id") == payload["id"]:
+                        break
+                else:
+                    raise ValueError("Missing SSE result")
+            else:
+                reply = _parse_mcp_json_or_sse(resp.read(262144))
+            if (not reply or reply.get("jsonrpc") != "2.0" or reply.get("id") != payload["id"]
+                    or "error" in reply or not isinstance(reply.get("result"), dict)):
+                raise ValueError("Invalid response")
+            return reply["result"]
+
+    try:
+        init = rpc("initialize", {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "hello-3dneko-studio-probe", "version": "0.4.0"},
+        })
+        info = init.get("serverInfo")
+        version = init.get("protocolVersion")
+        if not isinstance(info, dict) or not isinstance(version, str) or not version:
+            raise ValueError("Invalid initialize result")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", version):
+            raise ValueError("Invalid protocol version")
+        headers["MCP-Protocol-Version"] = version
+        rpc("notifications/initialized", {}, notify=True)
+        tools = rpc("tools/list", {}).get("tools")
+        if not isinstance(tools, list):
+            raise ValueError("Invalid tools list")
+        return result("ok", f"HTTP MCP 握手成功，列出 {len(tools)} 个工具。",
+                      server_name=redact_secrets(str(info.get("name", "")))[:80], tool_count=len(tools))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        status = "auth_error" if exc.code in (401, 403) else "unreachable"
+        return result(status, f"MCP 返回 HTTP {exc.code}。", http_status=exc.code)
+    except (ValueError, TypeError):
+        return result("protocol_error", "MCP 初始化或工具列表响应无效。")
+    except (urllib.error.URLError, OSError):
+        return result("unreachable", "无法连接 MCP 服务或请求超时。")
+
+
+def discover_local_mcp_servers(home_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Extract server names and transports without returning args, headers or environment data."""
+    home = Path(home_dir) if home_dir is not None else Path.home()
+    found: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(host: str, name: str, *, transport: str, url: str = "", command: str = "") -> None:
+        sname = str(name or "").strip()
+        if not sname:
+            return
+        key = (host, sname.lower())
+        if key in seen:
+            return
+        seen.add(key)
+        if url and _sanitize_url_no_query(url) != url:
+            return
+        clean_cmd = str(command or "").strip()
+        cmd_avail = False
+        if clean_cmd:
+            cmd_avail = bool(shutil.which(clean_cmd) or Path(clean_cmd).is_file())
+        found.append(
+            {
+                "host": host,
+                "name": sname,
+                "transport": transport,
+                "url": _sanitize_url_no_query(url) if url else "",
+                "command_label": Path(clean_cmd).name if clean_cmd else "",
+                "command_available": cmd_avail,
+            }
+        )
+
+    def _scan_json_mcp_map(host: str, cfg_path: Path) -> None:
+        if not cfg_path.is_file():
+            return
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        servers = data.get("mcpServers") or data.get("mcp_servers")
+        if not isinstance(servers, dict):
+            return
+        for sname, cfg in servers.items():
+            if not isinstance(cfg, dict):
+                continue
+            if cfg.get("disabled") is True:
+                continue
+            url = str(cfg.get("serverUrl") or cfg.get("url") or cfg.get("httpUrl") or "").strip()
+            cmd = str(cfg.get("command") or "").strip()
+            if url:
+                _add(host, str(sname), transport="http", url=url)
+            elif cmd:
+                _add(host, str(sname), transport="stdio", command=cmd)
+
+    # 1. Codex CLI (~/.codex/config.toml: [mcp_servers.<name>])
+    codex_cfg = home / ".codex" / "config.toml"
+    if codex_cfg.is_file():
+        try:
+            txt = codex_cfg.read_text(encoding="utf-8", errors="ignore")
+            current_name = ""
+            current_url = ""
+            current_cmd = ""
+            current_disabled = False
+
+            def _flush_codex() -> None:
+                if current_name and not current_disabled:
+                    if current_url:
+                        _add("codex", current_name, transport="http", url=current_url)
+                    elif current_cmd:
+                        _add("codex", current_name, transport="stdio", command=current_cmd)
+
+            for raw_line in txt.splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                m_sec = re.match(r'^\[([^\]]+)\]\s*$', line)
+                if m_sec:
+                    _flush_codex()
+                    sec = m_sec.group(1).strip()
+                    m_mcp = re.match(r'^mcp_servers\.["\']?([A-Za-z0-9._-]+)["\']?$', sec)
+                    current_name = m_mcp.group(1) if m_mcp else ""
+                    current_url = ""
+                    current_cmd = ""
+                    current_disabled = False
+                    continue
+                if not current_name:
+                    continue
+                m_url = re.match(r'^url\s*=\s*["\']([^"\']+)["\']', line)
+                if m_url:
+                    current_url = m_url.group(1)
+                    continue
+                m_cmd = re.match(r'^command\s*=\s*["\']([^"\']+)["\']', line)
+                if m_cmd:
+                    current_cmd = m_cmd.group(1)
+                    continue
+                if re.match(r'^enabled\s*=\s*false\b', line, re.IGNORECASE):
+                    current_disabled = True
+            _flush_codex()
+        except Exception:
+            pass
+
+    # 2. JSON-based hosts (Claude Code / Cursor / Gemini CLI / Antigravity)
+    _scan_json_mcp_map("claude", home / ".claude.json")
+    _scan_json_mcp_map("claude", home / ".claude" / "settings.json")
+    _scan_json_mcp_map("cursor", home / ".cursor" / "mcp.json")
+    _scan_json_mcp_map("gemini", home / ".gemini" / "settings.json")
+    _scan_json_mcp_map("antigravity", home / ".gemini" / "antigravity" / "mcp_config.json")
+    return found
 
 
 def _probe_local_models() -> dict[str, list[str]]:
@@ -223,15 +464,40 @@ def ping_agent(
     t0 = time.perf_counter()
 
     if ag["kind"] == "mcp":
-        rpc = self.handle_mcp_rpc({"jsonrpc": "2.0", "id": "ping", "method": "tools/list", "params": {}})
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        tools = (rpc or {}).get("result", {}).get("tools", [])
+        host_status = self.get_mcp_host_status() if hasattr(self, "get_mcp_host_status") else {}
+        server_url = str(getattr(self, "server_url", "") or "").strip()
+        if server_url:
+            probe = probe_http_mcp_endpoint(
+                f"{server_url.rstrip('/')}/mcp",
+                timeout=5.0,
+                extra_headers={"X-Studio-Self-Probe": "1"},
+            )
+            latency_ms = float(probe.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 1))
+            port_ok = bool(probe.get("ok"))
+            tool_cnt = int(probe.get("tool_count") or 0)
+        else:
+            rpc = self.handle_mcp_rpc({"jsonrpc": "2.0", "id": "ping", "method": "tools/list", "params": {}})
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            tools = (rpc or {}).get("result", {}).get("tools", [])
+            port_ok = isinstance(rpc, dict) and "error" not in rpc
+            tool_cnt = len(tools)
+
+        ext_connected = bool(host_status.get("connected"))
+        client_label = str(host_status.get("client_name") or "外部宿主").strip()
+        if port_ok and ext_connected:
+            reply = f"本机 /mcp 端口实测正常（{tool_cnt} 个工具），外部宿主「{client_label}」已连入。"
+        elif port_ok:
+            reply = f"本机 /mcp 端口已就绪（{tool_cnt} 个工具），但尚未检测到外部 AI 宿主连入。"
+        else:
+            reply = "本机 /mcp HTTP 端口探测失败，请检查 Studio 服务监听状态。"
         res = {
-            "ok": True,
+            "ok": port_ok,
+            "external_host_connected": ext_connected,
+            "mcp_host": host_status,
             "agent_id": ag["id"],
             "agent_name": ag["name"],
             "latency_ms": latency_ms,
-            "reply": f"MCP JSON-RPC 2.0 握手通过，共暴露 {len(tools)} 个实时工具。",
+            "reply": reply,
             "tested_at": now_iso(),
         }
     elif ag["kind"] == "manual":

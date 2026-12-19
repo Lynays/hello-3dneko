@@ -122,6 +122,27 @@ export const StudioAPI = {
   generateTurnaround: (payload: Record<string, unknown>) =>
     post<Record<string, unknown>>('/api/turnaround/generate', payload),
 
+  verifyModeling: (provider: CredentialProviderId) =>
+    post<{
+      ok: boolean;
+      verified: boolean;
+      status: string;
+      check_scope?: 'local_cli' | 'http';
+      message: string;
+      latency_ms: number;
+      http_status?: number;
+    }>('/api/modeling/verify', { provider }),
+  verifyMcp: (server = '') =>
+    post<{
+      ok: boolean;
+      status: 'ok' | 'warn' | 'err';
+      studio_port_ok: boolean;
+      studio_tool_count: number;
+      external_host_connected: boolean;
+      target: { verified: boolean; status: string; tool_count?: number };
+      latency_ms: number;
+      reply: string;
+    }>('/api/mcp/verify', /^https?:\/\//i.test(server) ? { server_url: server } : { server_name: server }),
   startModelingJob: (payload: Record<string, unknown>) =>
     post<Record<string, unknown>>('/api/modeling/generate', payload),
   resumeModelingJob: (jobId: string) =>

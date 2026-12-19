@@ -1,3 +1,4 @@
+import { mcpMessage, providerMessage } from '../../transport/connectivity';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
@@ -145,6 +146,7 @@ export function ModelingCard() {
     text: '尚未测试连通 · 填好上方配置后点「测试连通」',
   });
   const [modalTesting, setModalTesting] = useState(false);
+  const probeId = useRef(0);
   const fieldsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const isEn = lang === 'en';
@@ -293,6 +295,10 @@ export function ModelingCard() {
 
   const handleDraftMcpInstruction = () => {
     const srv = mcpServerName.trim() || activeMcpPreset.server;
+    if (/^https?:\/\//i.test(srv)) {
+      showToast(isEn ? 'Use the host server name to draft a task.' : '拟定任务时请使用宿主中的服务名。', true);
+      return;
+    }
     const promptTxt = modelingPromptDraft.trim() || (activeStage?.title || '3D Asset');
     const draft = `[官方 3D MCP 接入 · ${srv}] 请通过宿主已连接的 MCP Server「${srv}」生成 3D 资产（需求：${promptTxt}），拿到 .glb 后调用 studio_switch_asset 挂载到当前阶段「${activeStage?.id || 's1'}」，并运行无头 Blender 10 视图质检。`;
     setDispatchNote(draft);
@@ -300,69 +306,43 @@ export function ModelingCard() {
     showToast(isEn ? `MCP instruction drafted for ${srv}` : `已拟定官方 MCP (${srv}) 调用指令到右栏`);
   };
 
+  // Discard late replies if the user edits the target or closes the dialog.
+  useEffect(() => {
+    probeId.current++;
+    setModalTesting(false);
+    setModalStatus({ kind: '', text: isEn ? 'Ready to test' : '尚未测试当前配置' });
+  }, [channelMode, activeId, credDrafts, mcpServerName, mcpVendor, modelConfigModalOpen, isEn]);
+
   const handleTestConnectivity = async () => {
+    const id = ++probeId.current;
     setModalTesting(true);
-    setModalStatus({ kind: 'testing', text: isEn ? 'Testing connectivity...' : '正在实测通道连通性...' });
-    const t0 = performance.now();
+    setModalStatus({ kind: 'testing', text: isEn ? 'Testing connection…' : '正在测试连通性…' });
     try {
-      if (channelMode === 'byok') {
-        const values: Record<string, string> = {};
-        let hasAny = false;
-        for (const f of schema) {
-          const val = (credDrafts[f.key] || '').trim();
-          values[f.key] = val;
-          if (val) hasAny = true;
-        }
-        if (hasAny) {
+      if (!isMcpMode) {
+        const values = Object.fromEntries(schema.map(({ key }) => [key, (credDrafts[key] || '').trim()]));
+        if (schema.some(({ key, secret }) => secret ? values[key] : values[key] !== (provCreds[key]?.value || ''))) {
           await StudioAPI.saveCredentials({ provider: activeId, values });
+          if (id !== probeId.current) return;
         }
-        const credRes = await StudioAPI.getCredentials();
-        const foundProv = (credRes.providers || []).find((p) => p.id === activeId);
-        const dry = await StudioAPI.startModelingJob({
-          stage_id: activeStage?.id,
-          provider: activeId,
-          action: 'generate',
-          prompt: 'connectivity dry-run check',
-          dry_run: true,
-          sync: false,
+        const result = await StudioAPI.verifyModeling(activeId);
+        if (id !== probeId.current) return;
+        setModalStatus({
+          kind: result.ok && result.verified ? 'ok' : result.status === 'unverified' ? 'warn' : 'err',
+          text: `${providerMessage(result, isEn)} · ${result.latency_ms} ms`,
         });
-        const fresh = await StudioAPI.getState();
-        setServerState(fresh);
-        const ms = Math.round(performance.now() - t0);
-        if (foundProv?.available) {
-          setModalStatus({
-            kind: 'ok',
-            text: `✓ 连通成功 · ${ms} ms · ${foundProv.name_zh || activeId} 密钥就绪且通道预演通过 (${String(dry.status || 'dry_run')})`,
-          });
-        } else {
-          setModalStatus({
-            kind: 'warn',
-            text: `⚠ 预演通路正常 (${ms} ms)，但 ${foundProv?.name_zh || activeId} 尚未配置完整密钥或本机 CLI`,
-          });
-        }
       } else {
-        const srv = mcpServerName.trim() || activeMcpPreset.server;
-        const ping = await StudioAPI.pingAgent({ agent_id: 'mcp_bridge', message: `test 3d mcp ${srv}` });
-        const ms = Math.round(ping?.latency_ms ?? performance.now() - t0);
-        if (ping?.ok) {
-          setModalStatus({
-            kind: 'ok',
-            text: `✓ MCP 通道连通 · ${ms} ms · Studio /mcp 握手正常，已绑定目标官方 3D MCP：${srv}`,
-          });
-        } else {
-          setModalStatus({
-            kind: 'err',
-            text: `✗ MCP 握手失败：${ping?.reply || '请检查本地 Studio MCP 服务'}`,
-          });
-        }
+        const server = mcpServerName.trim() || activeMcpPreset.server;
+        const result = await StudioAPI.verifyMcp(server);
+        if (id !== probeId.current) return;
+        setModalStatus({
+          kind: result.status,
+          text: `${mcpMessage(result, isEn)} · ${result.latency_ms} ms`,
+        });
       }
     } catch (err) {
-      setModalStatus({
-        kind: 'err',
-        text: `✗ 连通测试失败：${err instanceof Error ? err.message : String(err)}`,
-      });
+      if (id === probeId.current) setModalStatus({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
-      setModalTesting(false);
+      if (id === probeId.current) setModalTesting(false);
     }
   };
 
@@ -674,8 +654,8 @@ export function ModelingCard() {
           </div>
           <p className="st-van-sub">
             {isEn
-              ? 'Choose either local BYOK API credentials or a host-connected official 3D MCP server, then click "Test Connection" to verify.'
-              : '可任选「BYOK 密钥直连」或「官方 MCP 接入」，配置后点击「测试连通」即可现场校验通路。'}
+              ? 'Testing saves edited credentials locally. It never submits a modeling job or runs MCP tools.'
+              : '测试会将修改的密钥保存到本机。验证期间不会提交建模任务或调用 MCP 工具。'}
           </p>
           <div className="st-mod-channel-tabs">
             <button
@@ -704,7 +684,6 @@ export function ModelingCard() {
                 value={activeId}
                 onChange={(e) => {
                   setProvider(e.target.value as ModelingProviderId);
-                  setModalStatus({ kind: '', text: '已切换服务商 · 点击「测试连通」校验配置' });
                 }}
               >
                 {DEFAULT_PROVIDERS.map((p) => (
@@ -744,7 +723,6 @@ export function ModelingCard() {
                 value={mcpVendor}
                 onChange={(e) => {
                   handleMcpVendorChange(e.target.value as OfficialMcpVendorId);
-                  setModalStatus({ kind: '', text: '已切换官方 MCP · 点击「测试连通」验证握手' });
                 }}
               >
                 {(Object.keys(OFFICIAL_MCP_PRESETS) as OfficialMcpVendorId[]).map((vid) => (
@@ -758,15 +736,18 @@ export function ModelingCard() {
                 className="input mono"
                 value={mcpServerName}
                 onChange={(e) => setMcpServerName(e.target.value)}
-                placeholder="hyper3d"
+                aria-label={isEn ? 'MCP server name or HTTP URL' : 'MCP 服务名或 HTTP 地址'}
+                placeholder={isEn ? "Server name or HTTP(S) URL" : "服务名或 HTTP(S) 地址"}
               />
               <div className="st-mcp-hint-box">
-                {isEn ? activeMcpPreset.hintEn : activeMcpPreset.hintZh}
+                {isEn ? 'Enter a host server name or HTTP(S) URL without secrets. stdio only checks configuration.'
+                  : '填写宿主中的服务名或不含密钥的 HTTP(S) 地址。stdio 仅检查配置及命令是否可用。'}
               </div>
             </div>
           )}
 
           <div
+            role="status"
             className={`st-van-status ${modalStatus.kind ? `is-${modalStatus.kind}` : ''}`.trim()}
           >
             <span className="st-van-status-dot" />
@@ -794,6 +775,7 @@ export function ModelingCard() {
               </button>
               <button
                 id="btn-van-enter"
+                disabled={modalTesting}
                 type="button"
                 className="btn btn-primary"
                 onClick={async () => {

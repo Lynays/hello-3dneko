@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { selectActiveAgent, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
+import { mcpMessage } from '../../transport/connectivity';
 import { StudioAPI } from '../../transport/studioApi';
 import type { StudioAgent } from '../../types/studio';
 import { fmtMs } from '../../utils/studioFormat';
@@ -26,7 +27,7 @@ function shortAgentLabel(a: StudioAgent): string {
 }
 
 export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const serverState = useServerStore((s) => s.serverState);
   const setServerState = useServerStore((s) => s.setServerState);
   const showToast = useUiStore((s) => s.showToast);
@@ -81,10 +82,8 @@ export function AgentDrawer({ open, onClose }: AgentDrawerProps) {
   const handleMcp = async () => {
     setTestingMcp(true);
     try {
-      const res = await StudioAPI.pingAgent({ agent_id: 'mcp_bridge' });
-      showToast(`${res.agent_name} · ${fmtMs(res.latency_ms)}`, !res.ok);
-      const fresh = await StudioAPI.getState();
-      setServerState(fresh);
+      const res = await StudioAPI.verifyMcp();
+      showToast(`${mcpMessage(res, lang === 'en')} · ${fmtMs(res.latency_ms)}`, !res.studio_port_ok);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), true);
     } finally {
