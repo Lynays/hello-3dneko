@@ -242,6 +242,7 @@ const PORT_KIND_COLORS = {
     nodePorts: { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) },
     edges: clone(DEFAULT_EDGES),
     lastGraphPreset: null,
+    lastActiveStage: null,
     edgesCustomized: false,
     hydratedLayout: false,
     hasAutoFitted: false,
@@ -303,6 +304,7 @@ const PORT_KIND_COLORS = {
 
   function persistLayout() {
     StudioAPI.saveGraphLayout({
+      workflow_preset: state.layoutPreset,
       nodes: state.positions,
       custom_nodes: state.customNodes,
       node_ports: state.nodePorts,
@@ -314,11 +316,23 @@ const PORT_KIND_COLORS = {
         to: e.to,
         toPort: e.toPort,
       })),
-    }).catch(() => {});
+    }).catch(err => app.toast(err.message, true));
   }
 
   function hydrateFromServer(S) {
-    if (state.hydratedLayout || !S || !S.graph_layout) return;
+    if (!S || !S.graph_layout || (state.hydratedLayout && state.layoutPreset === S.workflow_preset)) return;
+    state.layoutPreset = S.workflow_preset;
+    state.positions = clone(DEFAULT_POSITIONS);
+    state.customNodes = [];
+    state.nodePorts = { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) };
+    state.baseEdges = S.workflow_preset === 'gaussian_van' ? GAUSSIAN_EDGES :
+      (['agent_scratch','modular_7'].includes(S.workflow_preset) ? MODULAR_EDGES : DEFAULT_EDGES);
+    state.edges = clone(state.baseEdges);
+    state.edgesCustomized = false;
+    state.selectedId = state.baseEdges === DEFAULT_EDGES ? 'n_turnaround' : S.active_stage;
+    state.selectedEdgeId = null;
+    state.draggingNode = null;
+    state.linking = null;
     const gl = S.graph_layout;
 
     if (gl.nodes && typeof gl.nodes === 'object') {
@@ -402,6 +416,10 @@ const PORT_KIND_COLORS = {
       state.edges = [...clone(DEFAULT_EDGES), ...legacy];
     }
 
+    // Releases before per-preset layouts stored classic links even on the other canvases.
+    if (state.baseEdges !== DEFAULT_EDGES && state.edges.some(e => e.from.startsWith('n_') && !e.custom)) {
+      state.edges = [...clone(state.baseEdges), ...state.edges.filter(e => e.custom)];
+    }
     state.hydratedLayout = true;
     setTimeout(fitCanvas, 60);
   }
@@ -423,33 +441,131 @@ const PORT_KIND_COLORS = {
     return null;
   }
 
-  function getStageMetricValue(stage, label) {
-    const list = Array.isArray(stage?.metrics) ? stage.metrics : [];
-    const hit = list.find((m) => m && m.label === label);
-    if (!hit) return null;
-    const val = String(hit.val ?? '').trim();
-    if (!val || val === '-' || val === '—') return null;
-    return val;
-  }
+  function stageCard(node, S, isEn) {
+    if (node.isCustom) return node;
+    const stage = S.stages?.[node.id] || {};
+    const units = S.modular_units || [];
+    const passedUnits = units.filter(u => u.status === 'passed');
+    const totalQuads = units.reduce((acc, u) => acc + (Number(u.quads) || 0), 0);
+    const alert = /^m[4-7]_/.test(node.id) && units.some(u => u.status === 'alert');
+    const unresolved = (stage.tickets || []).some(t => !['resolved', 'wont_fix'].includes(t.status));
+    const missing = isEn ? 'Unmeasured' : '未测';
+    const metrics = (stage.metrics || []).filter(m => m.val != null &&
+      !['', '-', '—', 'pending', 'n/a'].includes(String(m.val).trim().toLowerCase()));
+    const failed = metrics.some(m => m.ok === false);
+    const passed = ['passed', 'done'].includes(stage.status);
+    const review = alert || failed || unresolved || ['review', 'blocked', 'rejected', 'failed'].includes(stage.status)
+      || (passed && stage.approval_blocker);
 
-  function deriveStageNodeStatus(stage, isActive, hasAlert = false) {
-    const raw = String(stage?.status || 'pending').toLowerCase();
-    const openCount = Array.isArray(stage?.tickets)
-      ? stage.tickets.filter((t) => (t.status || 'open') !== 'resolved').length
-      : 0;
-    if (hasAlert || raw === 'rejected' || raw === 'review' || openCount > 0) return 'review';
-    if (raw === 'passed' || raw === 'done') return 'done';
-    if (isActive || raw === 'in_progress' || raw === 'running') return 'running';
-    return 'idle';
-  }
+    const activeJobs = Array.isArray(S.active_jobs) ? S.active_jobs : [];
+    const runningJob = activeJobs.find(j => j && j.status === 'running' && (j.stage_id === node.id || (!j.stage_id && S.active_stage === node.id)));
+    const lr = stage.latest_render || null;
+    const renderUrls = (lr && lr.urls && typeof lr.urls === 'object') ? lr.urls : {};
+    const viewCount = Object.keys(renderUrls).length;
+    const hasRender = viewCount > 0;
+    const rawAsset = String(stage.asset_path || '').trim();
+    const assetName = rawAsset ? (rawAsset.split(/[\\/]/).pop() || rawAsset) : '';
+    const hasAsset = Boolean(assetName);
+    const tb = stage.turnaround_bundle || null;
+    const hasBundle = Boolean(tb && (tb.overview_url || tb.source_url));
+    const hasUnitWork = (node.id === 'm3_units' || node.id === 'm4_model') && passedUnits.length > 0;
+    const hasEvidence = hasAsset || hasRender || hasBundle || hasUnitWork;
 
-  function stageStatusBadgeText(stage, isEn, pendingLabel) {
-    const raw = String(stage?.status || 'pending').toLowerCase();
-    if (raw === 'passed' || raw === 'done') return isEn ? 'Passed' : '已签收';
-    if (raw === 'rejected') return isEn ? 'Rejected' : '待返修';
-    if (raw === 'review') return isEn ? 'Review' : '待复核';
-    if (raw === 'in_progress' || raw === 'running') return isEn ? 'Running' : '进行中';
-    return pendingLabel;
+    const status = review ? 'review'
+      : passed ? 'done'
+      : (Boolean(runningJob) || ['running', 'in_progress'].includes(stage.status)) ? 'running'
+      : hasEvidence ? 'ready' : 'idle';
+    const readyLabel = hasRender ? (isEn ? `${viewCount} Views` : `${viewCount}视图实拍`)
+      : hasAsset ? (isEn ? 'Asset Bound' : '已挂载模型')
+      : hasBundle ? (isEn ? '2D Ready' : '已出图')
+      : (isEn ? `${passedUnits.length}/${units.length} OK` : `${passedUnits.length}/${units.length} 达标`);
+    const statusText = status === 'ready' ? readyLabel : (isEn
+      ? { review: 'Review', done: 'Signed off', running: 'Running', idle: 'Pending' }
+      : { review: '待复核', done: '已签收', running: '执行中', idle: '待处理' })[status];
+
+    const metric = name => metrics.find(m => m.label === name)?.val ?? missing;
+    let rows = (stage.metrics || []).slice(0, 2).map(m => [m.label, metric(m.label)]);
+    const sum = (lr && lr.summary) || {};
+    const facesTxt = sum.face_count != null ? `${sum.face_count}` : '';
+    const nmTxt = sum.non_manifold_edges != null ? `${sum.non_manifold_edges}` : '';
+
+    if (node.id === 'm1_turnaround' && hasRender) {
+      rows = [
+        [isEn ? 'Render Views' : '实拍视角', `${viewCount} ${isEn ? 'views' : '视角'}`],
+        [isEn ? 'Faces' : '实测面数', facesTxt || missing],
+      ];
+    }
+    if (node.id === 'm2_hidden' && (S.pipeline_defaults?.uv_hd_reprojection || hasRender)) {
+      rows = [
+        [isEn ? 'UV HD Reproj' : 'UV 高清反投', S.pipeline_defaults?.uv_hd_reprojection === false ? (isEn ? 'Off' : '关闭') : (isEn ? 'Default ON' : '默认开启')],
+        [isEn ? 'Die-Cut / Render' : '刀图 / 实拍', hasRender ? `${viewCount} ${isEn ? 'views' : '视角'}` : (S.pipeline_defaults?.imggen_uv_diecut_sheet === false ? missing : 'ImageGen')],
+      ];
+    }
+    if (node.id === 'm3_units') {
+      rows = [
+        [isEn ? 'Units' : '建模单元', units.length ? `${passedUnits.length}/${units.length}` : '0'],
+        [isEn ? 'Total Quads' : (units.length ? '累计四边面' : '接口环'), units.length && totalQuads > 0 ? `${totalQuads} quads` : metric('Interface Rings')],
+      ];
+    }
+    if (node.id === 'm4_model' && units.length > 0) {
+      rows = [
+        [isEn ? 'Passed Units' : '达标单元', `${passedUnits.length} / ${units.length}`],
+        [isEn ? 'Quad Budget' : '纯四边总量', totalQuads > 0 ? `${totalQuads} quads` : metric('Quad Ratio')],
+      ];
+    }
+    if (node.id === 'm5_assemble') {
+      const clipVal = metric('Cross-Clip');
+      if (hasAsset || hasRender) {
+        rows = [
+          [isEn ? 'Bound Asset' : '挂载资产', assetName || (lr?.source || missing)],
+          [isEn ? 'Cross-Clip' : (clipVal !== missing ? '跨件穿插' : '实拍状态'), clipVal !== missing ? clipVal : (hasRender ? `${viewCount}视 · ${facesTxt || '-'}面` : missing)],
+        ];
+      } else {
+        rows = [
+          [isEn ? 'Seam Gap' : '共边间隙', metric('Seam Loop Gap')],
+          [isEn ? 'Cross-Clip' : '跨件穿插', clipVal],
+        ];
+      }
+    }
+    if (node.id === 'm6_heatmap') {
+      const samples = units.filter(u => u.has_stretch === true && Number.isFinite(u.stretch));
+      const peak = samples.length ? Math.max(...samples.map(u => u.stretch)).toFixed(2) + '×' : missing;
+      const peakOut = metric('Peak Stretch') === missing ? peak : metric('Peak Stretch');
+      rows = [
+        [hasRender ? (isEn ? 'Live Render' : '实拍模型') : (isEn ? 'Critical Frame' : '关键帧'), hasRender ? `${assetName || lr.source || 'GLB'} · ${viewCount}视` : metric('Critical Frame')],
+        [isEn ? 'Peak Stretch' : '峰值拉伸', peakOut],
+      ];
+      if (hasRender && facesTxt) {
+        rows.push([isEn ? 'Topology' : '拓扑核验', `${facesTxt}面 · ${nmTxt || '0'}非流形`]);
+      }
+    }
+    if (node.id === 'm7_repair') {
+      const allOpen = Object.values(S.stages || {}).reduce((acc, stObj) => {
+        const list = Array.isArray(stObj?.tickets) ? stObj.tickets : [];
+        return acc + list.filter(t => !['resolved', 'wont_fix'].includes(t.status)).length;
+      }, 0);
+      if (allOpen > 0) {
+        rows = [
+          [isEn ? 'Open Errata' : '待修勘误', `${allOpen} ${isEn ? 'open' : '项'}`],
+          [isEn ? 'Repair Loop' : '返修闭环', 'M7 → M6'],
+        ];
+      }
+    }
+
+    const title = (!isEn && stage.title && String(stage.title).trim()) ? String(stage.title).trim() : node.title;
+    const progress = (runningJob && runningJob.progress && typeof runningJob.progress.percent === 'number')
+      ? runningJob.progress.percent
+      : undefined;
+    return {
+      ...node,
+      title,
+      status,
+      statusText,
+      isActiveStage: S.active_stage === node.id,
+      progress,
+      rows,
+      thumb: renderUrls.three_quarter || renderUrls.front || tb?.overview_url || '',
+    };
   }
 
   function buildNodeModels(S, st) {
@@ -467,29 +583,66 @@ const PORT_KIND_COLORS = {
     const activeAg = (S.agents || []).find((a) => a.id === S.active_agent);
     const hold = Boolean(S.mcp_dispatch_hold);
 
+    const skillCatalog = Array.isArray(S.skill_nodes) ? S.skill_nodes : [];
+    const skillById = Object.fromEntries(skillCatalog.map((item) => [item.id, item]));
+
+    const customs = state.customNodes.map((cn) => {
+      const ports = getNodePorts(cn.id);
+      const inLinks = state.edges.filter((e) => e.to === cn.id).length;
+      const outLinks = state.edges.filter((e) => e.from === cn.id).length;
+      const sk = cn.skill_id ? skillById[cn.skill_id] : null;
+      if (sk) {
+        const docNames = (sk.skill_docs || []).map((d) => d.short_name).filter(Boolean);
+        const primaryDoc = docNames[docNames.length - 1] || 'SKILL.md';
+        return {
+          id: cn.id,
+          code: cn.code || sk.code || 'SK',
+          accent: cn.accent || sk.accent || '#5b69f5',
+          title: isEn ? (sk.name_en || cn.title) : (sk.name_zh || cn.title),
+          status: (inLinks + outLinks) > 0 ? 'done' : 'review',
+          statusText: 'SKILL',
+          isCustom: true,
+          isSkill: true,
+          skillId: sk.id,
+          endpoint: primaryDoc,
+          thumb: '',
+          rows: [
+            ['Skill', primaryDoc],
+            [isEn ? 'Mode' : '模式', isEn ? 'Agent reads Skill' : '模型读 Skill 修复'],
+          ],
+          actions: [
+            { label: isEn ? 'Run Skill Repair' : '读 Skill 修复', act: `run_skill:${cn.id}`, primary: true },
+            { label: isEn ? 'Read Skill' : '看手册', act: `view_skill:${cn.id}` },
+          ],
+        };
+      }
+      return {
+        id: cn.id,
+        code: cn.code || 'C',
+        accent: cn.accent || '#38bdf8',
+        title: cn.title || (isEn ? 'Custom Node' : '自定义节点'),
+        status: (inLinks + outLinks) > 0 ? 'done' : 'idle',
+        statusText: (inLinks + outLinks) > 0 ? (isEn ? `${inLinks} in / ${outLinks} out` : `${inLinks}入/${outLinks}出`) : (isEn ? 'Custom' : '自定义'),
+        isCustom: true,
+        endpoint: cn.endpoint || cn.note || '',
+        thumb: '',
+        rows: [
+          [isEn ? 'Ports' : '接入点', `${ports.inputs.length} IN · ${ports.outputs.length} OUT`],
+        ],
+        actions: [
+          { label: isEn ? '+ Port' : '+ 接入点', act: `add_port:${cn.id}` },
+          { label: isEn ? 'Edit' : '编辑', act: `edit_node:${cn.id}` },
+        ],
+      };
+    });
+
     if (S.workflow_preset === 'gaussian_van') {
-      const activeId = S.active_stage;
-      const g1 = S.stages?.g1_capture;
-      const g2 = S.stages?.g2_sfm;
-      const g3 = S.stages?.g3_splat;
-      const g4 = S.stages?.g4_extract;
-      const g5 = S.stages?.g5_deliver;
       const gsBuiltins = [
         {
           id: 'g1_capture',
           code: 'G1',
           accent: '#38bdf8',
           title: isEn ? 'Vintage Van Orbit Capture' : '老式小面包 · 多视角采集',
-          status: deriveStageNodeStatus(g1, activeId === 'g1_capture'),
-          statusText: stageStatusBadgeText(g1, isEn, isEn ? 'Pending' : '待导入实拍'),
-          thumb: '',
-          rows: [
-            [
-              isEn ? 'Frames' : '采集帧数',
-              getStageMetricValue(g1, 'Source Frames') || (isEn ? 'Pending (80-150)' : '待导入（80–150 帧）'),
-            ],
-            [isEn ? 'Coverage' : '覆盖角度', getStageMetricValue(g1, 'Coverage') || (isEn ? 'Pending' : '待检测')],
-          ],
           actions: [
             { label: isEn ? 'Select G1' : '切到采集', act: 'mod_stage:g1_capture:turnaround2d', primary: true },
           ],
@@ -499,13 +652,6 @@ const PORT_KIND_COLORS = {
           code: 'G2',
           accent: '#a78bfa',
           title: isEn ? 'COLMAP / SfM Calibration' : 'COLMAP 位姿与稀疏点云',
-          status: deriveStageNodeStatus(g2, activeId === 'g2_sfm'),
-          statusText: stageStatusBadgeText(g2, isEn, isEn ? 'Pending' : '待标定'),
-          thumb: '',
-          rows: [
-            [isEn ? 'Registered' : '注册机位', getStageMetricValue(g2, 'Registered Cams') || (isEn ? 'Pending' : '待求解')],
-            [isEn ? 'Reproj Err' : '重投影误差', getStageMetricValue(g2, 'Reproj Error') || (isEn ? 'Pending' : '待检测')],
-          ],
           actions: [
             { label: isEn ? 'Open G2' : '切到标定', act: 'mod_stage:g2_sfm:nodegraph', primary: true },
           ],
@@ -515,15 +661,8 @@ const PORT_KIND_COLORS = {
           code: 'G3',
           accent: '#c084fc',
           title: isEn ? '3D Gaussian Splatting' : '3DGS 高斯泼溅训练',
-          status: deriveStageNodeStatus(g3, activeId === 'g3_splat'),
-          statusText: stageStatusBadgeText(g3, isEn, isEn ? 'Pending' : '待训练'),
-          thumb: '',
-          rows: [
-            [isEn ? 'PSNR' : '重建 PSNR', getStageMetricValue(g3, 'PSNR') || (isEn ? 'Pending' : '待训练')],
-            [isEn ? 'Floaters' : '浮空噪点', getStageMetricValue(g3, 'Floaters') || (isEn ? 'Pending' : '待清理')],
-          ],
           actions: [
-            { label: isEn ? 'Van Preview' : 'WebGL2 小面包', act: 'mod_stage:g3_splat:viewport3d', primary: true },
+            { label: isEn ? 'Open 3D Stage' : '打开 3D 舞台', act: 'mod_stage:g3_splat:viewport3d', primary: true },
           ],
         },
         {
@@ -531,13 +670,6 @@ const PORT_KIND_COLORS = {
           code: 'G4',
           accent: '#f59e0b',
           title: isEn ? 'Surface Extraction & Patch' : '网格提取与漆面补洞',
-          status: deriveStageNodeStatus(g4, activeId === 'g4_extract'),
-          statusText: stageStatusBadgeText(g4, isEn, isEn ? 'Pending' : '待提取'),
-          thumb: '',
-          rows: [
-            [isEn ? 'Method' : '提取方式', getStageMetricValue(g4, 'Surface Method') || (isEn ? 'Pending' : '待提取')],
-            [isEn ? 'Glass/Base' : '玻璃/封底', getStageMetricValue(g4, 'Glass / Chrome') || (isEn ? 'Pending' : '待修补')],
-          ],
           actions: [
             { label: isEn ? 'Inspect 3D' : '3D 检视', act: 'mod_stage:g4_extract:viewport3d', primary: true },
           ],
@@ -547,78 +679,25 @@ const PORT_KIND_COLORS = {
           code: 'G5',
           accent: '#34d399',
           title: isEn ? 'Blender Audit & Release' : '无头实拍复核与交付',
-          status: deriveStageNodeStatus(g5, activeId === 'g5_deliver'),
-          statusText: stageStatusBadgeText(g5, isEn, isEn ? 'Pending' : '待验收'),
-          thumb: (g5 && g5.latest_render && g5.latest_render.urls && g5.latest_render.urls.front) ? g5.latest_render.urls.front : '',
-          rows: [
-            [isEn ? 'Audit' : '实拍复核', getStageMetricValue(g5, 'Lighting Check') || (isEn ? 'Pending' : '待实拍')],
-            [isEn ? 'Export Pack' : '交付产物', getStageMetricValue(g5, 'Export Pack') || (isEn ? 'Pending' : '待打包')],
-          ],
           actions: [
             { label: isEn ? 'Live Render' : '无头实拍', act: 'mod_stage:g5_deliver:blender_live', primary: true },
           ],
         },
       ];
-      return gsBuiltins.map((n) => ({
-        ...n,
-        isCustom: false,
+      return [...gsBuiltins, ...customs].map((n) => ({
+        ...stageCard(n, S, isEn),
+        isCustom: Boolean(n.isCustom),
         ports: state.nodePorts[n.id] || GAUSSIAN_PORTS[n.id] || { inputs: [], outputs: [] },
       }));
     }
 
     if (S.workflow_preset === 'modular_7' || S.workflow_preset === 'agent_scratch') {
-      const units = Array.isArray(S.modular_units) ? S.modular_units : [];
-      const alertUnits = units.filter((u) => u.status === 'alert');
-      const passedUnits = units.filter((u) => u.status === 'passed').length;
-      const unitsWithLoops = units.filter((u) => Number(u.seam_loops) > 0).length;
-      const activeId = S.active_stage;
-
-      const m1 = S.stages?.m1_turnaround;
-      const m2 = S.stages?.m2_hidden;
-      const m3 = S.stages?.m3_units;
-      const m4 = S.stages?.m4_model;
-      const m5 = S.stages?.m5_assemble;
-      const m6 = S.stages?.m6_heatmap;
-      const m7 = S.stages?.m7_repair;
-
-      const m1Bundle = (m1 && m1.turnaround_bundle) || bundle;
-      const m4Sum = (m4 && m4.latest_render && m4.latest_render.summary) || {};
-      const m4QuadPct = typeof m4Sum.quad_pct === 'number' ? m4Sum.quad_pct : null;
-      const m6Passed = m6?.status === 'passed' || m6?.status === 'done';
-      const m7Passed = m7?.status === 'passed' || m7?.status === 'done';
-
-      const measuredStretches = units
-        .filter((u) => u.status === 'passed' && typeof u.stretch === 'number' && Number.isFinite(u.stretch) && u.stretch > 0)
-        .map((u) => Number(u.stretch));
-      const maxPassedStretch = measuredStretches.length > 0 ? Math.max(...measuredStretches) : null;
-      const m6PeakMetric = getStageMetricValue(m6, 'Peak Stretch');
-      const m6PeakDisplay = alertUnits.length > 0
-        ? `${alertUnits[0].stretch}× (!)`
-        : m6PeakMetric
-          ? m6PeakMetric
-          : (m6Passed && maxPassedStretch !== null)
-            ? `${maxPassedStretch.toFixed(2)}× OK`
-            : m6Passed
-              ? (isEn ? 'Verified' : '已验收')
-              : (isEn ? 'Pending' : '待检测');
-
       const modBuiltins = [
         {
           id: 'm1_turnaround',
           code: 'M1',
           accent: '#e5b82e',
           title: isEn ? 'Turnaround Sheet' : '三视图定型',
-          status: deriveStageNodeStatus(m1, activeId === 'm1_turnaround'),
-          statusText: (m1?.status === 'passed' || m1?.status === 'done')
-            ? (isEn ? 'Passed' : '已签收')
-            : m1Bundle
-              ? (isEn ? 'Sliced' : '已切图')
-              : stageStatusBadgeText(m1, isEn, isEn ? 'Step 1' : '步骤 1'),
-          thumb: m1Bundle ? (m1Bundle.overview_url || m1Bundle.source_url || '') : '',
-          rows: [
-            [isEn ? 'Pose' : '标准姿态', '40° A-Pose'],
-            [isEn ? 'Views' : '正交切片', m1Bundle ? `${(m1Bundle.views || []).length} / 3` : (isEn ? 'Pending' : '待导入')],
-          ],
           actions: [
             { label: isEn ? 'Open 2D' : '打开三视图', act: 'mod_stage:m1_turnaround:turnaround2d', primary: true },
             { label: isEn ? 'Upload' : '上传', act: 'upload_2d' },
@@ -628,16 +707,9 @@ const PORT_KIND_COLORS = {
           id: 'm2_hidden',
           code: 'M2',
           accent: '#e06b26',
-          title: isEn ? 'GPT ImageGen Hidden Structure' : 'GPT 补全隐藏结构',
-          status: deriveStageNodeStatus(m2, activeId === 'm2_hidden'),
-          statusText: stageStatusBadgeText(m2, isEn, isEn ? 'Pending' : '待补全'),
-          thumb: '',
-          rows: [
-            [isEn ? 'Anchors' : '补全锚点', getStageMetricValue(m2, 'Anchor Marks') || (isEn ? 'Pending' : '待补全')],
-            [isEn ? 'Engine' : '图像通道', getStageMetricValue(m2, 'Channel') || 'GPT ImageGen'],
-          ],
+          title: isEn ? 'ImageGen Structure & UV Die-Cut' : 'ImageGen 隐藏结构与 UV 展开刀版图',
           actions: [
-            { label: isEn ? 'Complete' : '去补全结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
+            { label: isEn ? 'Open 2D' : '看刀图/结构', act: 'mod_stage:m2_hidden:turnaround2d', primary: true },
           ],
         },
         {
@@ -645,22 +717,6 @@ const PORT_KIND_COLORS = {
           code: 'M3',
           accent: '#4b9349',
           title: isEn ? 'Minimal Modeling Units' : '最小建模单元拆分',
-          status: deriveStageNodeStatus(m3, activeId === 'm3_units'),
-          statusText: units.length > 0
-            ? `${units.length} ${isEn ? 'units' : '单元'}`
-            : stageStatusBadgeText(m3, isEn, isEn ? 'Pending' : '待拆分'),
-          thumb: '',
-          rows: [
-            [
-              isEn ? 'Anchor' : '冻结骨架',
-              getStageMetricValue(m3, 'R0 Skeleton') || (units.length > 0 ? 'R0 Skeleton' : (isEn ? 'Pending' : '待锁定')),
-            ],
-            [
-              isEn ? 'Boundary' : '边界接口环',
-              getStageMetricValue(m3, 'Interface Rings') ||
-                (units.length > 0 ? `${unitsWithLoops}/${units.length} ${isEn ? 'bound' : '已绑定'}` : (isEn ? 'Pending' : '待拆分')),
-            ],
-          ],
           actions: [
             { label: isEn ? 'Explode 3D' : 'WebGL 拆解视图', act: 'mod_stage:m3_units:viewport3d:seam:55:0', primary: true },
           ],
@@ -670,16 +726,6 @@ const PORT_KIND_COLORS = {
           code: 'M4',
           accent: '#0e8f8b',
           title: isEn ? 'Independent Quad Modeling' : '独立四边面建模',
-          status: deriveStageNodeStatus(m4, activeId === 'm4_model'),
-          statusText: getStageMetricValue(m4, 'Route Winner') || stageStatusBadgeText(m4, isEn, isEn ? 'Pending' : '待建模'),
-          thumb: (m4 && m4.latest_render && m4.latest_render.urls && m4.latest_render.urls.front) ? m4.latest_render.urls.front : '',
-          rows: [
-            [
-              isEn ? 'Quad Ratio' : '四边面率',
-              getStageMetricValue(m4, 'Quad Ratio') || (m4QuadPct !== null ? `${m4QuadPct}%` : (isEn ? 'Pending' : '待实测')),
-            ],
-            [isEn ? 'Cavity' : '袖腔验收', getStageMetricValue(m4, 'Cavity Open') || (isEn ? 'Pending' : '待检测')],
-          ],
           actions: [
             { label: isEn ? 'Clay View' : '白模检视', act: 'mod_stage:m4_model:viewport3d:clay:15:45', primary: true },
             { label: isEn ? 'Blender' : '无头实拍', act: 'run_blender' },
@@ -690,17 +736,9 @@ const PORT_KIND_COLORS = {
           code: 'M5',
           accent: '#2456b0',
           title: isEn ? 'Seam Ring Assembly' : '接口环拼接总装',
-          status: deriveStageNodeStatus(m5, activeId === 'm5_assemble'),
-          statusText: units.length > 0
-            ? `${passedUnits}/${units.length}`
-            : stageStatusBadgeText(m5, isEn, isEn ? 'Pending' : '待总装'),
-          thumb: '',
-          rows: [
-            [isEn ? 'Seam Gap' : '共边间隙', getStageMetricValue(m5, 'Seam Loop Gap') || (isEn ? 'Pending' : '待测')],
-            [isEn ? 'Cross-Clip' : '跨件穿插', getStageMetricValue(m5, 'Cross-Clip') || (isEn ? 'Pending' : '待测')],
-          ],
           actions: [
-            { label: isEn ? 'Seam View' : '接缝高亮', act: 'mod_stage:m5_assemble:viewport3d:seam:0:0', primary: true },
+            { label: isEn ? '3D Full Render' : '3D 完整渲染', act: 'mod_stage:m5_assemble:viewport3d:pbr:0:0', primary: true },
+            { label: isEn ? 'Live 10-View' : '十视图实拍', act: 'mod_stage:m5_assemble:blender_live' },
           ],
         },
         {
@@ -708,20 +746,9 @@ const PORT_KIND_COLORS = {
           code: 'M6',
           accent: '#6d4ec2',
           title: isEn ? 'Dynamic Stretch Heatmap' : '动态形变热力图',
-          status: deriveStageNodeStatus(m6, activeId === 'm6_heatmap', alertUnits.length > 0),
-          statusText: alertUnits.length > 0
-            ? (isEn ? `${alertUnits.length} Red Zone` : `${alertUnits.length} 红区`)
-            : m6Passed
-              ? 'PASS'
-              : stageStatusBadgeText(m6, isEn, isEn ? 'Pending' : '待检测'),
-          thumb: '',
-          rows: [
-            [isEn ? 'Pose' : '极限姿态', getStageMetricValue(m6, 'Critical Frame') || (isEn ? 'Pending ROM' : '待跑极限姿态')],
-            [isEn ? 'Peak Stretch' : '峰值拉伸', m6PeakDisplay],
-          ],
           actions: [
-            { label: isEn ? 'Live Heatmap' : '动态热力图', act: 'mod_stage:m6_heatmap:viewport3d:heat:0:85', primary: true },
-            { label: isEn ? 'Pin Red Zone' : '打红区钉', act: 'open_pin' },
+            { label: isEn ? '3D Full Render' : '3D 完整渲染', act: 'mod_stage:m6_heatmap:viewport3d:pbr:0:0', primary: true },
+            { label: isEn ? '10-View QC' : '十视图验收', act: 'mod_stage:m6_heatmap:blender_live' },
           ],
         },
         {
@@ -729,31 +756,14 @@ const PORT_KIND_COLORS = {
           code: 'M7',
           accent: '#d63b2f',
           title: isEn ? 'Targeted Local Repair' : '局部外科返修',
-          status: deriveStageNodeStatus(m7, activeId === 'm7_repair', alertUnits.length > 0),
-          statusText: alertUnits.length > 0
-            ? (isEn ? `${alertUnits.length} Open` : `${alertUnits.length} 待修`)
-            : m7Passed
-              ? (isEn ? 'Verified' : '已复验')
-              : activeId === 'm7_repair'
-                ? (activeAg ? activeAg.name.slice(0, 12) : 'Agent')
-                : stageStatusBadgeText(m7, isEn, isEn ? 'Standby' : '待命'),
-          thumb: '',
-          rows: [
-            [
-              isEn ? 'Open Errata' : '待修红区',
-              getStageMetricValue(m7, 'Open Errata') ||
-                (alertUnits.length > 0 ? String(alertUnits.length) : m7Passed ? '0' : (isEn ? 'Pending' : '待检')),
-            ],
-            [isEn ? 'Loop' : '闭环复验', 'M7 → M6'],
-          ],
           actions: [
             { label: isEn ? 'Open Repair' : '去局部返修', act: 'mod_stage:m7_repair:viewport3d:heat:0:85', primary: true },
-            { label: isEn ? 'Approve' : '签收锁定', act: 'open_gate' },
+            { label: isEn ? 'Review M7' : '审核 M7', act: 'mod_stage:m7_repair:gate' },
           ],
         },
       ];
-      const allMod = modBuiltins.map((n) => ({
-        ...n,
+      const allMod = [...modBuiltins, ...customs].map((n) => ({
+        ...stageCard(n, S, isEn),
         ports: state.nodePorts[n.id] || MODULAR_PORTS[n.id] || { inputs: [], outputs: [] },
       }));
       return allMod;
@@ -869,69 +879,24 @@ const PORT_KIND_COLORS = {
       },
     ];
 
-    const skillCatalog = Array.isArray(S.skill_nodes) ? S.skill_nodes : [];
-    const skillById = Object.fromEntries(skillCatalog.map((item) => [item.id, item]));
-
-    const customs = state.customNodes.map((cn) => {
-      const ports = getNodePorts(cn.id);
-      const inLinks = state.edges.filter((e) => e.to === cn.id).length;
-      const outLinks = state.edges.filter((e) => e.from === cn.id).length;
-      const sk = cn.skill_id ? skillById[cn.skill_id] : null;
-      if (sk) {
-        const docNames = (sk.skill_docs || []).map((d) => d.short_name).filter(Boolean);
-        const primaryDoc = docNames[docNames.length - 1] || 'SKILL.md';
-        return {
-          id: cn.id,
-          code: cn.code || sk.code || 'SK',
-          accent: cn.accent || sk.accent || '#5b69f5',
-          title: isEn ? (sk.name_en || cn.title) : (sk.name_zh || cn.title),
-          status: (inLinks + outLinks) > 0 ? 'done' : 'review',
-          statusText: 'SKILL',
-          isCustom: true,
-          isSkill: true,
-          skillId: sk.id,
-          endpoint: primaryDoc,
-          thumb: '',
-          rows: [
-            ['Skill', primaryDoc],
-            [isEn ? 'Mode' : '模式', isEn ? 'Agent reads Skill' : '模型读 Skill 修复'],
-          ],
-          actions: [
-            { label: isEn ? 'Run Skill Repair' : '读 Skill 修复', act: `run_skill:${cn.id}`, primary: true },
-            { label: isEn ? 'Read Skill' : '看手册', act: `view_skill:${cn.id}` },
-          ],
-        };
-      }
-      return {
-        id: cn.id,
-        code: cn.code || 'C',
-        accent: cn.accent || '#38bdf8',
-        title: cn.title || (isEn ? 'Custom Node' : '自定义节点'),
-        status: (inLinks + outLinks) > 0 ? 'done' : 'idle',
-        statusText: (inLinks + outLinks) > 0 ? (isEn ? `${inLinks} in / ${outLinks} out` : `${inLinks}入/${outLinks}出`) : (isEn ? 'Custom' : '自定义'),
-        isCustom: true,
-        endpoint: cn.endpoint || cn.note || '',
-        thumb: '',
-        rows: [
-          [isEn ? 'Ports' : '接入点', `${ports.inputs.length} IN · ${ports.outputs.length} OUT`],
-        ],
-        actions: [
-          { label: isEn ? '+ Port' : '+ 接入点', act: `add_port:${cn.id}` },
-          { label: isEn ? 'Edit' : '编辑', act: `edit_node:${cn.id}` },
-        ],
-      };
-    });
-
     return [...builtins, ...customs].map((n) => ({
       ...n,
       ports: getNodePorts(n.id),
     }));
   }
 
-  function handleNodeAction(act) {
+  async function handleNodeAction(act) {
     if (act.startsWith('mod_stage:')) {
       const [, sid, mode, shader, expStr, poseStr] = act.split(':');
-      if (sid) StudioAPI.selectStage(sid);
+      if (sid) {
+        const next = await StudioAPI.selectStage(sid);
+        if (next.workflow_preset !== ui.serverState.workflow_preset || next.active_stage !== sid) return;
+        ui.serverState = next;
+      }
+      if (mode === 'gate') {
+        app.switchRightTab('gate');
+        return;
+      }
       if (shader) ui.shader = shader;
       if (expStr !== undefined) ui.explode = (Number(expStr) || 0) / 100;
       if (poseStr !== undefined) ui.poseDeg = Number(poseStr) || 0;
@@ -1126,10 +1091,7 @@ const PORT_KIND_COLORS = {
       0,
     );
     const isEn = app.getLang() === 'en';
-    const preset = ui.serverState?.workflow_preset;
-    const edgeCount = preset === 'gaussian_van'
-      ? GAUSSIAN_EDGES.length
-      : ((preset === 'modular_7' || preset === 'agent_scratch') ? MODULAR_EDGES.length : state.edges.length);
+    const edgeCount = state.edges.length;
     hud.textContent = isEn
       ? `${models.length} Nodes · ${totalPorts} Ports · ${edgeCount} Links · Drag ports to wire · BY GuanXuanCS`
       : `${models.length} 节点 · ${totalPorts} 接入点 · ${edgeCount} 连线 · 拖拽端口自由连线 · BY GuanXuanCS`;
@@ -1149,11 +1111,7 @@ const PORT_KIND_COLORS = {
 
     let html = '';
     let selectedPill = '';
-    const curPreset = ui.serverState?.workflow_preset;
-    const activeEdges = curPreset === 'gaussian_van'
-      ? GAUSSIAN_EDGES
-      : ((curPreset === 'modular_7' || curPreset === 'agent_scratch') ? MODULAR_EDGES : state.edges);
-
+    const activeEdges = state.edges;
     activeEdges.forEach((edge) => {
       if (!validIds.has(edge.from) || !validIds.has(edge.to)) return;
       const p1 = getPortPoint(edge.from, edge.fromPort, 'out');
@@ -1161,7 +1119,7 @@ const PORT_KIND_COLORS = {
       const geom = buildEdgeGeometry(p1, p2, Boolean(edge.loop));
       const isSelected = state.selectedEdgeId === edge.id;
       const isHi = state.selectedId === edge.from || state.selectedId === edge.to;
-      const isDone = statusById[edge.from] === 'done' && !edge.loop;
+      const isDone = (statusById[edge.from] === 'done' || statusById[edge.from] === 'ready') && !edge.loop;
       const isFlow = statusById[edge.from] === 'running' || statusById[edge.to] === 'running';
       const srcMeta = findPortMeta(edge.from, edge.fromPort, 'out');
       const edgeColor = (srcMeta && PORT_KIND_COLORS[srcMeta.kind]) || '';
@@ -1365,6 +1323,12 @@ const PORT_KIND_COLORS = {
       state.lastGraphPreset = S.workflow_preset;
       state.hasAutoFitted = false;
     }
+    if (S.active_stage && state.lastActiveStage !== S.active_stage) {
+      state.lastActiveStage = S.active_stage;
+      if (models.some((m) => m.id === S.active_stage)) {
+        state.selectedId = S.active_stage;
+      }
+    }
     const layer = el('ng-nodes-layer');
     if (!layer) return;
 
@@ -1372,13 +1336,18 @@ const PORT_KIND_COLORS = {
       const pos = state.positions[n.id] || DEFAULT_POSITIONS[n.id] || { x: 80, y: 80 };
       const cls = ['ng-node'];
       if (state.selectedId === n.id) cls.push('is-selected');
+      if (n.isActiveStage) cls.push('is-active-stage');
       if (n.status === 'running') cls.push('is-running');
       if (n.status === 'done') cls.push('is-done');
+      if (n.status === 'ready') cls.push('is-ready');
       if (n.isCustom) cls.push('is-custom');
-      const badgeCls = n.status === 'done' ? 'badge-ok' : (n.status === 'running' || n.status === 'review' ? 'badge-warn' : '');
+      const badgeCls = n.status === 'done' ? 'badge-ok'
+        : n.status === 'ready' ? 'badge-ready'
+        : (n.status === 'running' || n.status === 'review' ? 'badge-warn' : '');
+      const activeDot = n.isActiveStage ? `<span class="ng-active-pill mono">${isEn ? 'ACTIVE' : '当前'}</span>` : '';
       const customHeadTools = n.isCustom
         ? `<button type="button" class="ng-node-icon-btn" data-edit-node="${esc(n.id)}" title="编辑节点">✎</button><button type="button" class="ng-node-icon-btn is-danger" data-del-node="${esc(n.id)}" title="删除节点">✕</button>`
-        : `<span class="badge ${badgeCls} mono" style="font-size:10px;padding:1px 6px">${esc(n.statusText)}</span>`;
+        : `${activeDot}<span class="badge ${badgeCls} mono" style="font-size:10px;padding:1px 6px">${esc(n.statusText)}</span>`;
 
       return `
         <div class="${cls.join(' ')}" data-nid="${esc(n.id)}" style="left:${pos.x}px;top:${pos.y}px">
@@ -1460,7 +1429,22 @@ const PORT_KIND_COLORS = {
         if (state.draggingNode !== head.dataset.drag) return;
         state.draggingNode = null;
         try { head.releasePointerCapture(e.pointerId); } catch {}
-        persistLayout();
+        const id = head.dataset.drag;
+        if (Math.hypot(e.clientX - state.dragStartX, e.clientY - state.dragStartY) < 4) {
+          state.positions[id] = { x: state.nodeStartX, y: state.nodeStartY };
+          if (Object.hasOwn(S.stages, id) && S.active_stage !== id) {
+            StudioAPI.selectStage(id).catch(err => app.toast(err.message, true));
+          }
+          renderGraph(S, st);
+        } else {
+          persistLayout();
+        }
+      });
+      head.addEventListener('pointercancel', () => {
+        if (state.draggingNode !== head.dataset.drag) return;
+        state.positions[state.draggingNode] = { x: state.nodeStartX, y: state.nodeStartY };
+        state.draggingNode = null;
+        renderGraph(S, st);
       });
     });
 
@@ -1484,7 +1468,7 @@ const PORT_KIND_COLORS = {
     layer.querySelectorAll('[data-nact]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        handleNodeAction(btn.dataset.nact);
+        handleNodeAction(btn.dataset.nact).catch(err => app.toast(err.message, true));
       });
     });
 
@@ -1631,7 +1615,7 @@ const PORT_KIND_COLORS = {
       const ct = Array.isArray(spec.connect_to) ? spec.connect_to : null;
       const inPort = state.nodePorts[nodeId].inputs[0]?.id || 'in_0';
       const outPort = state.nodePorts[nodeId].outputs[0]?.id || 'out_0';
-      if (cf && cf[0]) {
+      if (cf && _latestModels.some(n => n.id === cf[0])) {
         state.edges.push({
           id: `e_sk_in_${nodeId}`,
           from: cf[0],
@@ -1644,7 +1628,7 @@ const PORT_KIND_COLORS = {
         });
         state.edgesCustomized = true;
       }
-      if (ct && ct[0]) {
+      if (ct && _latestModels.some(n => n.id === ct[0])) {
         state.edges.push({
           id: `e_sk_out_${nodeId}`,
           from: nodeId,
@@ -1974,7 +1958,7 @@ const PORT_KIND_COLORS = {
       placeX = 930 + col * 302;
       placeY = row === 0 ? 24 : 318;
       // Nudge if that exact slot is already occupied
-      while (existingPositions.some((p) => Math.abs(p.x - placeX) < 120 && Math.abs(p.y - placeY) < 120)) {
+      while (existingPositions.some((p) => Math.abs(p.x - placeX) < 268 && Math.abs(p.y - placeY) < 265)) {
         placeY += 72;
         if (placeY > 640) {
           placeY = 24;
@@ -2082,10 +2066,10 @@ const PORT_KIND_COLORS = {
     const contentW = Math.max(300, maxX - minX);
     const contentH = Math.max(240, maxY - minY);
     const scaleX = (rect.width - 56) / contentW;
-    const scaleY = (rect.height - 64) / contentH;
-    state.zoom = Math.max(0.38, Math.min(1.06, Math.min(scaleX, scaleY)));
+    const scaleY = Math.max(16, rect.height - 100) / contentH;
+    state.zoom = Math.min(1.06, scaleX, scaleY);
     state.panX = Math.round((rect.width - contentW * state.zoom) * 0.5 - minX * state.zoom);
-    state.panY = Math.round((rect.height - contentH * state.zoom) * 0.5 - minY * state.zoom);
+    state.panY = Math.round((rect.height - contentH * state.zoom) * 0.5 - minY * state.zoom + 4);
     applyWorldTransform(true);
   }
 
@@ -2168,8 +2152,12 @@ const PORT_KIND_COLORS = {
     wrap.addEventListener('wheel', (e) => {
       if (e.target.closest('.ng-popover')) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      state.zoom = Math.max(0.45, Math.min(1.5, +(state.zoom + delta).toFixed(2)));
+      const rect = wrap.getBoundingClientRect();
+      const zoom = Math.min(1.5, Math.max(Math.min(state.zoom, 0.08), state.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      const ratio = zoom / state.zoom;
+      state.panX += (e.clientX - rect.left - state.panX) * (1 - ratio);
+      state.panY += (e.clientY - rect.top - state.panY) * (1 - ratio);
+      state.zoom = zoom;
       applyWorldTransform();
     }, { passive: false });
 
@@ -2214,10 +2202,11 @@ const PORT_KIND_COLORS = {
     el('btn-ng-fit')?.addEventListener('click', fitCanvas);
 
     el('btn-ng-reset')?.addEventListener('click', () => {
+      if (!window.confirm(app.getLang() === 'en' ? 'Reset this graph and remove custom nodes and links?' : '重置当前画布并移除自定义节点与连线？')) return;
       state.positions = clone(DEFAULT_POSITIONS);
       state.customNodes = [];
-      state.nodePorts = clone(DEFAULT_PORTS);
-      state.edges = clone(DEFAULT_EDGES);
+      state.nodePorts = { ...clone(DEFAULT_PORTS), ...clone(MODULAR_PORTS), ...clone(GAUSSIAN_PORTS) };
+      state.edges = clone(state.baseEdges || DEFAULT_EDGES);
       state.edgesCustomized = false;
       state.selectedEdgeId = null;
       state.selectedId = 'n_turnaround';
@@ -2284,5 +2273,12 @@ const PORT_KIND_COLORS = {
 export function initNodeGraph() {
   onRender((S, st) => renderGraph(S, st));
   bindCanvasControls();
-  setTimeout(fitCanvas, 90);
+  const wrap = el('ng-canvas-wrap');
+  if (wrap) {
+    let pending;
+    new ResizeObserver(() => {
+      clearTimeout(pending);
+      pending = setTimeout(fitCanvas, 90);
+    }).observe(wrap);
+  }
 }

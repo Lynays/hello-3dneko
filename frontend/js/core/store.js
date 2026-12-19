@@ -16,7 +16,8 @@ export const ui = {
   pendingPin: null,
   focusedTicketId: null,
   pose: 'rest',
-  shader: 'clay',
+  shader: 'pbr',
+  emptyOverlayDismissed: false,
   explode: 0,
   poseDeg: 0,
   focusUnitPart: -1,
@@ -30,7 +31,7 @@ export const ui = {
   lastY: 0,
   dragMoved: false,
   time: 0,
-  lastRenderedStage: null,
+  pinContext: null,
   onboardingDoor: 'idle',
 };
 
@@ -222,25 +223,27 @@ export function emitSSE(eventName, payload) {
 export function renderAll() {
   const S = ui.serverState;
   if (!S) return;
-  if (ui.lastRenderedStage && !Object.hasOwn(S.stages, ui.lastRenderedStage)) {
+  const pinContext = JSON.stringify([S.workflow_preset, S.active_stage, getStage()?.asset_path, getStage()?.asset_revision]);
+  if (ui.pinContext && ui.pinContext !== pinContext) {
     ui.pendingPin = null;
     ui.focusedTicketId = null;
     if ($('pin-note')) $('pin-note').value = '';
     $('pin-composer')?.classList.add('hidden');
   }
-  ui.lastRenderedStage = S.active_stage;
+  ui.pinContext = pinContext;
   ui.lang = S.lang === 'en' ? 'en' : 'zh';
   applyStaticI18n(ui.lang);
 
   const door = ui.onboardingDoor;
   const showGate = !S.onboarding_completed || door !== 'idle';
   const isOpening = door === 'opening';
+  const isRevealing = isOpening || door === 'skipping';
   const obEl = $('onboarding-view');
   const stEl = $('studio-view');
   obEl?.classList.toggle('hidden', !showGate);
   if (stEl) {
     stEl.inert = showGate;
-    stEl.classList.toggle('hidden', showGate && !isOpening);
+    stEl.classList.toggle('hidden', showGate && !isRevealing);
     stEl.classList.toggle('ob-studio-reveal', isOpening);
     if (isOpening) applyDoorTiming(stEl);
     else clearDoorTiming(stEl);

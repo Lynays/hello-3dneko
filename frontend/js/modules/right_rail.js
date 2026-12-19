@@ -52,7 +52,7 @@ function renderRightRail(S, st) {
           <div class="metric-label">${escHtml(m.label)}</div>
           ${METRIC_GLOSSARY_MAP[m.label] ? `<button type="button" data-mglos="${escHtml(METRIC_GLOSSARY_MAP[m.label])}" class="btn" style="padding:0 5px;font-size:10px;line-height:1.4" title="查看术语说明">?</button>` : ''}
         </div>
-        <div class="metric-val mono ${m.ok ? 'ok-text' : 'err-text'}">${escHtml(m.val)}</div>
+        <div class="metric-val mono ${[null, undefined, '', '-', '—', 'Pending'].includes(m.val) ? '' : (m.ok ? 'ok-text' : 'err-text')}">${escHtml(m.val)}</div>
         <div class="metric-ref mono">${escHtml(m.ref)}</div>
       </div>
     `).join('');
@@ -104,7 +104,10 @@ function renderRightRail(S, st) {
         ui.showPins = true;
         ui.targetYaw = tk.yaw || 0;
         ui.targetPitch = tk.pitch || 10;
-        if (['front', 'three_quarter', 'back'].includes(tk.pose)) ui.liveAngle = tk.pose;
+        if (Object.hasOwn(st.latest_render?.urls || {}, tk.pose)) {
+          ui.liveAngle = tk.pose;
+          ui.mode = 'blender_live';
+        }
         renderAll();
       });
     });
@@ -114,11 +117,12 @@ function renderRightRail(S, st) {
   }
 
   // Running job pill & cancel button
-  const running = (S.active_jobs || []).find((j) => j.status === 'running');
+  const jobs = S.active_jobs || [];
+  const running = jobs.find((j) => j.can_cancel) || jobs.find((j) => j.status === 'running');
   const cancelBtn = $('btn-cancel-job');
   const runPill = $('running-job-pill');
   if (running) {
-    cancelBtn?.classList.remove('hidden');
+    cancelBtn?.classList.toggle('hidden', !running.can_cancel);
     if (cancelBtn) cancelBtn.dataset.jid = running.id;
     runPill?.classList.remove('hidden');
     if (runPill) runPill.textContent = running.id;
@@ -134,10 +138,15 @@ function renderRightRail(S, st) {
   }
 
   // Approval gate checklist
-  const allOk = st.gate_checks.every((g) => g.ok);
+  const allOk = !st.approval_blocker && st.gate_checks.length > 0 && st.gate_checks.every((g) => g.ok);
+  const approve = $('btn-gate-approve');
+  if (approve) {
+    approve.disabled = Boolean(st.approval_blocker);
+    approve.title = st.approval_blocker || '';
+  }
   const gtag = $('gate-tag');
   if (gtag) {
-    gtag.textContent = allOk ? t('gateReady') : t('gatePending');
+    gtag.textContent = st.approval_blocker || (allOk ? t('gateReady') : t('gatePending'));
     gtag.className = `badge ${allOk ? 'badge-ok' : 'badge-warn'}`;
   }
   const gateListEl = $('gate-list');
@@ -202,10 +211,12 @@ export function initRightRail() {
 
   $('btn-cancel-job')?.addEventListener('click', () => {
     const jid = $('btn-cancel-job').dataset.jid;
-    if (jid) StudioAPI.cancelJob(jid);
+    if (jid) StudioAPI.cancelJob(jid).then(({ cancelled }) => {
+      if (!cancelled) toast(ui.lang === 'en' ? 'This job can no longer be cancelled.' : '该任务已结束或无法中止', true);
+    }).catch((e) => toast(e.message, true));
   });
 
-  $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }));
+  $('btn-gate-approve')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'approve' }).catch(err => toast(err.message, true)));
   $('btn-gate-reject')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'reject' }));
   $('btn-gate-rollback')?.addEventListener('click', () => StudioAPI.updateGate({ stage_id: getStage().id, decision: 'rollback' }));
 

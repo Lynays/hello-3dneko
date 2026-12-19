@@ -28,6 +28,8 @@ import {
 } from './splash.js';
 
 const GLYPH_FADE_MS = 680;
+const DOOR_SKIP_MS = 260;
+const DOOR_SKIP_GUARD_MS = 150;
 const WORD_SPLIT_RE = /[A-Za-z0-9/-]+|\s+|.[，。！？、；：）]?/gu;
 
 const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
@@ -38,6 +40,7 @@ let welcome = 'playing'; // 'playing' | 'skipped' | 'finished'
 let reduced = Boolean(motionQuery?.matches);
 let sceneTimer = null;
 let doorTimer = null;
+let doorOpenedAt = 0;
 let wasGateVisible = false;
 let lastChoreoDepsKey = '';
 let lastGuideKey = '';
@@ -253,7 +256,7 @@ function bounceOnClick(target) {
     !button
     || button.disabled
     || !button.animate
-    || button.matches('.model-chip, .effort-tick-btn, [role="combobox"]')
+    || button.matches('.model-chip, .effort-tick-btn, [role="combobox"], .ob-door-skip')
   ) {
     return;
   }
@@ -415,6 +418,7 @@ function resetOnboardingRuntime() {
     clearTimeout(doorTimer);
     doorTimer = null;
   }
+  doorOpenedAt = 0;
   closeAgentSelect();
   scene = 'blank';
   welcome = 'playing';
@@ -422,26 +426,54 @@ function resetOnboardingRuntime() {
   lastGuideKey = '';
   blenderError = '';
   blenderMark?.setAnimate(false);
+  const view = $('onboarding-view');
+  if (view) {
+    view.dataset.opening = 'false';
+    view.dataset.doorSkipping = 'false';
+  }
+  $('ob-door-skip')?.classList.add('hidden');
   syncEnterDock(false, ui.lang, false, 'idle');
 }
 
-function getSkipTarget() {
+function getSkipAction(blenderOk, ready) {
   if (reduced || ui.onboardingDoor !== 'idle') return null;
-  if (scene === 'left-guide') return 'left-cue';
-  if (scene === 'right-guide') return 'right-cue';
-  if (scene === 'enter' && welcome === 'playing') return 'welcome';
+  if (scene === 'left-rise') return { target: 'left-cue', labelKey: 'obSkipAnim' };
+  if (scene === 'left-guide') return { target: 'left-cue', labelKey: 'obSkipCaption' };
+  if (scene === 'left-cue' && blenderOk) return { target: 'right-cue', labelKey: 'obSkipAnim' };
+  if (scene === 'right-rise') return { target: 'right-cue', labelKey: 'obSkipAnim' };
+  if (scene === 'right-guide') return { target: 'right-cue', labelKey: 'obSkipCaption' };
+  if ((scene === 'right-cue' || scene === 'settle') && ready) return { target: 'enter-skip', labelKey: 'obSkipAnim' };
+  if (scene === 'enter' && welcome === 'playing') return { target: 'welcome', labelKey: 'obSkipCaption' };
   return null;
 }
 
 function skipCaption() {
-  const target = getSkipTarget();
-  if (!target) return;
-  if (target === 'welcome') {
+  const chk = ui.serverState?.onboarding_checks || {};
+  const action = getSkipAction(Boolean(chk.blender_ok), Boolean(chk.ready));
+  if (!action) return;
+  if (action.target === 'welcome') {
+    welcome = 'skipped';
+  } else if (action.target === 'enter-skip') {
+    scene = 'enter';
     welcome = 'skipped';
   } else {
-    scene = target;
+    scene = action.target;
   }
   syncOnboardingUI();
+}
+
+function skipDoorOpening() {
+  if (ui.onboardingDoor !== 'opening') return;
+  if (doorTimer !== null) {
+    clearTimeout(doorTimer);
+    doorTimer = null;
+  }
+  stopMechanics();
+  setOnboardingDoor('skipping');
+  doorTimer = window.setTimeout(() => {
+    doorTimer = null;
+    setOnboardingDoor('idle');
+  }, reduced ? 1 : DOOR_SKIP_MS);
 }
 
 function finishWelcome() {
@@ -554,7 +586,8 @@ function syncOnboardingUI() {
   const right = scene.startsWith('right');
   const entering = scene === 'enter';
   const doorsAtRest = scene === 'settle' || entering;
-  const opening = door === 'opening';
+  const opening = door === 'opening' || door === 'skipping';
+  const doorSkipping = door === 'skipping';
   const focus = opening
     ? 'wide'
     : scene.includes('rise')
@@ -569,6 +602,7 @@ function syncOnboardingUI() {
   view.dataset.scene = scene;
   view.dataset.focus = focus;
   view.dataset.opening = String(opening);
+  view.dataset.doorSkipping = String(doorSkipping);
   view.dataset.welcomeSkipped = String(welcome === 'skipped');
   view.setAttribute('lang', lang);
 
@@ -720,8 +754,15 @@ function syncOnboardingUI() {
 
   const skipBtn = $('ob-skip-btn');
   if (skipBtn) {
-    const canSkip = Boolean(getSkipTarget()) && door === 'idle';
+    const skipAction = getSkipAction(Boolean(chk.blender_ok), Boolean(chk.ready));
+    const canSkip = Boolean(skipAction) && door === 'idle';
     skipBtn.classList.toggle('hidden', !canSkip);
+    if (skipAction) skipBtn.textContent = t(skipAction.labelKey);
+  }
+
+  const doorSkipBtn = $('ob-door-skip');
+  if (doorSkipBtn) {
+    doorSkipBtn.classList.toggle('hidden', door !== 'opening' || reduced);
   }
 
   // Enter dock
@@ -844,6 +885,7 @@ async function handleEnterStudio() {
     ui.serverState = updated;
     // A quick entry can interrupt the button's scheduled water drop.
     stopMechanics();
+    doorOpenedAt = performance.now();
     setOnboardingDoor('opening');
     if (doorTimer !== null) clearTimeout(doorTimer);
     doorTimer = window.setTimeout(() => {
@@ -872,12 +914,19 @@ export function initOnboarding() {
 
     // Capture-phase elastic button bounce on click
     view.addEventListener('click', (event) => {
-      if (!reduced) bounceOnClick(event.target);
+      if (!reduced && ui.onboardingDoor === 'idle') bounceOnClick(event.target);
     }, { capture: true });
 
-    // Clicking neutral backdrop or caption advances active typing line
+    // Clicking neutral backdrop advances active choreography, or skips the door reveal
     view.addEventListener('click', (event) => {
-      if (!getSkipTarget() || ui.onboardingDoor !== 'idle' || !(event.target instanceof Element)) return;
+      if (ui.onboardingDoor === 'opening') {
+        if (performance.now() - doorOpenedAt < DOOR_SKIP_GUARD_MS) return;
+        skipDoorOpening();
+        return;
+      }
+      if (ui.onboardingDoor !== 'idle' || !(event.target instanceof Element)) return;
+      const chk = ui.serverState?.onboarding_checks || {};
+      if (!getSkipAction(Boolean(chk.blender_ok), Boolean(chk.ready))) return;
       if (event.target.closest('button, a, input, select, textarea, label, .ob-path, .ob-select, .ob-picker')) return;
       skipCaption();
     });
@@ -898,11 +947,20 @@ export function initOnboarding() {
 
     // Keycap / status pill lift & sink -> peak-aligned Cherry MX Brown switch sound
     view.addEventListener('transitionstart', (event) => {
-      if (!reduced && ui.onboardingDoor !== 'opening') {
+      if (!reduced && ui.onboardingDoor !== 'opening' && ui.onboardingDoor !== 'skipping') {
         syncMechanics(event.target, event.propertyName);
       }
     });
   }
+
+  document.addEventListener('keydown', (event) => {
+    if (ui.onboardingDoor !== 'opening' || event.repeat) return;
+    if (event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
+      if (performance.now() - doorOpenedAt < DOOR_SKIP_GUARD_MS) return;
+      event.preventDefault();
+      skipDoorOpening();
+    }
+  });
 
   // Topbar controls
   $('ob-btn-replay')?.addEventListener('click', () => playHelloNekoSplash(true));
@@ -960,6 +1018,10 @@ export function initOnboarding() {
   $('ob-btn-hello')?.addEventListener('click', () => { void handleHelloPing(); });
   $('ob-btn-mcp')?.addEventListener('click', () => { void handleMcpPing(); });
   $('ob-skip-btn')?.addEventListener('click', skipCaption);
+  $('ob-door-skip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    skipDoorOpening();
+  });
 
   motionQuery?.addEventListener?.('change', () => {
     reduced = Boolean(motionQuery.matches);

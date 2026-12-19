@@ -1,4 +1,4 @@
-/* Hello 3DNeko Studio v0.3 — Native Zero-CDN WebGL2 Mesh, Seam & Dynamic Heatmap Renderer */
+﻿/* Hello 3DNeko Studio v0.3 — Native Zero-CDN WebGL2 Mesh, Seam & Dynamic Heatmap Renderer */
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -8,6 +8,7 @@ layout(location = 1) in vec3 aNorm;
 layout(location = 2) in vec4 aMeta; // x: partId (0=bodice,1=gusset,2=sleeve,3=cuff,4=arm), y: seamFactor, z: bendWeight, w: baseStress
 layout(location = 3) in vec3 aExplode;
 layout(location = 4) in vec2 aQuadUV;
+layout(location = 5) in vec2 aTexUV;
 
 uniform mat4 uProj;
 uniform mat4 uView;
@@ -19,6 +20,7 @@ out vec3 vNorm;
 out vec3 vWorldPos;
 out vec4 vMeta;
 out vec2 vQuadUV;
+out vec2 vTexUV;
 out float vDynamicStretch;
 
 mat2 rot2(float a) {
@@ -58,6 +60,7 @@ void main() {
   vWorldPos = pos;
   vMeta = aMeta;
   vQuadUV = aQuadUV;
+  vTexUV = aTexUV;
   gl_Position = uProj * uView * vec4(pos, 1.0);
 }`;
 
@@ -68,13 +71,28 @@ in vec3 vNorm;
 in vec3 vWorldPos;
 in vec4 vMeta;
 in vec2 vQuadUV;
+in vec2 vTexUV;
 in float vDynamicStretch;
 
-uniform int uShaderMode; // 0=clay, 1=wire, 2=seam, 3=heat, 4=toon
+uniform int uShaderMode; // 0=clay, 1=wire, 2=seam, 3=heat, 4=toon, 5=pbr (full render)
 uniform vec3 uCamPos;
 uniform float uFocusPart; // -1 = all, else 0..4
+uniform sampler2D uBaseColorTex;
+uniform int uHasBaseTex;
+uniform vec4 uBaseColorFactor;
+uniform float uMetallic;
+uniform float uRoughness;
 
 out vec4 fragColor;
+
+vec3 acesToneMap(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
 
 vec3 heatRamp(float v) {
   float t = clamp(v / 1.35, 0.0, 1.0);
@@ -136,13 +154,58 @@ void main() {
     vec3 hm = heatRamp(vDynamicStretch);
     col = hm * (0.58 + 0.48 * diff1) + vec3(0.18) * rim * smoothstep(0.7, 1.2, vDynamicStretch);
     col = mix(col, vec3(0.08, 0.10, 0.14), wireLine * 0.14);
+  } else if (uShaderMode == 5) {
+    // Full Textured PBR Studio Render (Zero-CDN native GLB baseColor + metallic/roughness)
+    vec3 texLinear = uHasBaseTex == 1 ? texture(uBaseColorTex, vTexUV).rgb : vec3(1.0);
+    vec3 albedo = texLinear * uBaseColorFactor.rgb;
+    float rough = clamp(uRoughness, 0.06, 0.96);
+    float metal = clamp(uMetallic, 0.0, 1.0);
+
+    vec3 Lkey = normalize(vec3(0.45, 0.72, 0.78));
+    vec3 Lfill = normalize(vec3(-0.78, 0.30, 0.42));
+    vec3 Lrim = normalize(vec3(-0.20, 0.55, -0.82));
+
+    float ndlKey = max(dot(N, Lkey), 0.0);
+    float ndlFill = max(dot(N, Lfill), 0.0);
+    float ndlRim = max(dot(N, Lrim), 0.0);
+
+    // Hemisphere studio ambient (cool top sky, subtle slate bounce)
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 envAmb = mix(vec3(0.14, 0.15, 0.20), vec3(0.36, 0.39, 0.46), hemi);
+
+    // Specular Blinn-Phong calibrated by roughness & metallic F0
+    vec3 Hkey = normalize(Lkey + V);
+    vec3 Hfill = normalize(Lfill + V);
+    float shininess = mix(128.0, 8.0, rough * rough);
+    float specNorm = (shininess + 8.0) / 28.0;
+    float specKey = pow(max(dot(N, Hkey), 0.0), shininess) * specNorm * ndlKey;
+    float specFill = pow(max(dot(N, Hfill), 0.0), shininess * 0.6) * (specNorm * 0.45) * ndlFill;
+
+    vec3 F0 = mix(vec3(0.045), albedo, metal);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    vec3 specCol = mix(F0, vec3(1.0), fresnel * (1.0 - rough * 0.65));
+
+    vec3 diffCol = albedo * (1.0 - metal);
+    vec3 directDiff = diffCol * (vec3(1.02, 0.99, 0.95) * ndlKey * 0.92 + vec3(0.84, 0.90, 1.0) * ndlFill * 0.42 + vec3(0.95, 0.96, 1.0) * ndlRim * 0.28);
+    vec3 directSpec = specCol * (specKey * 0.42 + specFill * 0.18 + rim * (0.14 + 0.36 * metal));
+    vec3 envSpec = mix(vec3(0.08, 0.09, 0.14), vec3(0.65, 0.70, 0.80), hemi) * F0 * (1.0 - rough * 0.55) * (0.35 + 0.9 * metal);
+
+    vec3 hdr = diffCol * envAmb + directDiff + directSpec + envSpec;
+    if (uFocusPart >= 0.0 && abs(partId - uFocusPart) > 0.45) {
+      hdr *= 0.45;
+    }
+    vec3 mapped = acesToneMap(hdr * 1.05);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 1.0);
+    return;
   } else {
     // Cel / Toon 3-band shading
     float band = diff1 > 0.62 ? 1.0 : (diff1 > 0.22 ? 0.72 : 0.45);
-    vec3 base = partId < 0.5 ? vec3(0.78, 0.72, 0.92)
+    vec3 texLin = uHasBaseTex == 1 ? pow(texture(uBaseColorTex, vTexUV).rgb, vec3(1.0 / 2.2)) : vec3(1.0);
+    vec3 base = uHasBaseTex == 1 ? texLin * uBaseColorFactor.rgb
+              : (partId < 0.5 ? vec3(0.78, 0.72, 0.92)
               : partId < 2.5 ? vec3(0.92, 0.89, 0.96)
               : partId < 3.5 ? vec3(0.90, 0.78, 0.46)
-              : vec3(0.96, 0.88, 0.85);
+              : vec3(0.96, 0.88, 0.85));
     col = base * band + vec3(0.24, 0.22, 0.34) * step(0.52, rim);
   }
 
@@ -227,340 +290,91 @@ function mat4LookAt(eye, target, up) {
 }
 
 /**
- * Procedural vintage minivan ("老式小面包") quad + gaussian-splat inspection mesh.
- * Explodable into lower body (Part 0), greenhouse/roof (Part 1), wheels (Part 2),
- * and bumpers/lamps/rack (Part 3).
+ * Pure binary GLB 2.0 parser (Zero-CDN) for real user/Blender assets.
  */
-function buildVintageVanGeometry() {
-  const pos = [];
-  const norm = [];
-  const meta = [];
-  const exp = [];
-  const quv = [];
-
-  const pushQuad = (p0, p1, p2, p3, partId, seam, stress, ex) => {
-    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    nx /= nl; ny /= nl; nz /= nl;
-    const m = [partId, seam, 0.0, stress];
-    const verts = [
-      [p0, [0, 0]], [p1, [1, 0]], [p2, [1, 1]],
-      [p0, [0, 0]], [p2, [1, 1]], [p3, [0, 1]],
-    ];
-    for (const [p, uv] of verts) {
-      pos.push(p[0], p[1], p[2]);
-      norm.push(nx, ny, nz);
-      meta.push(m[0], m[1], m[2], m[3]);
-      exp.push(ex[0], ex[1], ex[2]);
-      quv.push(uv[0], uv[1]);
-    }
-  };
-
-  const pushBox = (cx, cy, cz, sx, sy, sz, partId, seam, stress, ex, bevelTop = 0) => {
-    const x0 = cx - sx * 0.5, x1 = cx + sx * 0.5;
-    const y0 = cy - sy * 0.5, y1 = cy + sy * 0.5;
-    const z0 = cz - sz * 0.5, z1 = cz + sz * 0.5;
-    const bt = bevelTop;
-    const a = [x0, y0, z1], b = [x1, y0, z1], c = [x1 - bt, y1, z1 - bt * 0.6], d = [x0 + bt, y1, z1 - bt * 0.6];
-    const e = [x0, y0, z0], f = [x1, y0, z0], g = [x1 - bt, y1, z0 + bt * 0.6], h = [x0 + bt, y1, z0 + bt * 0.6];
-    pushQuad(a, b, c, d, partId, seam, stress, ex); // front (+z)
-    pushQuad(f, e, h, g, partId, seam, stress, ex); // back (-z)
-    pushQuad(b, f, g, c, partId, seam, stress, ex); // right (+x)
-    pushQuad(e, a, d, h, partId, seam, stress, ex); // left (-x)
-    pushQuad(d, c, g, h, partId, seam, stress, ex); // top (+y)
-    pushQuad(e, f, b, a, partId, seam, stress, ex); // bottom (-y)
-  };
-
-  const pushWheel = (cx, cy, cz, radius, width, ex) => {
-    const segs = 16;
-    const xL = cx - width * 0.5;
-    const xR = cx + width * 0.5;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const y0 = cy + Math.cos(a0) * radius, z0 = cz + Math.sin(a0) * radius;
-      const y1 = cy + Math.cos(a1) * radius, z1 = cz + Math.sin(a1) * radius;
-      // Tire tread
-      pushQuad([xL, y0, z0], [xR, y0, z0], [xR, y1, z1], [xL, y1, z1], 2, 0.2, 0.25, ex);
-      // Outer & inner hubcap slices
-      pushQuad([xR, cy, cz], [xR, y1, z1], [xR, y0, z0], [xR, cy, cz], 3, 0.4, 0.15, ex);
-      pushQuad([xL, cy, cz], [xL, y0, z0], [xL, y1, z1], [xL, cy, cz], 3, 0.4, 0.15, ex);
-    }
-  };
-
-  // Part 0: Lower classic loaf-van hull (slightly tapered nose)
-  pushBox(0.0, -0.08, 0.0, 0.68, 0.34, 1.38, 0, 0.12, 0.18, [0, 0, 0], 0.02);
-  // Subtle lower body side beltline trim
-  pushBox(0.0, -0.04, 0.0, 0.71, 0.05, 1.34, 0, 0.85, 0.32, [0, 0, 0], 0);
-
-  // Part 1: Greenhouse cabin + rounded vintage roof + roof luggage rack
-  pushBox(0.0, 0.24, -0.02, 0.63, 0.31, 1.24, 1, 0.22, 0.42, [0, 0.28, 0], 0.06);
-  pushBox(0.0, 0.42, -0.02, 0.50, 0.05, 1.10, 1, 0.45, 0.25, [0, 0.36, 0], 0.03);
-  // Roof luggage rack rails
-  pushBox(-0.22, 0.47, -0.10, 0.025, 0.05, 0.78, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.22, 0.47, -0.10, 0.025, 0.05, 0.78, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.0, 0.48, -0.46, 0.46, 0.025, 0.03, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-  pushBox(0.0, 0.48, 0.26, 0.46, 0.025, 0.03, 3, 0.7, 0.3, [0, 0.48, 0], 0);
-
-  // Part 3: Front grille, twin round-ish headlights, front & rear chrome bumpers
-  pushBox(0.0, -0.22, 0.71, 0.72, 0.08, 0.08, 3, 0.9, 0.55, [0, -0.05, 0.25], 0);
-  pushBox(0.0, -0.22, -0.71, 0.72, 0.08, 0.08, 3, 0.9, 0.55, [0, -0.05, -0.25], 0);
-  pushBox(-0.22, -0.06, 0.70, 0.12, 0.10, 0.04, 3, 1.0, 0.85, [0, 0, 0.22], 0.01);
-  pushBox(0.22, -0.06, 0.70, 0.12, 0.10, 0.04, 3, 1.0, 0.85, [0, 0, 0.22], 0.01);
-  pushBox(0.0, -0.09, 0.695, 0.24, 0.09, 0.03, 3, 0.75, 0.45, [0, 0, 0.18], 0);
-
-  // Part 2: Four wheels tucked in vintage wheel arches
-  pushWheel(-0.34, -0.26, 0.40, 0.145, 0.11, [-0.22, -0.10, 0.06]);
-  pushWheel(0.34, -0.26, 0.40, 0.145, 0.11, [0.22, -0.10, 0.06]);
-  pushWheel(-0.34, -0.26, -0.40, 0.145, 0.11, [-0.22, -0.10, -0.06]);
-  pushWheel(0.34, -0.26, -0.40, 0.145, 0.11, [0.22, -0.10, -0.06]);
-
-  return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    metas: new Float32Array(meta),
-    explodes: new Float32Array(exp),
-    quadUVs: new Float32Array(quv),
-    vertexCount: pos.length / 3,
-    label: '老式小面包 · 3DGS Preview',
-  };
-}
-
-/**
- * Build a clean procedural native-quad modular garment assembly:
- * - Part 0: Right half-bodice shell (torso panel)
- * - Part 1: Armhole gusset & seam collar ring
- * - Part 2: Dual-panel lantern/puff sleeve with organic forearm fullness
- * - Part 3: Crisp wrist cuff piping ring (open through-cavity)
- * - Part 4: R0 reference arm/hand inner core
- */
-function buildModularSleeveGeometry() {
-  const pos = [];
-  const norm = [];
-  const meta = [];
-  const exp = [];
-  const quv = [];
-
-  const pushQuad = (p0, p1, p2, p3, m0, m1, m2, m3, ex) => {
-    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    nx /= nl; ny /= nl; nz /= nl;
-
-    const verts = [
-      [p0, m0, [0, 0]],
-      [p1, m1, [1, 0]],
-      [p2, m2, [1, 1]],
-      [p0, m0, [0, 0]],
-      [p2, m2, [1, 1]],
-      [p3, m3, [0, 1]],
-    ];
-    for (const [p, m, uv] of verts) {
-      pos.push(p[0], p[1], p[2]);
-      norm.push(nx, ny, nz);
-      meta.push(m[0], m[1], m[2], m[3]);
-      exp.push(ex[0], ex[1], ex[2]);
-      quv.push(uv[0], uv[1]);
-    }
-  };
-
-  // Part 0: Cross-collar right bodice torso shell
-  {
-    const rows = 14, cols = 20;
-    const grid = [];
-    for (let r = 0; r <= rows; r++) {
-      const v = r / rows; // 0=waist, 1=collar
-      const y = -0.30 + v * 0.86;
-      const rx = 0.25 + 0.06 * Math.sin(v * Math.PI) - 0.05 * Math.pow(v, 3);
-      const rz = 0.20 + 0.05 * Math.sin(v * Math.PI * 0.9);
-      const row = [];
-      for (let c = 0; c <= cols; c++) {
-        const u = c / cols;
-        const a = (u - 0.5) * Math.PI * 1.42; // wrap torso front-side-back
-        const x = -0.05 + Math.cos(a) * rx;
-        const z = Math.sin(a) * rz;
-        // Armhole stress concentrates near right upper side (x > 0.14, y in 0.12..0.44)
-        const armDist = Math.hypot((x - 0.21) * 2.2, (y - 0.28) * 2.4, (z - 0.06) * 2.4);
-        const seam = Math.max(0, 1 - armDist * 1.35);
-        const stress = Math.max(0.08, seam * 0.95);
-        const bendW = seam * 0.28;
-        row.push({ p: [x, y, z], m: [0, seam, bendW, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        pushQuad(grid[r][c].p, grid[r][c + 1].p, grid[r + 1][c + 1].p, grid[r + 1][c].p,
-          grid[r][c].m, grid[r][c + 1].m, grid[r + 1][c + 1].m, grid[r + 1][c].m, [-0.26, 0.0, 0.0]);
-      }
-    }
-  }
-
-  // Part 1: Armhole seam collar & underarm diamond gusset ring
-  {
-    const segs = 28, rings = 5;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const rx = 0.095 + 0.045 * t;
-        const ry = 0.175 + 0.02 * Math.sin(a * 2);
-        const rz = 0.145 + 0.02 * Math.cos(a);
-        const x = 0.19 + t * 0.11;
-        const y = 0.28 + Math.cos(a) * ry * (1 - 0.12 * t);
-        const z = Math.sin(a) * rz * (1 - 0.08 * t);
-        // Front-lower armhole stress band
-        const frontHot = Math.max(0, Math.sin(a + 0.55)) * Math.max(0, 0.6 - Math.cos(a));
-        const stress = 0.42 + 0.85 * frontHot;
-        const seam = 1.0 - Math.abs(t - 0.5) * 1.4;
-        row.push({ p: [x, y, z], m: [1, Math.max(0.25, seam), 0.35 + 0.35 * t, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.04, 0.08, 0.0]);
-      }
-    }
-  }
-
-  // Part 2: Dual-panel lantern/puff right sleeve (drapes down at 50.8 deg, puffs at forearm, narrows at cuff)
-  {
-    const rings = 22, segs = 28;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings; // 0=shoulder seam, 1=wrist cuff
-      // Arm centerline descending along R0 50.8 deg angle
-      const cx = 0.28 + t * 0.54;
-      const cy = 0.29 - t * 0.50 - 0.06 * Math.sin(t * Math.PI);
-      const cz = 0.02 * Math.sin(t * Math.PI);
-      // Puff profile: slender upper arm -> dramatic forearm billow -> sharp taper to cuff
-      const puff = 0.135 + 0.105 * Math.pow(Math.sin(Math.min(1, t * 1.08) * Math.PI), 1.35) * (0.45 + 0.85 * t);
-      const rad = t > 0.86 ? puff * (1 - ((t - 0.86) / 0.14) * 0.48) : puff;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const foldAmp = 0.016 * Math.sin(t * Math.PI) * (0.35 + t * 0.9);
-        const pleat = foldAmp * Math.sin(a * 7 + t * 4.5);
-        const rx = rad + pleat;
-        // Gravity droop on lower side of sleeve
-        const droop = Math.max(0, -Math.sin(a)) * 0.045 * Math.sin(t * Math.PI);
-        const px = cx + Math.sin(a) * rx * 0.42;
-        const py = cy + Math.sin(a) * rx * 0.92 - droop;
-        const pz = cz + Math.cos(a) * rx;
-        const seamEdge = (t < 0.09 ? 1.0 - t / 0.09 : 0.0) + (Math.abs(Math.cos(a)) < 0.11 ? 0.55 : 0.0);
-        // Elbow outer bend + front armhole root stretch
-        const elbowZone = Math.exp(-Math.pow((t - 0.48) * 5.0, 2)) * Math.max(0, -Math.sin(a));
-        const rootZone = Math.exp(-Math.pow(t * 7.5, 2)) * Math.max(0, Math.cos(a - 0.4));
-        const stress = 0.14 + 0.72 * elbowZone + 1.05 * rootZone;
-        const bendW = Math.min(1.0, 0.55 + t * 0.55);
-        row.push({ p: [px, py, pz], m: [2, Math.min(1, seamEdge), bendW, stress] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.24, -0.10, 0.0]);
-      }
-    }
-  }
-
-  // Part 3: Double-walled wrist cuff piping ring (open cavity)
-  {
-    const rings = 5, segs = 28;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const cx = 0.81 + t * 0.09;
-      const cy = -0.20 - t * 0.08;
-      const rad = 0.082 + 0.012 * Math.sin(t * Math.PI);
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const px = cx + Math.sin(a) * rad * 0.42;
-        const py = cy + Math.sin(a) * rad * 0.92;
-        const pz = Math.cos(a) * rad;
-        row.push({ p: [px, py, pz], m: [3, t < 0.25 ? 0.85 : 0.15, 1.0, 0.18] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.44, -0.24, 0.0]);
-      }
-    }
-  }
-
-  // Part 4: R0 inner arm core poking cleanly through cuff cavity
-  {
-    const rings = 10, segs = 18;
-    const grid = [];
-    for (let r = 0; r <= rings; r++) {
-      const t = r / rings;
-      const cx = 0.36 + t * 0.66;
-      const cy = 0.21 - t * 0.60;
-      const rad = t > 0.84 ? 0.045 * (1 - (t - 0.84) * 2.5) : 0.056 - t * 0.014;
-      const row = [];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const px = cx + Math.sin(a) * rad * 0.42;
-        const py = cy + Math.sin(a) * rad * 0.92;
-        const pz = Math.cos(a) * rad;
-        row.push({ p: [px, py, pz], m: [4, 0.0, 0.7 + 0.3 * t, 0.06] });
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < rings; r++) {
-      for (let s = 0; s < segs; s++) {
-        pushQuad(grid[r][s].p, grid[r + 1][s].p, grid[r + 1][s + 1].p, grid[r][s + 1].p,
-          grid[r][s].m, grid[r + 1][s].m, grid[r + 1][s + 1].m, grid[r][s + 1].m, [0.0, 0.0, 0.0]);
-      }
-    }
-  }
-
-  return {
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    metas: new Float32Array(meta),
-    explodes: new Float32Array(exp),
-    quadUVs: new Float32Array(quv),
-    vertexCount: pos.length / 3,
-    label: 'R0 Modular Sleeve & Armhole Assembly (Native Quad)',
-  };
-}
 
 /**
  * Lightweight zero-dependency GLB 2.0 parser -> flattened triangle mesh arrays for WebGL2.
  */
+// glTF stores column-major matrices, with local transforms composed as T * R * S.
+function nodeMatrix(node) {
+  if (node.matrix) return node.matrix;
+  const [x, y, z, w] = node.rotation || [0, 0, 0, 1];
+  const [a, b, c] = node.scale || [1, 1, 1];
+  return [
+    a*(1-2*y*y-2*z*z), a*2*(x*y+z*w), a*2*(x*z-y*w), 0,
+    b*2*(x*y-z*w), b*(1-2*x*x-2*z*z), b*2*(y*z+x*w), 0,
+    c*2*(x*z+y*w), c*2*(y*z-x*w), c*(1-2*x*x-2*y*y), 0,
+    ...(node.translation || [0, 0, 0]), 1,
+  ];
+}
+
+function forEachMeshInstance(doc, draw) {
+  const nodes = doc.nodes || [];
+  if (!nodes.length && !doc.scenes?.length) {
+    doc.meshes.forEach((mesh, i) => draw(mesh, i, nodeMatrix({})));
+    return;
+  }
+  const children = new Set(nodes.flatMap(n => n.children || []));
+  const roots = doc.scenes?.length ? doc.scenes[doc.scene ?? 0]?.nodes || []
+    : nodes.map((_, i) => i).filter(i => !children.has(i));
+  const visited = new Set();
+  function visit(i, parent) {
+    if (!nodes[i] || visited.has(i)) throw new Error('Invalid GLB node hierarchy');
+    visited.add(i);
+    const node = nodes[i];
+    const local = nodeMatrix(node);
+    const world = local.map((_, j) => {
+      const row = j % 4, col = j - row;
+      return parent[row]*local[col] + parent[row+4]*local[col+1]
+        + parent[row+8]*local[col+2] + parent[row+12]*local[col+3];
+    });
+    if (node.mesh != null) draw(doc.meshes[node.mesh], node.mesh, world);
+    for (const child of node.children || []) visit(child, world);
+  }
+  for (const root of roots) visit(root, nodeMatrix({}));
+}
+
+function transformVectors(values, m, normal = false) {
+  const out = new Float32Array(values.length);
+  // Inverse transpose for normals, including nonuniform scale and reflected nodes.
+  if (normal) {
+    const [a,b,c,,d,e,f,,g,h,i] = m;
+    const det = a*(e*i-f*h) + b*(f*g-d*i) + c*(d*h-e*g);
+    if (!det) return null;
+    m = [e*i-f*h, f*g-d*i, d*h-e*g, 0, c*h-b*i, a*i-c*g, b*g-a*h, 0,
+      b*f-c*e, c*d-a*f, a*e-b*d, 0, 0, 0, 0].map(v => v / det);
+  }
+  for (let j = 0; j < values.length; j += 3) {
+    const x = values[j], y = values[j+1], z = values[j+2];
+    for (let k = 0; k < 3; k++) {
+      out[j+k] = m[k]*x + m[k+4]*y + m[k+8]*z + m[k+12];
+      if (!Number.isFinite(out[j+k])) throw new Error('Non-finite GLB vertex');
+    }
+  }
+  return out;
+}
+
 export function parseGlbBinary(arrayBuffer) {
   const dv = new DataView(arrayBuffer);
-  if (arrayBuffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) {
+  if (arrayBuffer.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67 ||
+      dv.getUint32(4, true) !== 2 || dv.getUint32(8, true) !== arrayBuffer.byteLength) {
     throw new Error('Not a valid GLB 2.0 binary');
   }
   let offset = 12;
   let gltf = null;
-  let binStart = 0;
+  let binStart = 0, binLength = 0;
   while (offset + 8 <= arrayBuffer.byteLength) {
     const chunkLen = dv.getUint32(offset, true);
     const chunkType = dv.getUint32(offset + 4, true);
     offset += 8;
+    if (offset + chunkLen > arrayBuffer.byteLength) throw new Error('Truncated GLB chunk');
     if (chunkType === 0x4e4f534a) {
       const jsonBytes = new Uint8Array(arrayBuffer, offset, chunkLen);
       gltf = JSON.parse(new TextDecoder('utf-8').decode(jsonBytes));
     } else if (chunkType === 0x004e4942) {
       binStart = offset;
+      binLength = chunkLen;
     }
     offset += chunkLen;
   }
@@ -568,16 +382,45 @@ export function parseGlbBinary(arrayBuffer) {
     throw new Error('GLB missing meshes or binary chunk');
   }
 
-  const readAccessor = (idx) => {
-    const acc = gltf.accessors[idx];
-    const bv = gltf.bufferViews[acc.bufferView];
-    const byteOffset = binStart + (bv.byteOffset || 0) + (acc.byteOffset || 0);
-    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type] || 1;
-    const count = acc.count * comps;
-    if (acc.componentType === 5126) return new Float32Array(arrayBuffer, byteOffset, count);
-    if (acc.componentType === 5123) return new Uint16Array(arrayBuffer, byteOffset, count);
-    if (acc.componentType === 5125) return new Uint32Array(arrayBuffer, byteOffset, count);
-    return new Uint8Array(arrayBuffer, byteOffset, count);
+  const readView = (idx) => {
+    const view = gltf.bufferViews?.[idx];
+    const offset = view?.byteOffset ?? 0;
+    if (!view || (view.buffer ?? 0) !== 0 || !Number.isInteger(offset) || offset < 0 ||
+        !Number.isInteger(view.byteLength) || view.byteLength < 0 || offset + view.byteLength > binLength) {
+      throw new Error('Invalid or external GLB buffer view');
+    }
+    return view;
+  };
+  const readAccessor = (idx, type) => {
+    const acc = gltf.accessors?.[idx];
+    if (!acc || acc.type !== type || acc.sparse) throw new Error('Unsupported GLB accessor');
+    const bv = readView(acc.bufferView);
+    const ArrayType = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array,
+      5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[acc.componentType];
+    if (!ArrayType) throw new Error('Unsupported GLB component type');
+    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3 }[type];
+    const width = ArrayType.BYTES_PER_ELEMENT;
+    const stride = bv.byteStride ?? (width * comps);
+    const start = acc.byteOffset ?? 0;
+    if (!Number.isInteger(acc.count) || acc.count <= 0 || !Number.isInteger(start) || start < 0 ||
+        !Number.isInteger(stride) || stride < width * comps || stride % width ||
+        start + (acc.count - 1) * stride + width * comps > bv.byteLength) {
+      throw new Error('GLB accessor outside its buffer view');
+    }
+    const step = stride / width;
+    const data = new ArrayType(arrayBuffer, binStart + (bv.byteOffset || 0) + start,
+      (acc.count - 1) * step + comps);
+    if (step === comps && !acc.normalized) return data;
+    const result = new Float32Array(acc.count * comps);
+    const max = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[acc.componentType];
+    if (acc.normalized && !max) throw new Error('Invalid GLB normalization');
+    for (let i = 0; i < acc.count; i++) {
+      for (let k = 0; k < comps; k++) {
+        const v = data[i * step + k];
+        result[i * comps + k] = acc.normalized ? Math.max(-1, v / max) : v;
+      }
+    }
+    return result;
   };
 
   const pos = [];
@@ -585,21 +428,56 @@ export function parseGlbBinary(arrayBuffer) {
   const meta = [];
   const exp = [];
   const quv = [];
+  const tuv = [];
+  const drawCalls = [];
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
-  gltf.meshes.forEach((mesh, meshIdx) => {
+  // Parse embedded GLB materials & image blobs for Full Textured PBR rendering
+  const imageBlobs = (gltf.images || []).map((img) => {
+    if (img.bufferView === undefined) return null;
+    const bv = readView(img.bufferView);
+    const start = binStart + (bv.byteOffset || 0);
+    const bytes = new Uint8Array(arrayBuffer, start, bv.byteLength);
+    return new Blob([bytes.slice()], { type: img.mimeType || 'image/png' });
+  });
+
+  const materials = (gltf.materials || []).map((m) => {
+    const pbr = m.pbrMetallicRoughness || {};
+    let imageIndex = -1;
+    if (pbr.baseColorTexture && pbr.baseColorTexture.index !== undefined) {
+      const tex = (gltf.textures || [])[pbr.baseColorTexture.index];
+      if (tex && tex.source !== undefined) imageIndex = tex.source;
+    }
+    return {
+      baseColorFactor: Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor.length >= 4
+        ? pbr.baseColorFactor.slice(0, 4)
+        : [1, 1, 1, 1],
+      metallicFactor: typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.0,
+      roughnessFactor: typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.48,
+      imageIndex,
+    };
+  });
+
+  forEachMeshInstance(gltf, (mesh, meshIdx, world) => {
     (mesh.primitives || []).forEach((prim) => {
-      if (prim.attributes?.POSITION === undefined) return;
-      const pArr = readAccessor(prim.attributes.POSITION);
-      const nArr = prim.attributes?.NORMAL !== undefined ? readAccessor(prim.attributes.NORMAL) : null;
-      const idxArr = prim.indices !== undefined ? readAccessor(prim.indices) : null;
+      if (prim.attributes?.POSITION === undefined || (prim.mode ?? 4) !== 4) return;
+      const pArr = transformVectors(readAccessor(prim.attributes.POSITION, 'VEC3'), world);
+      const nArr = prim.attributes.NORMAL != null
+        ? transformVectors(readAccessor(prim.attributes.NORMAL, 'VEC3'), world, true) : null;
+      const uvArr = prim.attributes.TEXCOORD_0 != null ? readAccessor(prim.attributes.TEXCOORD_0, 'VEC2') : null;
+      const idxArr = prim.indices != null ? readAccessor(prim.indices, 'SCALAR') : null;
+      if ((nArr && nArr.length !== pArr.length) || (uvArr && uvArr.length / 2 !== pArr.length / 3) ||
+          (idxArr && !(idxArr instanceof Uint8Array || idxArr instanceof Uint16Array || idxArr instanceof Uint32Array)) ||
+          (idxArr ? idxArr.length % 3 : pArr.length % 9)) throw new Error('Invalid GLB triangle data');
       const triCount = idxArr ? Math.floor(idxArr.length / 3) : Math.floor(pArr.length / 9);
       const partId = meshIdx % 4;
+      const firstVertex = pos.length / 3;
       for (let t = 0; t < triCount; t++) {
         const i0 = idxArr ? idxArr[t * 3] : t * 3;
         const i1 = idxArr ? idxArr[t * 3 + 1] : t * 3 + 1;
         const i2 = idxArr ? idxArr[t * 3 + 2] : t * 3 + 2;
+        if (Math.max(i0, i1, i2) >= pArr.length / 3) throw new Error('GLB index out of range');
         const p0 = [pArr[i0 * 3], pArr[i0 * 3 + 1], pArr[i0 * 3 + 2]];
         const p1 = [pArr[i1 * 3], pArr[i1 * 3 + 1], pArr[i1 * 3 + 2]];
         const p2 = [pArr[i2 * 3], pArr[i2 * 3 + 1], pArr[i2 * 3 + 2]];
@@ -622,7 +500,17 @@ export function parseGlbBinary(arrayBuffer) {
           meta.push(partId, 0.0, 0.0, 0.35 + 0.55 * Math.abs(fny));
           exp.push((partId - 1.5) * 0.16, 0, 0);
           quv.push(uv[0], uv[1]);
+          if (uvArr) tuv.push(uvArr[vi * 2], uvArr[vi * 2 + 1]);
+          else tuv.push(0.0, 0.0);
         }
+      }
+      const primVerts = pos.length / 3 - firstVertex;
+      if (primVerts > 0) {
+        drawCalls.push({
+          firstVertex,
+          vertexCount: primVerts,
+          materialIndex: typeof prim.material === 'number' ? prim.material : -1,
+        });
       }
     });
   });
@@ -647,6 +535,10 @@ export function parseGlbBinary(arrayBuffer) {
     metas: new Float32Array(meta),
     explodes: new Float32Array(exp),
     quadUVs: new Float32Array(quv),
+    texUVs: new Float32Array(tuv),
+    drawCalls,
+    materials,
+    imageBlobs,
     vertexCount: pos.length / 3,
     label: `Loaded GLB (${Math.round(pos.length / 9)} tris)`,
   };
@@ -670,6 +562,11 @@ export class WebGL2StudioViewport {
       shaderMode: gl.getUniformLocation(this.prog, 'uShaderMode'),
       camPos: gl.getUniformLocation(this.prog, 'uCamPos'),
       focusPart: gl.getUniformLocation(this.prog, 'uFocusPart'),
+      baseColorTex: gl.getUniformLocation(this.prog, 'uBaseColorTex'),
+      hasBaseTex: gl.getUniformLocation(this.prog, 'uHasBaseTex'),
+      baseColorFactor: gl.getUniformLocation(this.prog, 'uBaseColorFactor'),
+      metallic: gl.getUniformLocation(this.prog, 'uMetallic'),
+      roughness: gl.getUniformLocation(this.prog, 'uRoughness'),
     };
     this.gu = {
       proj: gl.getUniformLocation(this.gridProg, 'uProj'),
@@ -679,12 +576,23 @@ export class WebGL2StudioViewport {
 
     this.meshVao = gl.createVertexArray();
     this.meshBuffers = [];
+    this.glTextures = [];
+    this.materials = [];
+    this.drawCalls = [];
+    this.uploadToken = 0;
     this.vertexCount = 0;
     this.meshLabel = '';
     this.isCustomGlb = false;
 
+    // 1x1 white fallback texture for untextured materials
+    this.whiteTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.whiteTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
+
     this._buildGrid();
-    this.loadProceduralModular();
+    // Clean blank release stage: zero procedural dummy meshes by default
   }
 
   _buildGrid() {
@@ -696,14 +604,14 @@ export class WebGL2StudioViewport {
       pts.push(v, y, -1.2, v, y, 1.2);
       pts.push(-1.2, y, v, 1.2, y, v);
     }
-    // Dual concentric PR #32 optical orbit rings around the specimen base
+    // Dual concentric PR #32 optical orbit rings centered at origin
     for (const rad of [0.82, 1.18]) {
       const segs = 64;
       for (let s = 0; s < segs; s++) {
         const a0 = (s / segs) * Math.PI * 2;
         const a1 = ((s + 1) / segs) * Math.PI * 2;
-        pts.push(Math.cos(a0) * rad + 0.22, y + 0.002, Math.sin(a0) * rad);
-        pts.push(Math.cos(a1) * rad + 0.22, y + 0.002, Math.sin(a1) * rad);
+        pts.push(Math.cos(a0) * rad, y + 0.002, Math.sin(a0) * rad);
+        pts.push(Math.cos(a1) * rad, y + 0.002, Math.sin(a1) * rad);
       }
     }
     this.gridCount = pts.length / 3;
@@ -719,8 +627,12 @@ export class WebGL2StudioViewport {
 
   uploadGeometry(geo, isCustom = false) {
     const gl = this.gl;
+    const token = ++this.uploadToken;
     this.meshBuffers.forEach((b) => gl.deleteBuffer(b));
     this.meshBuffers = [];
+    this.glTextures.forEach((tx) => { if (tx) gl.deleteTexture(tx); });
+    this.glTextures = [];
+
     gl.bindVertexArray(this.meshVao);
 
     const bindAttr = (loc, data, size) => {
@@ -737,19 +649,60 @@ export class WebGL2StudioViewport {
     bindAttr(2, geo.metas, 4);
     bindAttr(3, geo.explodes, 3);
     bindAttr(4, geo.quadUVs, 2);
+    bindAttr(5, geo.texUVs || new Float32Array((geo.vertexCount || 0) * 2), 2);
     gl.bindVertexArray(null);
 
     this.vertexCount = geo.vertexCount;
     this.meshLabel = geo.label || '';
     this.isCustomGlb = isCustom;
+    this.materials = Array.isArray(geo.materials) ? geo.materials : [];
+    this.drawCalls = Array.isArray(geo.drawCalls) && geo.drawCalls.length
+      ? geo.drawCalls
+      : [{ firstVertex: 0, vertexCount: geo.vertexCount, materialIndex: -1 }];
+
+    // Asynchronously decode embedded PNG/JPEG textures into sRGB mipmapped WebGL2 textures
+    const blobs = Array.isArray(geo.imageBlobs) ? geo.imageBlobs : [];
+    this.glTextures = new Array(blobs.length).fill(null);
+    blobs.forEach((blob, idx) => {
+      if (!blob || typeof createImageBitmap !== 'function') return;
+      createImageBitmap(blob).then((bmp) => {
+        if (token !== this.uploadToken) { bmp.close?.(); return; }
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        if (this.anisoExt) {
+          const maxA = gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+          gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+        }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        this.glTextures[idx] = tex;
+        bmp.close?.();
+      }).catch(() => {});
+    });
   }
 
-  loadProceduralModular() {
-    this.uploadGeometry(buildModularSleeveGeometry(), false);
+  hasMesh() {
+    return this.vertexCount > 0;
   }
 
-  loadVintageVan() {
-    this.uploadGeometry(buildVintageVanGeometry(), false);
+  clearMesh() {
+    const gl = this.gl;
+    this.uploadToken += 1;
+    this.meshBuffers.forEach((b) => gl.deleteBuffer(b));
+    this.meshBuffers = [];
+    this.glTextures.forEach((tx) => { if (tx) gl.deleteTexture(tx); });
+    this.glTextures = [];
+    this.materials = [];
+    this.drawCalls = [];
+    this.vertexCount = 0;
+    this.meshLabel = '';
+    this.isCustomGlb = false;
   }
 
   loadGlbArrayBuffer(buf, name = 'stage.glb') {
@@ -779,7 +732,7 @@ export class WebGL2StudioViewport {
     const dist = 2.35 / Math.max(0.45, Math.min(2.8, zoom || 1.0));
     const yr = (yaw * Math.PI) / 180;
     const pr = Math.max(-1.25, Math.min(1.25, (pitch * Math.PI) / 180));
-    const target = [0.22, 0.02, 0.0];
+    const target = [0.0, 0.0, 0.0];
     const eye = [
       target[0] + dist * Math.cos(pr) * Math.sin(yr),
       target[1] + dist * Math.sin(pr),
@@ -797,20 +750,38 @@ export class WebGL2StudioViewport {
     gl.bindVertexArray(this.gridVao);
     gl.drawArrays(gl.LINES, 0, this.gridCount);
 
-    // Main mesh
-    const modeMap = { clay: 0, wire: 1, seam: 2, heat: 3, toon: 4 };
+    if (this.vertexCount <= 0) {
+      gl.bindVertexArray(null);
+      return;
+    }
+
+    // Main loaded mesh (per-primitive material & embedded PBR texture binding)
+    const modeMap = { clay: 0, wire: 1, seam: 2, heat: 3, toon: 4, pbr: 5 };
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.u.proj, false, proj);
     gl.uniformMatrix4fv(this.u.view, false, view);
     gl.uniform1f(this.u.explode, Math.max(0, Math.min(1, explode || 0)));
     gl.uniform1f(this.u.poseAngle, ((poseDeg || 0) * Math.PI) / 180);
     gl.uniform1f(this.u.time, time || 0);
-    gl.uniform1i(this.u.shaderMode, modeMap[shader] ?? 0);
+    gl.uniform1i(this.u.shaderMode, modeMap[shader] ?? 5);
     gl.uniform3f(this.u.camPos, eye[0], eye[1], eye[2]);
     gl.uniform1f(this.u.focusPart, typeof focusPart === 'number' ? focusPart : -1.0);
+    gl.uniform1i(this.u.baseColorTex, 0);
 
     gl.bindVertexArray(this.meshVao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const dc of this.drawCalls) {
+      const mat = dc.materialIndex >= 0 ? this.materials[dc.materialIndex] : null;
+      const tex = (mat && mat.imageIndex >= 0) ? this.glTextures[mat.imageIndex] : null;
+      const bcf = mat?.baseColorFactor || [0.88, 0.87, 0.85, 1.0];
+      gl.bindTexture(gl.TEXTURE_2D, tex || this.whiteTex);
+      gl.uniform1i(this.u.hasBaseTex, tex ? 1 : 0);
+      gl.uniform4f(this.u.baseColorFactor, bcf[0], bcf[1], bcf[2], bcf[3]);
+      gl.uniform1f(this.u.metallic, mat ? mat.metallicFactor : 0.0);
+      gl.uniform1f(this.u.roughness, mat ? mat.roughnessFactor : 0.45);
+      gl.drawArrays(gl.TRIANGLES, dc.firstVertex, dc.vertexCount);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindVertexArray(null);
   }
 }

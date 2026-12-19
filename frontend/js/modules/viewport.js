@@ -17,7 +17,11 @@ import { WebGL2StudioViewport } from './webgl_viewport.js';
 
 let glViewport = null;
 let glInitFailed = false;
-let lastLoadedStageAsset = '';
+let stageKey = '';
+let loadVersion = 0;
+let stageLoad = null;
+let stageLoadState = 'idle';
+let lastLocalGlb = null;
 
 function ensureWebGL() {
   if (glViewport || glInitFailed) return glViewport;
@@ -33,21 +37,207 @@ function ensureWebGL() {
   }
 }
 
+function cancelMeshLoad() {
+  loadVersion++;
+  stageLoad?.abort();
+  stageLoad = null;
+}
+
+function clearViewportMesh() {
+  cancelMeshLoad();
+  glViewport?.clearMesh();
+  lastLocalGlb = null;
+  ui.emptyOverlayDismissed = false;
+  ui.focusUnitPart = -1;
+}
+
+function syncStageMesh(S, st) {
+  const key = JSON.stringify([S.workflow_preset, st?.id, st?.asset_path, st?.asset_revision]);
+  if (stageKey !== key) {
+    stageKey = key;
+    clearViewportMesh();
+    stageLoadState = 'idle';
+  }
+  if (ui.mode !== 'viewport3d') {
+    if (stageLoadState === 'failed') stageLoadState = 'idle';
+    return;
+  }
+  if (stageLoadState === 'idle' && /\.glb$/i.test(st?.asset_path || '')) {
+    maybeLoadStageGlb(st);
+  }
+}
+
 async function maybeLoadStageGlb(st) {
-  if (!st || !st.asset_path || !String(st.asset_path).toLowerCase().endsWith('.glb')) return;
-  const key = `${st.id}:${st.asset_path}`;
-  if (key === lastLoadedStageAsset) return;
   const vp = ensureWebGL();
   if (!vp) return;
-  lastLoadedStageAsset = key;
+  const version = ++loadVersion;
+  stageLoad = new AbortController();
+  stageLoadState = 'loading';
   try {
-    const res = await fetch(`/api/stage/glb/${encodeURIComponent(st.id)}`);
-    if (!res.ok) return;
+    const res = await fetch('/api/stage/glb/' + encodeURIComponent(st.id), {
+      signal: stageLoad.signal, cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = await res.arrayBuffer();
-    const label = vp.loadGlbArrayBuffer(buf, st.asset_path.split(/[\\/]/).pop() || 'stage.glb');
-    if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
-  } catch {
-    // Keep procedural R0 modular sleeve assembly if stage asset is not readable
+    if (version !== loadVersion) return;
+    vp.loadGlbArrayBuffer(buf, st.asset_path.split(/[\\/]/).pop());
+    stageLoadState = 'loaded';
+    render3DChrome();
+  } catch (err) {
+    if (version !== loadVersion) return;
+    stageLoadState = 'failed';
+    toast((ui.lang === 'en' ? 'GLB preview failed: ' : 'GLB 预览失败：') + err.message, true);
+  } finally {
+    if (version === loadVersion) stageLoad = null;
+  }
+}
+
+const cameras = {
+  front:['正面','Front'], three_quarter:['左前','Front L'], left:['左侧','Left'],
+  rear_left:['左后','Rear L'], back:['背面','Back'], rear_right:['右后','Rear R'],
+  right:['右侧','Right'], front_right:['右前','Front R'], top:['俯视','Top'], bottom:['仰视','Bottom'],
+};
+let stripKey = '';
+function availableViews(render) {
+  return Object.keys(cameras).filter(key => render?.urls?.[key]);
+}
+function stepView(delta) {
+  const keys = availableViews(getStage()?.latest_render);
+  if (!keys.length) return;
+  ui.liveAngle = keys[(keys.indexOf(ui.liveAngle) + keys.length + delta) % keys.length];
+  renderAll();
+}
+
+function renderGallery(S, st) {
+  const lr = st.latest_render;
+  const keys = availableViews(lr);
+  const en = ui.lang === 'en';
+  const live = keys.length > 0;
+  const busy = (S.active_jobs || []).some(j => j.kind === 'blender_preview' && j.status === 'running');
+  const label = k => cameras[k][en ? 1 : 0];
+  const strip = $('live-angle-tabs');
+  const key = JSON.stringify([lr?.run_id, keys, ui.lang]);
+  if (key !== stripKey) {
+    stripKey = key;
+    strip.replaceChildren(...keys.map(k => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.ang = k;
+      const thumb = new Image();
+      thumb.src = lr.urls[k];
+      thumb.alt = '';
+      btn.append(thumb, label(k));
+      return btn;
+    }));
+  }
+  $('live-empty').classList.toggle('hidden', live);
+  $('live-photo').classList.toggle('hidden', !live);
+  $('live-prev').disabled = $('live-next').disabled = keys.length < 2;
+  $('live-prev').title = en ? 'Previous view' : '上一角度';
+  $('live-next').title = en ? 'Next view' : '下一角度';
+  $('live-download').textContent = en ? 'Save PNG' : '导出 PNG';
+  $('live-archive').textContent = en ? 'All ZIP' : '整组 ZIP';
+  $('live-archive').title = en ? 'Original PNGs and topology report' : '原始 PNG 和拓扑报告，不含图钉';
+  $('live-download').disabled = $('live-archive').disabled = !live;
+  const boundPath = String(st.asset_path || '').trim();
+  const boundName = boundPath ? (boundPath.split(/[\\/]/).pop() || 'model.glb') : '';
+  for (const id of ['live-download-model', 'btn-v3d-download-model']) {
+    const local = id === 'btn-v3d-download-model' && lastLocalGlb;
+    const modelName = local?.name || boundName;
+    const hasModel = Boolean(modelName);
+    const btn = $(id);
+    if (!btn) continue;
+    btn.textContent = en ? 'Download Model' : '下载模型';
+    btn.disabled = !hasModel;
+    btn.title = hasModel
+      ? (en ? `Download ${modelName}` : `下载模型文件：${modelName}`)
+      : (en ? 'No bound or loaded 3D model on this stage yet' : '当前阶段尚未挂载或载入 3D 模型');
+  }
+  $('btn-quick-render').disabled = busy;
+  const redo = $('live-rerender');
+  redo.classList.toggle('hidden', !live);
+  redo.disabled = busy;
+  redo.textContent = busy ? (en ? 'Rendering…' : '实拍中…') : (en ? 'Reshoot 10' : '重拍十视图');
+  const meta = $('live-render-meta');
+  if (!live) {
+    $('live-caption').textContent = en ? '10 views' : '十视图';
+    $('live-img').removeAttribute('src');
+    meta.textContent = busy ? t('blRendering') : t('noRenderYet');
+    return;
+  }
+  if (!keys.includes(ui.liveAngle)) ui.liveAngle = keys[0];
+  const angle = ui.liveAngle;
+  const img = $('live-img');
+  if (img.getAttribute('src') !== lr.urls[angle]) img.src = lr.urls[angle];
+  img.alt = label(angle);
+  $('live-caption').textContent = label(angle) + '  ' + (keys.indexOf(angle)+1) + '/' + keys.length;
+  for (const btn of strip.children) {
+    const selected = btn.dataset.ang === angle;
+    btn.setAttribute('aria-pressed', String(selected));
+    if (selected && strip.clientWidth && (btn.offsetLeft < strip.scrollLeft ||
+        btn.offsetLeft + btn.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
+      strip.scrollLeft = btn.offsetLeft - (strip.clientWidth - btn.offsetWidth) / 2;
+    }
+  }
+  const sum = lr.summary || {};
+  const source = lr.source === 'procedural_open_demo' ? (en ? 'Demo' : '演示网格') : lr.source;
+  meta.textContent = [source, (sum.face_count ?? '—') + (en ? ' faces' : ' 面'),
+    (sum.quad_pct ?? '—') + (en ? '% quads' : '% 四边面'),
+    (en ? 'Non-manifold ' : '非流形边 ') + (sum.non_manifold_edges ?? '—'),
+    lr.cycles_device, lr.elapsed_seconds + 's',
+    keys.length < 10 ? (en ? 'Legacy set · reshoot for 10 views' : '旧版实拍 · 重拍可补齐十个角度') : ''
+  ].filter(Boolean).join(' · ');
+}
+
+async function exportPhotoSet(all) {
+  const lr = getStage()?.latest_render;
+  if (!lr?.urls?.[ui.liveAngle]) return;
+  const angle = ui.liveAngle;
+  const url = all ? '/api/renders/' + encodeURIComponent(lr.run_id) + '/views.zip' : lr.urls[angle];
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(ui.lang === 'en' ? 'Render set incomplete. Reshoot first.' : '实拍文件不完整，请重新渲染');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = lr.run_id + (all ? '-views.zip' : '-' + angle + '.png');
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (error) { toast(error.message, true); }
+}
+
+async function downloadCurrentModel(event) {
+  const st = getStage();
+  const en = ui.lang === 'en';
+  const boundPath = String(st?.asset_path || '').trim();
+  try {
+    let blob = null;
+    let filename = 'model.glb';
+    if (event.currentTarget.id === 'btn-v3d-download-model' && lastLocalGlb) {
+      blob = lastLocalGlb;
+      filename = lastLocalGlb.name;
+    } else if (boundPath && st?.id) {
+      const response = await fetch('/api/stage/asset/' + encodeURIComponent(st.id));
+      if (!response.ok) {
+        throw new Error(en ? 'Stage model file not found or unsupported format.' : '当前阶段的模型文件不存在或格式不支持下载');
+      }
+      blob = await response.blob();
+      filename = boundPath.split(/[\\/]/).pop() || 'model.glb';
+    } else {
+      toast(en ? 'No 3D model available to download on this stage yet.' : '当前阶段暂无可下载的 3D 模型', true);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    toast(en ? `Downloading ${filename}` : `开始下载模型：${filename}`);
+  } catch (error) {
+    toast(error.message, true);
   }
 }
 
@@ -57,13 +247,15 @@ export function renderPins() {
   const drawInto = (container) => {
     if (!container) return;
     if (!ui.showPins) { container.innerHTML = ''; return; }
-    let html = st.tickets.map((tk, idx) => `
+    const visible = pin => container.id === 'live-pins-layer'
+      ? pin.pose === ui.liveAngle : !Object.hasOwn(cameras, pin.pose) || pin.pose === 'back';
+    let html = st.tickets.map((tk, idx) => !visible(tk) ? '' : `
       <div style="position:absolute;left:${escHtml(tk.x)}%;top:${escHtml(tk.y)}%;transform:translate(-50%,-50%)">
         ${tk.id === ui.focusedTicketId ? '<span class="pin-ripple" style="position:absolute;left:50%;top:50%;width:26px;height:26px;border-radius:999px;border:2px solid var(--ac-vermilion);pointer-events:none"></span>' : ''}
         <button type="button" data-pinid="${escHtml(tk.id)}" class="pin-dot-btn ${tk.id === ui.focusedTicketId ? 'focused' : ''}" title="${escHtml(tk.part)}: ${escHtml(tk.note)}">${idx + 1}</button>
       </div>
     `).join('');
-    if (ui.pendingPin) {
+    if (ui.pendingPin && visible(ui.pendingPin)) {
       html += `<div style="position:absolute;left:${ui.pendingPin.x}%;top:${ui.pendingPin.y}%;transform:translate(-50%,-50%);width:24px;height:24px;background:var(--ac-vermilion);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #faf8f3">+</div>`;
     }
     container.innerHTML = html;
@@ -100,14 +292,18 @@ function syncSliders() {
   if (eSl && document.activeElement !== eSl) eSl.value = String(pct);
   if (eVal) eVal.textContent = `${pct}%`;
 
-  const peak = (1.02 + Math.min(1, Math.abs(ui.poseDeg || 0) / 95) * 0.44).toFixed(2);
   const pill = $('hud-stretch-pill');
   if (pill) {
-    const isHot = Number(peak) > 1.25;
-    pill.textContent = ui.lang === 'en' ? `Peak ${peak}×` : `峰值拉伸 ${peak}×`;
-    pill.classList.toggle('hot', isHot);
+    if (glViewport && glViewport.hasMesh()) {
+      pill.textContent = ui.lang === 'en' ? 'Pose preview · unmeasured' : '姿态预览 · 拉伸未测';
+      pill.classList.remove('hot');
+    } else {
+      pill.textContent = ui.lang === 'en' ? 'Empty Stage' : '待载入 .glb';
+      pill.classList.remove('hot');
+    }
   }
-  $('v3d-heat-legend')?.classList.toggle('hidden', ui.shader !== 'heat');
+  $('v3d-heat-legend')?.classList.toggle('hidden', ui.shader !== 'heat' || !(glViewport && glViewport.hasMesh()));
+  $('v3d-empty-overlay')?.classList.toggle('hidden', Boolean((glViewport && glViewport.hasMesh()) || ui.emptyOverlayDismissed));
 }
 
 function render3DChrome() {
@@ -131,8 +327,8 @@ function render3DChrome() {
   }
 
   const shaders = ui.lang === 'en'
-    ? [['clay', 'Clay'], ['wire', 'Quad Wire'], ['seam', 'Seam'], ['heat', 'Heatmap'], ['toon', 'Toon']]
-    : [['clay', '白模'], ['wire', '四边面'], ['seam', '接缝'], ['heat', '动态热力图'], ['toon', '赛璐璐']];
+    ? [['pbr', 'Full Render'], ['clay', 'Clay'], ['wire', 'Quad Wire'], ['seam', 'Seam'], ['heat', 'Heatmap'], ['toon', 'Toon']]
+    : [['pbr', '完整渲染'], ['clay', '白模'], ['wire', '四边面'], ['seam', '接缝'], ['heat', '动态热力图'], ['toon', '赛璐璐']];
   const shaderEl = $('shader-pills');
   if (shaderEl) {
     shaderEl.innerHTML = shaders.map(([id, label]) => `<button type="button" data-s="${id}" class="btn ${ui.shader === id ? 'btn-active' : ''}">${label}</button>`).join('');
@@ -158,7 +354,14 @@ function drawWebGL3D() {
     camEl.textContent = `Orbit ${Math.round(((ui.yaw % 360) + 360) % 360)}°/${Math.round(ui.pitch)}° · ${ui.zoom.toFixed(2)}×`;
   }
   const meshEl = $('hud-mesh-label');
-  if (meshEl && vp.meshLabel) meshEl.textContent = `WebGL2 · ${vp.meshLabel}`;
+  if (vp.hasMesh()) {
+    $('v3d-empty-overlay')?.classList.add('hidden');
+  }
+  if (meshEl) {
+    meshEl.textContent = vp.meshLabel
+      ? `WebGL2 · ${vp.meshLabel}`
+      : (ui.lang === 'en' ? 'WebGL2 · Empty Stage' : 'WebGL2 · 空舞台');
+  }
 
   vp.render({
     yaw: ui.yaw,
@@ -182,7 +385,9 @@ export function startViewportLoop() {
 }
 
 function renderViewport(S, st) {
-  if (!S || !st) return;
+  if (!S) return;
+  syncStageMesh(S, st);
+  if (!st) return;
 
   document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('btn-active', b.dataset.mode === ui.mode));
   $('panel-blender-live')?.classList.toggle('hidden', ui.mode !== 'blender_live');
@@ -191,49 +396,39 @@ function renderViewport(S, st) {
   if ($('pin-mode-label')) $('pin-mode-label').textContent = ui.pinMode ? t('pinOn') : t('pinOff');
   if ($('btn-pins-vis')) $('btn-pins-vis').textContent = ui.showPins ? t('hidePins') : t('showPins');
 
-  const lr = st.latest_render;
-  if (lr && lr.urls) {
-    $('live-empty')?.classList.add('hidden');
-    const img = $('live-img');
-    if (img) {
-      img.classList.remove('hidden');
-      img.src = lr.urls[ui.liveAngle] || lr.urls.front || '';
-    }
-    const sum = lr.summary || {};
-    $('live-render-meta').textContent = `${lr.source} · ${sum.face_count || 0} faces (${sum.quad_pct || 0}% Quads) · Blender ${lr.blender_version} (${lr.cycles_device}) · ${lr.elapsed_seconds}s`;
-  } else {
-    $('live-empty')?.classList.remove('hidden');
-    $('live-img')?.classList.add('hidden');
-    $('live-render-meta').textContent = t('noRenderYet');
-  }
-  document.querySelectorAll('.ang-btn').forEach((b) => b.classList.toggle('btn-active', b.dataset.ang === ui.liveAngle));
+  renderGallery(S, st);
 
-  if (ui.mode === 'viewport3d') {
-    maybeLoadStageGlb(st);
-  }
   renderPins();
   render3DChrome();
 }
 
 export function initViewport() {
-  StudioApp.loadVintageVan = () => {
-    const vp = ensureWebGL();
-    if (vp) {
-      vp.loadVintageVan();
-      loadedGlbKey = 'vintage_van';
-      ui.shader = 'clay';
-      ui.poseDeg = 0;
-      ui.explode = 0;
-      ui.targetYaw = 38;
-      ui.targetPitch = 14;
-      render3DChrome();
-    }
-  };
   StudioApp.openPinComposer = openPinComposer;
 
-  $('btn-quick-render')?.addEventListener('click', triggerBlenderRender);
+  $('btn-quick-render')?.addEventListener('click', () => {
+    triggerBlenderRender({ sourcePath: getStage()?.asset_path || undefined });
+  });
   document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => { ui.mode = b.dataset.mode; renderAll(); }));
-  document.querySelectorAll('.ang-btn').forEach((b) => b.addEventListener('click', () => { ui.liveAngle = b.dataset.ang; renderAll(); }));
+  $('live-angle-tabs').addEventListener('click', e => {
+    const btn = e.target.closest('[data-ang]');
+    if (btn) { ui.liveAngle = btn.dataset.ang; renderAll(); }
+  });
+  $('live-prev').onclick = () => stepView(-1);
+  $('live-next').onclick = () => stepView(1);
+  $('live-download').onclick = () => exportPhotoSet(false);
+  $('live-archive').onclick = () => exportPhotoSet(true);
+  $('live-download-model')?.addEventListener('click', downloadCurrentModel);
+  $('btn-v3d-download-model')?.addEventListener('click', downloadCurrentModel);
+  $('live-rerender').onclick = () => {
+    const st = getStage();
+    const demo = st.latest_render.source === 'procedural_open_demo';
+    const path = demo ? '' : st.asset_path;
+    if (!demo && (!path || path.split(/[\\/]/).pop() !== st.latest_render.source)) {
+      toast(ui.lang === 'en' ? 'Choose the source file in the left panel.' : '原模型路径不匹配，请在左栏指定模型后实拍', true);
+      return;
+    }
+    triggerBlenderRender({sourcePath: path});
+  };
 
   $('v3d-pose-slider')?.addEventListener('input', (e) => {
     ui.poseDeg = Number(e.target.value) || 0;
@@ -244,33 +439,64 @@ export function initViewport() {
     syncSliders();
   });
 
-  $('btn-v3d-load-glb')?.addEventListener('click', () => $('v3d-glb-file')?.click());
-  $('v3d-glb-file')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
+  const loadGlbFile = async (file) => {
     if (!file) return;
+    cancelMeshLoad();
+    const version = loadVersion;
+    stageLoadState = 'loading';
     try {
       const vp = ensureWebGL();
       if (!vp) throw new Error('WebGL2 context unavailable');
       const buf = await file.arrayBuffer();
-      const label = vp.loadGlbArrayBuffer(buf, file.name);
-      if ($('hud-mesh-label')) $('hud-mesh-label').textContent = `WebGL2 · ${label}`;
-      toast(`已加载 WebGL2 模型：${file.name}`);
+      if (version !== loadVersion) return;
+      vp.loadGlbArrayBuffer(buf, file.name);
+      lastLocalGlb = file;
+      stageLoadState = 'local';
+      renderAll();
+      toast((ui.lang === 'en' ? 'Loaded GLB: ' : '已加载 WebGL2 模型：') + file.name);
     } catch (err) {
+      if (version !== loadVersion) return;
+      stageLoadState = glViewport?.hasMesh() ? 'loaded' : 'idle';
       toast(err.message, true);
-    } finally {
-      e.target.value = '';
+      renderAll();
     }
+  };
+
+  $('btn-v3d-load-glb')?.addEventListener('click', () => $('v3d-glb-file')?.click());
+  $('btn-v3d-empty-load')?.addEventListener('click', () => $('v3d-glb-file')?.click());
+  $('btn-v3d-empty-close')?.addEventListener('click', () => {
+    ui.emptyOverlayDismissed = true;
+    $('v3d-empty-overlay')?.classList.add('hidden');
+  });
+  $('v3d-glb-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    await loadGlbFile(file);
+    e.target.value = '';
   });
 
+  // Direct drag-and-drop .glb onto WebGL2 stage
+  const v3dBox = $('v3d-box');
+  if (v3dBox) {
+    v3dBox.addEventListener('dragover', (e) => { e.preventDefault(); });
+    v3dBox.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.name.toLowerCase().endsWith('.glb')) {
+        await loadGlbFile(file);
+      } else if (file) {
+        toast('请拖入 .glb 格式的 3D 模型文件', true);
+      }
+    });
+  }
+
   $('btn-v3d-reset-mesh')?.addEventListener('click', () => {
-    const vp = ensureWebGL();
-    if (vp) vp.loadProceduralModular();
+    clearViewportMesh();
+    stageLoadState = 'cleared';
     ui.targetYaw = 24;
     ui.targetPitch = 12;
     ui.zoom = 1.0;
-    ui.focusUnitPart = -1;
-    lastLoadedStageAsset = '';
-    toast('已复位为 R0 双裁片袖窿模块化网格');
+    renderAll();
+    toast('已清空 3D 舞台');
   });
 
   $('btn-pin-mode')?.addEventListener('click', () => {
@@ -285,7 +511,8 @@ export function initViewport() {
 
   $('live-stage-box')?.addEventListener('click', (e) => {
     if (!ui.pinMode || e.target.closest('button')) return;
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = $('live-photo').getBoundingClientRect();
+    if (!r.width || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
     openPinComposer(
       Math.round(((e.clientX - r.left) / r.width) * 100),
       Math.round(((e.clientY - r.top) / r.height) * 100),
@@ -336,7 +563,8 @@ export function initViewport() {
   });
 
   $('btn-pin-save')?.addEventListener('click', async () => {
-    if (!ui.pendingPin) return;
+    const pin = ui.pendingPin;
+    if (!pin) return;
     const note = $('pin-note').value.trim();
     if (!note) { $('pin-note').focus(); return; }
     try {
@@ -350,6 +578,7 @@ export function initViewport() {
         y: ui.pendingPin.y,
         note,
       });
+      if (ui.pendingPin !== pin) return;
       ui.pendingPin = null;
       $('pin-note').value = '';
       $('pin-composer').classList.add('hidden');
@@ -357,13 +586,13 @@ export function initViewport() {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape' && ui.pendingPin) {
+      $('btn-pin-cancel')?.click();
+      return;
+    }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return;
     if (e.key === 'p' || e.key === 'P') $('btn-pin-mode')?.click();
-    if (e.key === 'Escape') {
-      ui.pendingPin = null;
-      $('pin-composer')?.classList.add('hidden');
-      renderPins();
-    }
   });
 
   onRender(renderViewport);

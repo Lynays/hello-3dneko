@@ -256,7 +256,8 @@ class StudioServerTests(unittest.TestCase):
         # Onboarding gate MUST block until headless Blender probe also passes
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             _req(f"{self.base_url}/api/onboarding/complete", method="POST", body={})
-        self.assertEqual(ctx.exception.code, 400)
+        with ctx.exception:
+            self.assertEqual(ctx.exception.code, 400)
 
         # MCP JSON-RPC 2.0 tools/list + studio_list_tickets + studio_submit_candidate
         code, tools_resp = _req(
@@ -1272,7 +1273,8 @@ class StudioServerTests(unittest.TestCase):
                 "report = {'source': 'procedural_open_demo', 'blender_version': '4.3.0', "
                 "'cycles_device': 'CPU', 'elapsed_seconds': 0.1, "
                 "'summary': {'mesh_count': 1, 'face_count': 256, 'quad_pct': 100.0, 'non_manifold_edges': 0}, "
-                "'parts': [], 'renders': {}}; "
+                "'parts': [], 'renders': {'front': 'preview_front.png'}}; "
+                "(out / 'preview_front.png').write_bytes(b'fixture'); "
                 "(out / 'preview_report.json').write_text(json.dumps(report), encoding='utf-8'); "
                 "print('Blender 4.3.0 preview ok', flush=True)"
             )
@@ -1372,7 +1374,8 @@ class StudioServerTests(unittest.TestCase):
                 "report = {'source': 'bound_stage_asset.glb', 'blender_version': '4.3.0', "
                 "'cycles_device': 'CPU', 'elapsed_seconds': 0.1, "
                 "'summary': {'mesh_count': 1, 'face_count': 128, 'quad_pct': 100.0, 'non_manifold_edges': 0}, "
-                "'parts': [], 'renders': {}}; "
+                "'parts': [], 'renders': {'front': 'preview_front.png'}}; "
+                "(out / 'preview_front.png').write_bytes(b'fixture'); "
                 "(out / 'preview_report.json').write_text(json.dumps(report), encoding='utf-8')"
             )
             proc = orig_popen([sys.executable, "-c", script, str(out_dir)], **kwargs)
@@ -1718,7 +1721,8 @@ class StudioServerTests(unittest.TestCase):
         ):
             with self.subTest(path=path, status=status), self.assertRaises(urllib.error.HTTPError) as err:
                 self._stage_req(path, method, **body)
-            self.assertEqual(err.exception.code, status)
+            with err.exception:
+                self.assertEqual(err.exception.code, status)
         _, stage = self._stage_req("/api/stages/s1", "PATCH", title="Valid", id="s7", short="custom")
         self.assertEqual((stage["id"], stage["short"]), ("s1", "S1"))
 
@@ -1926,7 +1930,8 @@ class StudioServerTests(unittest.TestCase):
                     self.assertEqual(self._stage_req("/api/stages/s3", "DELETE")[0], 200)
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     self._stage_req("/api/blender/render", "POST", stage_id="s3")
-                self.assertEqual(err.exception.code, 404)
+                with err.exception:
+                    self.assertEqual(err.exception.code, 404)
             finally:
                 release.set()
 
@@ -1995,6 +2000,7 @@ class StudioServerTests(unittest.TestCase):
                 'id="ob-options"',
                 'id="ob-path-form"',
                 'id="ob-progress"',
+                'id="ob-door-skip"',
                 'id="ob-btn-splash-sound"',
                 'id="ob-blender-mark"',
                 'id="ob-blender-canvas"',
@@ -2019,14 +2025,26 @@ class StudioServerTests(unittest.TestCase):
                 self.assertEqual(resp.headers.get("Content-Type"), expected_ctype, msg=url_path)
                 self.assertTrue(resp.read().startswith(magic), msg=url_path)
 
-        # POST /api/blender/set-path rejects empty, missing, and directory paths
-        for bad_path in ("", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
+        # POST /api/blender/set-path rejects empty, quoted-empty, missing, directory, and non-blender paths
+        for bad_path in ("", '""', "''", str(Path(self._tmp.name) / "missing_blender"), self._tmp.name):
             code, _ = _req_raw(
                 f"{self.base_url}/api/blender/set-path",
                 method="POST",
                 raw_body=json.dumps({"path": bad_path}).encode("utf-8"),
             )
             self.assertEqual(code, 400, msg=f"path={bad_path!r}")
+
+        non_blender = Path(self._tmp.name) / "notepad.exe"
+        non_blender.write_text("stub", encoding="utf-8")
+        with patch.object(self.manager, "run_blender_probe") as mock_probe:
+            code, raw_err = _req_raw(
+                f"{self.base_url}/api/blender/set-path",
+                method="POST",
+                raw_body=json.dumps({"path": str(non_blender)}).encode("utf-8"),
+            )
+            self.assertEqual(code, 400)
+            self.assertIn("blender", json.loads(raw_err.decode("utf-8"))["error"].lower())
+            mock_probe.assert_not_called()
 
         fake_blender = Path(self._tmp.name) / "fake_blender.exe"
         fake_blender.write_text("stub", encoding="utf-8")
@@ -2043,7 +2061,7 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(self.manager.blender_exe, prev_exe)
         self.assertEqual(self.manager.custom_blender_exe, "")
 
-        # Successful set-path updates state and persists custom_blender_exe
+        # Successful set-path updates state and persists custom_blender_exe (including Windows copied-path quotes)
         probed_info = {
             "available": True,
             "probed": True,
@@ -2057,16 +2075,17 @@ class StudioServerTests(unittest.TestCase):
             self.manager.blender_info = dict(probed_info)
             return dict(probed_info)
 
-        with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
-            code, res = _req(
-                f"{self.base_url}/api/blender/set-path",
-                method="POST",
-                body={"path": str(fake_blender)},
-            )
-        self.assertEqual(code, 200)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["blender"]["version"], "4.3.2")
-        self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
+        for raw_candidate in (f'  "{fake_blender}"  ', f"'{fake_blender}'", str(fake_blender)):
+            with patch.object(self.manager, "run_blender_probe", side_effect=fake_probe):
+                code, res = _req(
+                    f"{self.base_url}/api/blender/set-path",
+                    method="POST",
+                    body={"path": raw_candidate},
+                )
+            self.assertEqual(code, 200, msg=f"raw_candidate={raw_candidate!r}")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["blender"]["version"], "4.3.2")
+            self.assertTrue(res["state"]["onboarding_checks"]["blender_ok"])
         persisted = json.loads((Path(self._tmp.name) / "studio_state.json").read_text(encoding="utf-8"))
         self.assertEqual(persisted["custom_blender_exe"], str(fake_blender.resolve()))
 
@@ -2199,8 +2218,7 @@ class StudioServerTests(unittest.TestCase):
         # Never fabricate passing audit measurements or done/PASS states on unverified stages
         for hardcoded in ("'1.14× OK'", "'Open · 0 Clip'", "'0.0 mm'", "'32 seg matched'"):
             self.assertNotIn(hardcoded, node_graph_js)
-        self.assertIn("deriveStageNodeStatus", node_graph_js)
-        self.assertIn("getStageMetricValue", node_graph_js)
+        self.assertIn("function stageCard(", node_graph_js)
 
         node_exe = shutil.which("node")
         if not node_exe:
@@ -2234,38 +2252,46 @@ const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 const freshMod = payload.modular;
 const mFresh = build(freshMod, freshMod.stages.m1_turnaround);
 if (mFresh.length !== 7) throw new Error('Expected 7 modular nodes');
-if (mFresh[0].status !== 'running') throw new Error('Expected active M1 running, got ' + mFresh[0].status);
-for (const n of mFresh.slice(1)) {
+if (!mFresh[0].isActiveStage) throw new Error('Expected M1 marked as active stage');
+for (const n of mFresh) {
   if (n.status !== 'idle') throw new Error(`Expected ${n.id} idle in fresh workspace, got ${n.status}`);
-  if (n.statusText === 'PASS') throw new Error(`Unexpected PASS on unverified ${n.id}`);
+  if (n.statusText === 'PASS' || n.statusText === 'Signed off') {
+    throw new Error(`Unexpected passing status on unverified ${n.id}: ${n.statusText}`);
+  }
 }
 const m6Fresh = mFresh.find((n) => n.id === 'm6_heatmap');
-if (m6Fresh.rows[1][1] !== 'Pending') throw new Error('Unexpected M6 peak stretch: ' + m6Fresh.rows[1][1]);
+if (m6Fresh.rows[1][1] !== 'Unmeasured') throw new Error('Unexpected M6 peak stretch: ' + m6Fresh.rows[1][1]);
 
 // Verified passed M6 + real measurement
 const verified = JSON.parse(JSON.stringify(freshMod));
 verified.stages.m6_heatmap.status = 'passed';
+verified.stages.m6_heatmap.approval_blocker = '';
 verified.stages.m6_heatmap.metrics = [
   { label: 'Critical Frame', val: 'F37 · 90°', ref: 'ROM Audit', ok: true },
   { label: 'Peak Stretch', val: '1.12x', ref: '<= 1.25x', ok: true },
 ];
 const mVer = build(verified, verified.stages.m1_turnaround);
 const m6Ver = mVer.find((n) => n.id === 'm6_heatmap');
-if (m6Ver.status !== 'done' || m6Ver.statusText !== 'PASS' || m6Ver.rows[1][1] !== '1.12x') {
+if (m6Ver.status !== 'done' || m6Ver.statusText !== 'Signed off' || m6Ver.rows[1][1] !== '1.12x') {
   throw new Error('Verified M6 mismatch: ' + JSON.stringify(m6Ver));
 }
 
-// Alert modular unit forces review
-verified.modular_units = [{ id: 'u1', name: 'Sleeve', status: 'alert', stretch: 1.42, seam_loops: 32 }];
-const mAlert = build(verified, verified.stages.m1_turnaround);
+// Alert modular unit forces review and surfaces measured stretch when present
+const alertState = JSON.parse(JSON.stringify(freshMod));
+alertState.stages.m6_heatmap.status = 'passed';
+alertState.stages.m6_heatmap.approval_blocker = '';
+alertState.modular_units = [{ id: 'u1', name: 'Sleeve', status: 'alert', stretch: 1.42, has_stretch: true, seam_loops: 32 }];
+const mAlert = build(alertState, alertState.stages.m1_turnaround);
 const m6Alert = mAlert.find((n) => n.id === 'm6_heatmap');
-if (m6Alert.status !== 'review' || m6Alert.rows[1][1] !== '1.42× (!)') {
+if (m6Alert.status !== 'review' || m6Alert.rows[1][1] !== '1.42×') {
   throw new Error('Alert M6 mismatch: ' + JSON.stringify(m6Alert));
 }
 
-// gaussian_van reflects persisted passed / rejected stages
+// gaussian_van reflects persisted passed / running / rejected stages
 const gs = payload.gaussian;
 gs.stages.g1_capture.status = 'passed';
+gs.stages.g1_capture.approval_blocker = '';
+gs.stages.g2_sfm.status = 'running';
 gs.stages.g4_extract.status = 'rejected';
 gs.active_stage = 'g2_sfm';
 const gsNodes = build(gs, gs.stages.g2_sfm);

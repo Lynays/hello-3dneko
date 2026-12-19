@@ -18,6 +18,22 @@ import { playButtonLift, playKeySound, unlockAudio } from './splash.js';
 import { isLeftColumnCollapsed, setLeftColumnCollapsed } from './left_rail.js';
 import { effortLabel } from './model_picker.js';
 
+function stretchLabel(unit) {
+  return unit.has_stretch && Number.isFinite(unit.stretch)
+    ? unit.stretch.toFixed(2) + '×' : (ui.lang === 'en' ? 'Unmeasured' : '未测');
+}
+
+function prepareDispatch(text) {
+  const input = $('dispatch-note');
+  if (!input) return;
+  if (input.value.trim() && input.value !== text &&
+      !window.confirm(ui.lang === 'en' ? 'Replace the current draft?' : '替换当前附加指令草稿？')) return;
+  input.value = text;
+  StudioApp.switchRightTab('dispatch');
+  input.focus();
+  toast(ui.lang === 'en' ? 'Draft ready. Review mode before sending.' : '指令已填入右栏，检查执行模式后再派发');
+}
+
 function fireTactileFeedback(el, kind = 'key') {
   try {
     unlockAudio();
@@ -73,6 +89,8 @@ const UNIT_PART_INDEX = {
 };
 
 let lastPreset = null;
+const dispatchDrafts = new Map();
+let draftKey;
 let lastAutoStage = null;
 
 function routeStageIntoBestView(S, st) {
@@ -83,7 +101,6 @@ function routeStageIntoBestView(S, st) {
       StudioApp.setMode('turnaround2d');
     } else if (st.kind === 'gs_splat' || st.kind === 'gs_extract') {
       StudioApp.setMode('viewport3d');
-      StudioApp.loadVintageVan?.();
     } else if (st.kind === 'gs_deliver') {
       StudioApp.setMode('blender_live');
     }
@@ -239,7 +256,7 @@ function renderModularUnits(S, st) {
       listEl.innerHTML = ordered.map((u) => {
         const isAct = u.id === S.active_unit_id;
         const isAlert = u.status === 'alert';
-        const stTxt = isAlert ? `${Number(u.stretch || 1.35).toFixed(2)}× 勘误` : (u.status === 'passed' ? 'PASS' : u.status.toUpperCase());
+        const stTxt = isAlert ? `${stretchLabel(u)} 勘误` : (u.status === 'passed' ? 'PASS' : u.status.toUpperCase());
         return `
           <div class="ac-unit-row ${isAct ? 'is-active' : ''} ${isAlert ? 'is-alert' : ''}" data-unit-id="${escHtml(u.id)}" role="button" tabindex="0" title="${escHtml(u.note || '')}">
             <div style="min-width:0">
@@ -269,7 +286,7 @@ function renderModularUnits(S, st) {
   const repSum = $('ac-repair-summary');
   if (repSum) {
     repSum.textContent = activeUnit
-      ? `当前锁定返修单元：${activeUnit.name}（${activeUnit.anchor} · 峰值 ${Number(activeUnit.stretch || 1).toFixed(2)}×）。${activeUnit.note || ''}`
+      ? `当前锁定返修单元：${activeUnit.name}（${activeUnit.anchor} · 峰值 ${stretchLabel(activeUnit)}）。${activeUnit.note || ''}`
       : (ui.lang === 'en'
         ? 'No units locked yet — pin any red stretch zone or add a unit in M3 to run surgical local repair.'
         : '尚未锁定返修单元 · 可先在 M3 添加单元或在 M6 圈注红区，仅局部修补不推倒整模。');
@@ -296,8 +313,8 @@ function renderErrataStrip(S, st) {
   } else {
     const first = alertUnits[0];
     txt.textContent = ui.lang === 'en'
-      ? `ERRATA · ${first.name_en || first.name} (${first.stretch}× stretch)`
-      : `勘误签 · ${first.name} (${Number(first.stretch || 1.42).toFixed(2)}× 红区)`;
+      ? `ERRATA · ${first.name_en || first.name} (${stretchLabel(first)} stretch)`
+      : `勘误签 · ${first.name} (${stretchLabel(first)} 红区)`;
   }
 
   btn.textContent = isModular
@@ -314,12 +331,20 @@ function renderModularWorkflow(S, st) {
   $('btn-preset-modular')?.classList.toggle('btn-active', S.workflow_preset === 'agent_scratch' || S.workflow_preset === 'modular_7');
 
   // When user switches into gaussian_van or agent_scratch, show its clean Node Graph overview
-  if (lastPreset !== null && lastPreset !== S.workflow_preset) {
+  const field = $('dispatch-note');
+  const currentKey = S.workflow_preset + '/' + st.id;
+  if (field && currentKey !== draftKey) {
+    if (draftKey) dispatchDrafts.set(draftKey, field.value);
+    field.value = dispatchDrafts.get(currentKey) || '';
+    draftKey = currentKey;
+  }
+  const changed = lastPreset !== null && lastPreset !== S.workflow_preset;
+  lastPreset = S.workflow_preset;
+  if (changed && ui.mode !== "nodegraph") {
     if (S.workflow_preset === 'gaussian_van' || S.workflow_preset === 'agent_scratch' || S.workflow_preset === 'modular_7') {
       StudioApp.setMode('nodegraph');
     }
   }
-  lastPreset = S.workflow_preset;
   lastAutoStage = st.id;
 
   renderSteppedRail(S);
@@ -366,34 +391,25 @@ export function initModularWorkflow() {
   });
 
   // Preset 1: Vintage Van 3DGS Actions
+  $('btn-gs-config')?.addEventListener('click', () => {
+    StudioApp.openVanConnectModal?.();
+  });
+
   $('btn-gs-dispatch')?.addEventListener('click', async () => {
     const src = ($('gs-source-path')?.value || '').trim();
     const iters = $('gs-iters')?.value || '15000';
     const extract = $('gs-extract')?.value || '2dgs';
     const st = getStage();
     const note = `[老式小面包 · 3DGS 高斯泼溅 · ${st?.short || 'G3'}] 数据源：${src || '(待挂载本地视频/图像集)'}；训练步数：${iters}；表面提取：${extract}。请重点剔除浮空噪点并修补反光风挡与底盘。`;
-    try {
-      await StudioAPI.dispatchToAgent({
-        stage_id: ui.serverState?.active_stage,
-        agent_id: ui.serverState?.active_agent,
-        extra_instruction: note,
-        mode: 'dry_run',
-      });
-      toast('已派发「老式小面包 · 3DGS」任务（通道校验）');
-      ui.rightTab = 'stream';
-      renderAll();
-    } catch (e) {
-      toast(e.message, true);
-    }
+    prepareDispatch(note);
   });
 
   $('btn-gs-preview')?.addEventListener('click', () => {
     StudioApp.setMode('viewport3d');
-    StudioApp.loadVintageVan?.();
-    toast('已载入复古老式小面包 WebGL2 预览（可拖「单元拆解」滑块炸开车身！）');
+    $('v3d-glb-file')?.click();
   });
 
-  // Author Easter Egg: click "v0.3.0 · BY GuanXuanCS" 5 times OR type "neko" anywhere outside inputs
+  // Author Easter Egg: click "v0.3.1 · BY GuanXuanCS" 5 times OR type "neko" anywhere outside inputs
   const spawnStarlightShower = () => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
     const layer = document.createElement('div');
@@ -425,7 +441,7 @@ export function initModularWorkflow() {
       modal.className = 'st-egg-backdrop';
       modal.innerHTML = `
         <div class="st-egg-card" role="dialog" aria-modal="true" aria-label="GuanXuanCS Secret Card">
-          <div class="st-egg-badge mono">★ SECRET EDITION · v0.3.0 ★</div>
+          <div class="st-egg-badge mono">★ SECRET EDITION · v0.3.1 ★</div>
           <h3 class="st-egg-title">Hello 3DNeko Studio · BY GuanXuanCS</h3>
           <p class="st-egg-quote">
             「每一条干净的四边面布线、每一束老式小面包的高斯星尘，都藏着一只认真守在工作台旁的星光小猫。<br/>
@@ -433,7 +449,6 @@ export function initModularWorkflow() {
           </p>
           <div class="st-egg-meta mono">Crafted by GuanXuanCS (彩石) · Starlight Neko Edition · MIT + GPL Process Isolation</div>
           <div class="st-egg-actions">
-            <button type="button" id="btn-egg-van" class="st-dr-pill-btn">召唤老式小面包 3D</button>
             <button type="button" id="btn-egg-stars" class="st-dr-pill-btn">再撒一把星光 ✦</button>
             <button type="button" id="btn-egg-close" class="btn btn-primary">收进星盒</button>
           </div>
@@ -447,12 +462,6 @@ export function initModularWorkflow() {
       modal.querySelector('#btn-egg-stars')?.addEventListener('click', () => {
         fireTactileFeedback(modal.querySelector('#btn-egg-stars'), 'key');
         spawnStarlightShower();
-      });
-      modal.querySelector('#btn-egg-van')?.addEventListener('click', () => {
-        modal.classList.add('hidden');
-        StudioApp.setMode('viewport3d');
-        StudioApp.loadVintageVan?.();
-        toast('★ 彩蛋解锁：老式小面包已驶入 WebGL2 视口！');
       });
     }
     modal.classList.remove('hidden');
@@ -489,19 +498,7 @@ export function initModularWorkflow() {
   $('btn-hs-dispatch')?.addEventListener('click', async () => {
     const focus = ($('hs-focus')?.value || '').trim();
     const note = `[M2 GPT ImageGen 补全隐藏结构] 基于 M1 三视图生成被遮挡内层结构打版概念图，重点补全：${focus || '袖窿锚点、腋下菱形插角、内外双层滚边截面'}。`;
-    try {
-      await StudioAPI.dispatchToAgent({
-        stage_id: ui.serverState?.active_stage,
-        agent_id: ui.serverState?.active_agent,
-        extra_instruction: note,
-        mode: 'dry_run',
-      });
-      toast('已向当前 Agent 派发 M2 隐藏结构补全任务（通道校验）');
-      ui.rightTab = 'stream';
-      renderAll();
-    } catch (e) {
-      toast(e.message, true);
-    }
+    prepareDispatch(note);
   });
 
   $('btn-hs-next')?.addEventListener('click', async () => {
@@ -518,7 +515,7 @@ export function initModularWorkflow() {
     const name = (inp?.value || '').trim();
     if (!name) { toast('请先输入最小建模单元名称', true); return; }
     try {
-      await StudioAPI.upsertModularUnit({ name, anchor: 'R0_Custom_Ring', quads: 1200, seam_loops: 24, status: 'pending' });
+      await StudioAPI.upsertModularUnit({ name, status: 'pending' });
       inp.value = '';
       toast(`已加入 R0 最小建模单元：${name}`);
     } catch (e) {
@@ -534,10 +531,9 @@ export function initModularWorkflow() {
     try {
       await StudioAPI.upsertModularUnit({
         id: u.id,
-        status: nextAlert ? 'alert' : 'passed',
-        stretch: nextAlert ? 1.42 : 1.12,
+        status: nextAlert ? 'alert' : 'pending',
       });
-      toast(nextAlert ? `已标记「${u.name}」为红区勘误` : `已标记「${u.name}」局部返修通过`);
+      toast(nextAlert ? `已标记「${u.name}」为红区勘误` : `已标记「${u.name}」待复验`);
     } catch (e) {
       toast(e.message, true);
     }
@@ -551,20 +547,9 @@ export function initModularWorkflow() {
   $('btn-ac-repair-dispatch')?.addEventListener('click', async () => {
     const S = ui.serverState;
     const u = (S?.modular_units || []).find((x) => x.id === S.active_unit_id) || (S?.modular_units || [])[0];
-    const extra = `[M7 局部外科返修] 仅针对目标单元「${u ? u.name : '右袖筒'}」(${u ? u.anchor : 'R0'}) 局部修补接缝红带、扩宽腋下菱形插角并平滑权重过渡，严禁整模重拓扑，修完回到 M6 复验热力图。`;
-    try {
-      await StudioAPI.dispatchToAgent({
-        stage_id: S?.active_stage,
-        agent_id: S?.active_agent,
-        extra_instruction: extra,
-        mode: 'dry_run',
-      });
-      toast('已派发 M7 局部外科返修任务');
-      ui.rightTab = 'stream';
-      renderAll();
-    } catch (e) {
-      toast(e.message, true);
-    }
+    if (!u) return toast('请先在 M3 添加建模单元', true);
+    const extra = `[M7 局部外科返修] 仅针对目标单元「${u.name}」(${u.anchor || '未指定锚点'}) 按勘误记录局部修复：${u.note || '先定位问题并记录复现姿态'}，严禁整模重拓扑，修完回到 M6 复验热力图。`;
+    prepareDispatch(extra);
   });
 
   $('btn-ac-repair-recheck')?.addEventListener('click', async () => {
@@ -581,7 +566,7 @@ export function initModularWorkflow() {
   $('btn-ac-errata-jump')?.addEventListener('click', async () => {
     const S = ui.serverState;
     if (!S) return;
-    if (S.workflow_preset === 'modular_7') {
+    if (['modular_7', 'agent_scratch'].includes(S.workflow_preset)) {
       if (S.active_stage === 'm7_repair' && S.stages.m6_heatmap) {
         await StudioAPI.selectStage('m6_heatmap');
         ui.shader = 'heat';
@@ -592,8 +577,9 @@ export function initModularWorkflow() {
       if (S.stages.m7_repair) {
         await StudioAPI.selectStage('m7_repair');
         const u = (S.modular_units || []).find((x) => x.status === 'alert');
-        if ($('dispatch-note') && u) {
-          $('dispatch-note').value = `局部返修「${u.name}」：${u.note || '消除 1.42x 前袖窿红带拉伸并复验 F37 抬臂热力图。'}`;
+        if ($('dispatch-note') && u && !$('dispatch-note').value.trim()) {
+          if (S.active_unit_id !== u.id) await StudioAPI.selectModularUnit(u.id);
+          $('dispatch-note').value = `局部返修「${u.name}」：${u.note || '根据实际勘误位置修复并复验。'}`;
         }
         ui.rightTab = 'dispatch';
         renderAll();

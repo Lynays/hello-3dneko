@@ -50,9 +50,10 @@
         </select>
       </div>
       <div class="grid-2" style="gap:6px">
-        <button id="btn-gs-dispatch" type="button" class="btn btn-primary">派发本步 3DGS</button>
-        <button id="btn-gs-preview" type="button" class="btn">WebGL2 小面包</button>
+        <button id="btn-gs-config" type="button" class="btn">配置模型 / 测连通</button>
+        <button id="btn-gs-dispatch" type="button" class="btn btn-primary">拟定 3DGS 指令</button>
       </div>
+      <button id="btn-gs-preview" type="button" class="btn btn-full">载入本地 .glb 检视</button>
     </div>
   </section>
 
@@ -125,7 +126,7 @@
       <label for="hs-focus" class="left-field-lbl">重点补全部位</label>
       <input id="hs-focus" class="input" value="袖窿对位锚点、腋下菱形插角、内外双层袖口滚边与被外袍遮挡的交领内裙" />
       <div class="grid-2" style="gap:6px">
-        <button id="btn-hs-dispatch" type="button" class="btn btn-primary">派发补全隐藏结构</button>
+        <button id="btn-hs-dispatch" type="button" class="btn btn-primary">拟定补全指令</button>
         <button id="btn-hs-next" type="button" class="btn">进入 M3 拆单元 →</button>
       </div>
     </div>
@@ -155,7 +156,7 @@
         <button id="btn-ac-unit-add" type="button" class="btn btn-primary">+ 添加</button>
       </div>
       <div class="grid-2" style="gap:6px">
-        <button id="btn-ac-unit-toggle" type="button" class="btn">切换红区 / 通过</button>
+        <button id="btn-ac-unit-toggle" type="button" class="btn">标记 / 撤销勘误</button>
         <button id="btn-ac-unit-webgl" type="button" class="btn">打开 WebGL2 检视</button>
       </div>
     </div>
@@ -175,56 +176,87 @@
         仅修补目标单元的红区接缝、腋下插角或局部权重，绝不推倒整模重拓扑。
       </p>
       <div class="grid-2" style="gap:6px">
-        <button id="btn-ac-repair-dispatch" type="button" class="btn btn-danger">派发局部返修</button>
+        <button id="btn-ac-repair-dispatch" type="button" class="btn btn-danger">拟定返修指令</button>
         <button id="btn-ac-repair-recheck" type="button" class="btn">← 回 M6 复验热力图</button>
       </div>
     </div>
   </section>
 
-  <!-- N3: AI 3D Modeling Console Card (Lifecycle 5-step) -->
-  <section id="left-modeling-card" class="panel-sec stack hidden" data-collapsible="modeling">
+  <!-- AI 3D Modeling Console: Always accessible across all presets (BYOK API Key Vault + Official Vendor MCP) -->
+  <section id="left-modeling-card" class="panel-sec stack" data-collapsible="modeling">
     <div class="sec-head st-sec-toggle" role="button" tabindex="0" aria-expanded="true">
       <span class="st-sec-head-l">
         <svg class="st-sec-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
-        <h2 id="t-mod-title" class="sec-title">AI 3D 建模控制台</h2>
+        <h2 id="t-mod-title" class="sec-title">AI 3D 建模 · 密钥 / 官方 MCP</h2>
       </span>
-      <span id="mod-provider-badge" class="badge mono">-</span>
+      <span id="mod-provider-badge" class="badge mono">待配密钥</span>
     </div>
     <div class="sec-body stack" style="gap:7px">
-      <div id="mod-images-summary" class="left-field-lbl">尚未绑定切片</div>
-      <div class="grid-2" style="gap:6px">
-        <select id="mod-provider" class="select">
-          <option value="hunyuan3d">腾讯混元 3D (Hunyuan3D)</option>
-          <option value="tripo3d">Tripo3D (v3)</option>
-          <option value="meshy">Meshy (v2)</option>
-          <option value="rodin_cli">Hyper3D Rodin CLI</option>
-          <option value="generic_http" id="opt-mod-http">自建 / 开放 HTTP 3D</option>
-        </select>
-        <select id="mod-action" class="select">
-          <option value="generate" id="opt-mod-gen">Pro 3D (多视图/单图)</option>
-          <option value="rapid">Rapid 3D (极速)</option>
-        </select>
+      <!-- Dual Channel Switcher: BYOK API Key vs Official Vendor MCP -->
+      <div class="st-mod-channel-tabs" role="tablist" aria-label="3D Connection Channel">
+        <button id="btn-mod-tab-byok" type="button" role="tab" aria-selected="true" class="st-mod-tab is-active">BYOK 密钥直连</button>
+        <button id="btn-mod-tab-mcp" type="button" role="tab" aria-selected="false" class="st-mod-tab">官方 MCP 接入</button>
       </div>
-      <div class="between" style="gap:6px;align-items:center">
-        <div id="mod-env-hint" class="left-field-lbl" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">支持三视图直出 · 待配密钥</div>
-        <button id="btn-mod-key-toggle" type="button" class="btn">配置密钥</button>
-      </div>
-      <div id="mod-key-panel" class="key-vault-box hidden">
-        <div id="mod-key-fields" class="stack" style="gap:6px"></div>
-        <div id="mod-key-note" class="left-field-lbl">仅保存在本机 .studio_secrets.json</div>
-        <div class="row" style="justify-content:flex-end;gap:5px">
-          <button id="btn-mod-key-clear" type="button" class="btn btn-danger hidden">清除</button>
-          <button id="btn-mod-key-cancel" type="button" class="btn">收起</button>
-          <button id="btn-mod-key-save" type="button" class="btn btn-primary">保存密钥</button>
+
+      <!-- Mode A: BYOK API Key Direct -->
+      <div id="mod-pane-byok" class="stack" style="gap:7px">
+        <div id="mod-images-summary" class="left-field-lbl">尚未绑定切片</div>
+        <div class="grid-2" style="gap:6px">
+          <select id="mod-provider" class="select">
+            <option value="hunyuan3d">腾讯混元 3D (Hunyuan3D)</option>
+            <option value="tripo3d">Tripo3D (v3)</option>
+            <option value="meshy">Meshy (v2)</option>
+            <option value="rodin_cli">Hyper3D Rodin CLI</option>
+            <option value="generic_http" id="opt-mod-http">自建 / 开放 HTTP 3D</option>
+          </select>
+          <select id="mod-action" class="select">
+            <option value="generate" id="opt-mod-gen">Pro 3D (多视图/单图)</option>
+            <option value="rapid">Rapid 3D (极速)</option>
+          </select>
+        </div>
+        <div class="between" style="gap:6px;align-items:center">
+          <div id="mod-env-hint" class="left-field-lbl" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">支持三视图直出 · 待配密钥</div>
+          <button id="btn-mod-key-toggle" type="button" class="btn">配置密钥</button>
+        </div>
+        <div id="mod-key-panel" class="key-vault-box hidden">
+          <div id="mod-key-fields" class="stack" style="gap:6px"></div>
+          <div id="mod-key-note" class="left-field-lbl">仅保存在本机 .studio_secrets.json</div>
+          <div class="row" style="justify-content:flex-end;gap:5px">
+            <button id="btn-mod-key-clear" type="button" class="btn btn-danger hidden">清除</button>
+            <button id="btn-mod-key-cancel" type="button" class="btn">收起</button>
+            <button id="btn-mod-key-save" type="button" class="btn btn-primary">保存密钥</button>
+          </div>
+        </div>
+        <input id="mod-prompt" class="input" placeholder="可选：补充 3D 建模英文提示词..." />
+        <div class="grid-2" style="gap:6px">
+          <select id="mod-mode" class="select">
+            <option value="dry_run" id="opt-mod-dry" selected>通道预演 (零扣费)</option>
+            <option value="live" id="opt-mod-live">实机提交 (幂等锁)</option>
+          </select>
+          <button id="btn-mod-submit" type="button" class="btn btn-primary">执行 3D 建模</button>
         </div>
       </div>
-      <input id="mod-prompt" class="input" placeholder="可选：补充 3D 建模英文提示词..." />
-      <div class="grid-2" style="gap:6px">
-        <select id="mod-mode" class="select">
-          <option value="dry_run" id="opt-mod-dry" selected>通道预演 (零扣费)</option>
-          <option value="live" id="opt-mod-live">实机提交 (幂等锁)</option>
+
+      <!-- Mode B: Official Vendor 3D MCP -->
+      <div id="mod-pane-mcp" class="stack hidden" style="gap:7px">
+        <div class="left-field-lbl">
+          不想填 API 密钥时，可直接复用你在宿主（Antigravity / Claude / Codex / Cursor）中已登录的厂商官方 3D MCP 工具：
+        </div>
+        <select id="mod-mcp-vendor" class="select">
+          <option value="hyper3d_rodin">Hyper3D Rodin 官方 MCP</option>
+          <option value="tripo3d_mcp">Tripo3D 官方 MCP</option>
+          <option value="meshy_mcp">Meshy 官方 MCP</option>
+          <option value="hunyuan3d_mcp">腾讯混元 3D 官方 MCP</option>
+          <option value="blender_mcp">Blender MCP（含 3DGS / 场景生成）</option>
+          <option value="custom_mcp">自定义 3D MCP Server...</option>
         </select>
-        <button id="btn-mod-submit" type="button" class="btn btn-primary">执行 3D 建模</button>
+        <input id="mod-mcp-server-name" class="input mono" placeholder="宿主内 MCP 服务名（如：blender / hyper3d / tripo）" value="hyper3d" />
+        <div id="mod-mcp-hint" class="st-mcp-hint-box mono">工具链：generate_3d / poll / import_asset → 回流本地工作区 .glb</div>
+        <input id="mod-mcp-prompt" class="input" placeholder="描述要让官方 MCP 生成的 3D 模型或部件..." />
+        <div class="grid-2" style="gap:6px">
+          <button id="btn-mod-mcp-copy" type="button" class="btn">复制 MCP 提示包</button>
+          <button id="btn-mod-mcp-dispatch" type="button" class="btn btn-primary">通过官方 MCP 派发</button>
+        </div>
       </div>
     </div>
   </section>
@@ -265,8 +297,8 @@
 
       <div class="stack" style="gap:7px">
         <div class="stack" style="gap:4px">
-          <label for="bl-input-path" id="t-bl-path-lbl" class="left-field-lbl">模型路径（留空则渲染内置网格）</label>
-          <input id="bl-input-path" class="input mono" placeholder="留空 = 内置网格，或填本地 .glb/.blend" />
+          <label for="bl-input-path" id="t-bl-path-lbl" class="left-field-lbl">本地模型路径（留空则渲染测试红苹果）</label>
+          <input id="bl-input-path" class="input mono" placeholder="填本地 .glb/.blend（留空 = 测试红苹果）" />
         </div>
         <div class="grid-2" style="gap:6px">
           <select id="bl-res" class="select">

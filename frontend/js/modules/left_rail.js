@@ -287,7 +287,7 @@ function renderStages(S, statusNames) {
   }
 }
 
-export async function triggerBlenderRender() {
+export async function triggerBlenderRender(options = {}) {
   const st = getStage();
   if (!st) return;
   const renderBtn = $('btn-blender-render');
@@ -299,7 +299,7 @@ export async function triggerBlenderRender() {
   try {
     await StudioAPI.renderBlender({
       stage_id: st.id,
-      input_path: $('bl-input-path')?.value.trim() || '',
+      input_path: options.sourcePath ?? ($('bl-input-path')?.value.trim() || ''),
       res: Number($('bl-res')?.value || 512),
       samples: Number($('bl-spp')?.value || 12),
       sync: false,
