@@ -1,5 +1,12 @@
 # Hello 3DNeko (`hello-3dneko`) · v0.4.0
 
+<a name="qq-group"></a>
+
+<div align="center">
+  <img src="assets/community/qq_group_436039778.gif" alt="Hello 3DNeko QQ 交流群 436039778" width="560" />
+  <p><b>🐾 Hello 3DNeko 社区 QQ 交流群：<code>436039778</code></b> · 欢迎一起折腾 AI 3D、Blender 几何工程、Shader 着色与多 Agent 记忆工作台</p>
+</div>
+
 > **Independent Open-Source Project · Created & Maintained by [GuanXuanCS (@caishi490-pixel)](https://github.com/caishi490-pixel)**  
 > **Official Site**: [helloneko.cn](https://helloneko.cn) ｜ **QQ 交流群**: [`436039778`](#qq-group) ｜ **Hiring / Sponsorship / Contact**: `caishi490@gmail.com` ｜ **Attribution**: [`NOTICE`](NOTICE)
 
@@ -161,19 +168,4 @@ python run_pipeline.py studio --open
   - **[@Cyrene-zhi](https://github.com/Cyrene-zhi)**（PR #28 自定义管线阶段与并发锁加固）
   - **[@stoneforcolor-netizen](https://github.com/stoneforcolor-netizen)**（PR #22–#26 离线 CI、交换图集修补与模块拆分）
   - **[@sanda-tt](https://github.com/sanda-tt)**（PR #2 / #3 / #20 网格质检优化与 Linux 无头 CPU 预览）
-  - 欢迎来 **[COMMUNITY_TASKS.md](COMMUNITY_TASKS.md)** 认领社区任务！如果这个项目帮到了你，欢迎点一颗 **Star** 支持持续开源！
-
----
-
-<a name="qq-group"></a>
-
-<div align="center">
-
-### 🐾 Hello 3DNeko 社区 QQ 交流群
-
-<img src="assets/community/qq_group_436039778.png" alt="Hello 3DNeko QQ 交流群 436039778" width="540" />
-
-<p><b>QQ 交流群：<code>436039778</code></b></p>
-<p>欢迎加入交流 AI 3D 建模、Blender 几何工程、Shader 着色与多 Agent 记忆工作台 · 像素数字举牌素材风格源自 <a href="https://github.com/journey-ad/Moe-Counter">Moe-Counter</a> (<code>gelbooru</code>)</p>
-
-</div>
+  - 欢迎来 **[COMMUNITY_TASKS.md](COMMUNITY_TASKS.md)** 认领社区任务！如果这个项目帮到了你，欢迎点一颗 **Star** 支持持续开源！（顶部像素举牌风格源自 [Moe-Counter](https://github.com/journey-ad/Moe-Counter) `gelbooru`）
