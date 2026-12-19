@@ -54,7 +54,7 @@ class DesktopPackagingTests(unittest.TestCase):
             root = Path(td)
             # Build synthetic repo layout with forbidden items to test exclusions
             fake_repo = root / "repo"
-            for d in ("pipeline", "gre", "templates", "skills", "blender_scripts", "gpl_workers", "knowledge", "docs", "projects", "tests", ".git"):
+            for d in ("neko_sandbox", "frontend_dist", "pipeline", "gre", "templates", "skills", "blender_scripts", "gpl_workers", "knowledge", "docs", "projects", "tests", ".git"):
                 (fake_repo / d).mkdir(parents=True)
             (fake_repo / "run_pipeline.py").write_text("print('ok')\n", encoding="utf-8")
             (fake_repo / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
@@ -65,6 +65,8 @@ class DesktopPackagingTests(unittest.TestCase):
             (fake_repo / "docs" / "GRAPHICS_AND_3D_GLOSSARY.md").write_text("# Glossary\n", encoding="utf-8")
             (fake_repo / "docs" / "INTERNAL.md").write_text("# Excluded\n", encoding="utf-8")
             (fake_repo / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md").write_text("GPL-3.0\n", encoding="utf-8")
+            (fake_repo / "neko_sandbox" / "schema.sql").write_text("SELECT 1;", encoding="utf-8")
+            (fake_repo / "frontend_dist" / "index.html").write_text("<html></html>", encoding="utf-8")
             (fake_repo / "pipeline" / "sample.py").write_text("X = 1\n", encoding="utf-8")
             (fake_repo / "pipeline" / "bad.glb").write_bytes(b"glTF")
             (fake_repo / ".env").write_text("SECRET=123\n", encoding="utf-8")
@@ -72,6 +74,8 @@ class DesktopPackagingTests(unittest.TestCase):
             backend_out = root / "out_backend"
             prep.copy_backend_whitelist(fake_repo, backend_out)
 
+            self.assertTrue((backend_out / "neko_sandbox" / "schema.sql").is_file())
+            self.assertTrue((backend_out / "frontend_dist" / "index.html").is_file())
             self.assertTrue((backend_out / "LICENSE").is_file())
             self.assertTrue((backend_out / "NOTICE").is_file())
             self.assertTrue((backend_out / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md").is_file())

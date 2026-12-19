@@ -1,10 +1,12 @@
-# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.3.3)
+# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.4.0)
+
+**v0.4.0 workspace memory** — Select **Memory** in the right sidebar to enable scoped records, review agent proposals and resume checkpoints. The desktop app and standalone sandbox have separate stores. See the [memory and MCP guide](neko_sandbox/README.md).
 
 **English** | [中文](README.md)
 
 > **Enhanced Distribution of [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko)**  
 > **Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel) ([helloneko.cn](https://helloneko.cn) · Attribution in [`NOTICE`](NOTICE))  
-> **Maintainer (v0.3.3 Enhanced Fork)**: [`@Lynays`](https://github.com/Lynays) · **[Download Windows Desktop v0.3.3 (.exe)](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[125-Term 3D & AI Graphics Glossary](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
+> **Maintainer (v0.4.0 Enhanced Fork)**: [`@Lynays`](https://github.com/Lynays) · **[Windows desktop releases](https://github.com/Lynays/hello-3dneko/releases)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[125-Term 3D & AI Graphics Glossary](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
 
 **A 100% offline, auditable 3D character & hard-surface production pipeline built for indie creators and multimodal AI Agents.**  
 While preserving the entire upstream engine—**per-part holographic triage, closed-loop quad retopology, autonomous UV/PBR baking, multi-view HD texture reprojection, anime hair reconstruction, garment fitting & rigging, visual surgical culling, deterministic hard-surface GRE refinement, and the dual-exam Agent Dojo**—**`v0.3.3`** syncs the latest upstream workbench UI & workflow upgrades (Obsidian 4-column layout, native WebGL2 viewport, 3DGS / Agent scratch-modeling presets, bottom model reasoning stream, and starry thinking-intensity slider) alongside this fork's Violet Double-Door onboarding and native Tauri desktop app.
@@ -45,7 +47,7 @@ Starting from a clean blank canvas with drag-and-drop `.glb` inspection (includi
 
 Skip manual Python environments and terminal scripts—download a single installer and start creating:
 
-- **One-Click Install**: Grab `Hello.3DNeko.Studio_0.3.3_x64-setup.exe` from **[Releases · v0.3.3](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)**, install, and point Settings to your local **Blender 4.x / 5.x** executable.
+- **One-Click Install**: Grab `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from **[Releases](https://github.com/Lynays/hello-3dneko/releases)**, install, and point Settings to your local **Blender 4.x / 5.x** executable.
 - **Zero-CDN Offline Bundle + Embedded Runtime**:
   - Rebuilt on **React 19 + Vite 6 + Zustand** into a fully offline static bundle (`studio-web/` → `frontend_dist/`), featuring a 5-act cinematic `Hello Neko` intro, local SIL OFL fonts, and custom cat-bell audio with zero external CDN requests.
   - Ships with an isolated **Embeddable Python 3.12** runtime (`pillow`, `requests`, `numpy`, `scipy`, `opencv-python-headless` pre-installed), covering Studio, GRE, and `face-expressions` out of the box.
@@ -198,7 +200,7 @@ Purpose-built for stylized and AI-generated 3D character heads—**works directl
 ### Option 1: Windows Desktop Installer (Recommended)
 
 1. Install **Blender 4.x or 5.x** on your machine.
-2. Download `Hello.3DNeko.Studio_0.3.3_x64-setup.exe` from the **[v0.3.3 Release Page](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.3)** and run the installer.
+2. Download `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from the **[Release Page](https://github.com/Lynays/hello-3dneko/releases)** and run the installer.
 3. Launch **Hello 3DNeko Studio**, select your local `blender.exe` in Settings, and you're ready to use all node workflows, MCP tools, and the facial expression system.
 
 ### Option 2: Python CLI / Web Workbench (From Source)

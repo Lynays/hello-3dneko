@@ -121,15 +121,27 @@ export function LeftRail() {
         </div>
       </div>
 
-      <GaussianVanCard />
-      <TurnaroundCard />
-      <HiddenStructureCard />
-      <ModularUnitsCard />
-      <LocalRepairCard />
-      <ModelingCard />
-      <BlenderCard />
-      <StagesCard />
-      <SnapshotsCard />
+      {serverState?.memory_sandbox ? <>
+        <section className="frame-box memory-intro">
+          <h3>{isEn ? 'Local memory sandbox' : '本地记忆沙盒'}</h3>
+          <p>{isEn ? 'Save a split percentage in Craft, then try it on a new tuft. Switch stages to compare.' :
+            '在右侧工艺页填入试做参数，保存后点击「试做发束」。切换节点，对比不同分叉位置。'}</p>
+          <p>{isEn ? 'Imported GLBs stay local. Blender and external generation are off.' :
+            '导入的 GLB 保存在沙盒内。此处已关闭 Blender 和外部生成。'}</p>
+        </section>
+        <ModularUnitsCard />
+        <StagesCard />
+      </> : <>
+        <GaussianVanCard />
+        <TurnaroundCard />
+        <HiddenStructureCard />
+        <ModularUnitsCard />
+        <LocalRepairCard />
+        <ModelingCard />
+        <BlenderCard />
+        <StagesCard />
+        <SnapshotsCard />
+      </>}
     </aside>
   );
 }

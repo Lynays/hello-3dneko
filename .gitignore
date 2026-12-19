@@ -78,3 +78,7 @@ test-results/
 desktop/src-tauri/target/
 desktop/src-tauri/resources/
 desktop/src-tauri/gen/
+
+# Local Studio memory, evidence and sessions
+sandbox-data/
+.neko-memory/

@@ -10,6 +10,7 @@ import {
 import { useI18n } from '../../i18n/useI18n';
 import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore, type ViewportPose, type ViewportShader } from '../../stores/uiStore';
+import { importMemoryGlb } from '../../transport/memory';
 import { StudioAPI } from '../../transport/studioApi';
 import { downloadStageOrLocalModel } from '../../utils/download';
 import { PinOverlay } from './PinOverlay';
@@ -264,6 +265,11 @@ export function Viewport3DCanvas({ rendererMode = 'canvas' }: Viewport3DCanvasPr
   const loadGlbFile = async (file: File | undefined) => {
     if (!file) return;
     try {
+      if (serverState?.memory_sandbox) {
+        await importMemoryGlb(file);
+        useServerStore.getState().setServerState(await StudioAPI.getState());
+        return;
+      }
       const vp = ensureWebGL();
       if (!vp) throw new Error('WebGL2 context unavailable');
       const buf = await file.arrayBuffer();

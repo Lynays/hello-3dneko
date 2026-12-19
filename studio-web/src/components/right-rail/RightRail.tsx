@@ -3,6 +3,7 @@ import { selectActiveStage, useServerStore } from '../../stores/serverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StudioAPI } from '../../transport/studioApi';
 import { DispatchTab } from './DispatchTab';
+import { MemoryTab } from './MemoryTab';
 import { GateTab } from './GateTab';
 import { GlossaryTab } from './GlossaryTab';
 import { MonitorStreamTab } from './MonitorStreamTab';
@@ -149,8 +150,14 @@ export function RightRail() {
         >
           {t('tabGlossary')}
         </button>
+        <button type="button" data-rtab="memory"
+          className={rightTab === 'memory' ? 'tab active' : 'tab'}
+          onClick={() => setRightTab('memory')}>
+          {isEn ? 'Memory' : '记忆'}
+        </button>
       </div>
 
+      {rightTab === 'memory' && <MemoryTab />}
       <DispatchTab />
       <GateTab />
       <MonitorStreamTab />

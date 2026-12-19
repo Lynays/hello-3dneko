@@ -22,6 +22,9 @@ GRE_BLENDER_WORKERS = {"blender_io", "pipeline_worker", "cli", "p3_cli", "p4_cli
 REQUIRED_RESOURCE_FILES = (
     "runtime/python/python.exe",
     "backend/run_pipeline.py",
+    "backend/neko_sandbox/schema.sql",
+    "backend/neko_sandbox/studio.py",
+    "backend/frontend_dist/index.html",
     "backend/LICENSE",
     "backend/NOTICE",
     "backend/blender_scripts/LICENSE-GPL-3.0-NOTICE.md",
@@ -75,7 +78,7 @@ def audit_bundle(resources_dir: Path, rust_src_dir: Path | None = None) -> None:
 
     # Verify Apache-2.0 / GPL-3.0 boundary across bundled backend
     apache_py = [backend_dir / "run_pipeline.py"]
-    for sub in ("pipeline", "gre"):
+    for sub in ("pipeline", "gre", "neko_sandbox"):
         sub_dir = backend_dir / sub
         if sub_dir.is_dir():
             for fp in sorted(sub_dir.rglob("*.py")):
@@ -135,7 +138,7 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
     # 1. Isolated import test (PIL, requests, numpy, scipy, cv2, studio_server, face_expressions, zero bpy)
     import_check = subprocess.run(
         [
-            str(python_exe),
+            str(python_exe), "-B",
             "-c",
             (
                 "import importlib.util, PIL, requests, numpy, scipy, cv2, "
@@ -158,7 +161,7 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
         )
 
     face_cli_check = subprocess.run(
-        [str(python_exe), str(run_py), "face-expressions", "--help"],
+        [str(python_exe), "-B", str(run_py), "face-expressions", "--help"],
         cwd=str(backend_dir),
         env=clean_env,
         capture_output=True,
@@ -177,7 +180,7 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
         srv_env = {**clean_env, "HELLO_3DNEKO_STUDIO_TOKEN": token}
         proc = subprocess.Popen(
             [
-                str(python_exe),
+                str(python_exe), "-B",
                 str(run_py),
                 "studio",
                 "--host",
@@ -221,6 +224,21 @@ def smoke_test_bundled_python(resources_dir: Path) -> None:
             )
             with urllib.request.urlopen(req_state, timeout=10) as resp:
                 assert resp.status == 200 and "stages" in json.loads(resp.read().decode("utf-8"))
+
+            # Exercise multiprocessing, the SQLite schema and actual pack injection in embedded Python.
+            def memory(op, **fields):
+                request = urllib.request.Request(
+                    base + "/api/memory",
+                    data=json.dumps(dict(op=op, **fields)).encode(),
+                    headers={"X-Studio-Token": token, "Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    return json.load(response)
+
+            view = memory("enable")
+            memory("write", version=view["version"], layer="craft", scope="unit",
+                   feature="sample", body="desktop", event="smoke")
+            assert memory("packet")["payload"]["neko_memory"]["records"][0]["body"] == "desktop"
 
             # /api/glossary returns full 125-term catalog, categories, and presets
             req_glossary = urllib.request.Request(

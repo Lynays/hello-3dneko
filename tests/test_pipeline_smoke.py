@@ -613,7 +613,7 @@ class PipelineSmokeTests(unittest.TestCase):
                 REPO_ROOT / "knowledge" / "README.md",
                 REPO_ROOT / "blender_scripts" / "LICENSE-GPL-3.0-NOTICE.md",
             ]
-            + [path for folder in ("pipeline", "blender_scripts", "gpl_workers", "workflows",
+            + [path for folder in ("pipeline", "neko_sandbox", "blender_scripts", "gpl_workers", "workflows",
                                    "templates", "tests", "gre", "gre_testdata", "scripts")
                for path in sorted((REPO_ROOT / folder).rglob("*"))
                if not _is_excluded(path, {"__pycache__"})
@@ -675,6 +675,7 @@ class PipelineSmokeTests(unittest.TestCase):
         external_py = [REPO_ROOT / "run_pipeline.py"] + [
             *sorted((REPO_ROOT / "pipeline").rglob("*.py")),
             *sorted((REPO_ROOT / "workflows").rglob("*.py")),
+            *sorted((REPO_ROOT / "neko_sandbox").rglob("*.py")),
             *sorted((REPO_ROOT / "scripts" / "build_desktop").rglob("*.py")),
             *sorted((REPO_ROOT / "tests" / "e2e").rglob("*.py")),
             *(gre / f"{module}.py" for module in sorted(GRE_CORE)),

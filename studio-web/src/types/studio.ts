@@ -2,7 +2,7 @@ export type Lang = 'zh' | 'en';
 export type ThemeMode = 'dark' | 'light';
 export type WorkflowPreset = 'classic_3' | 'gaussian_van' | 'agent_scratch' | 'lifecycle_5' | 'modular_7';
 export type CenterMode = 'nodegraph' | 'turnaround2d' | 'blender_live' | 'viewport3d';
-export type RightTab = 'dispatch' | 'gate' | 'stream' | 'glossary';
+export type RightTab = 'dispatch' | 'gate' | 'stream' | 'glossary' | 'memory';
 export type MonitorFilter = 'all' | 'mcp' | 'logs';
 export type EffortLevel = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'ultra' | 'max' | 'infinite';
 export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'wont_fix';
@@ -399,6 +399,8 @@ export interface StudioServerState {
   logs: LogEntry[];
   mcp_queue_len: number;
   mcp_dispatch_hold: boolean;
+  memory_sandbox?: boolean;
+  memory_enabled?: boolean;
   pipeline_defaults?: {
     uv_hd_reprojection?: boolean;
     imggen_uv_diecut_sheet?: boolean;

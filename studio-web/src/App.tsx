@@ -123,6 +123,11 @@ export function App() {
           const initialState = await StudioAPI.getState();
           if (!active) return;
           setServerState(initialState);
+          if (initialState.memory_sandbox) {
+            useUiStore.getState().setRightTab('memory');
+            setCenterMode('viewport3d');
+            useSplashStore.getState().skip();
+          }
         } catch (err) {
           if (active) {
             setBootError(err instanceof Error ? err.message : String(err));
@@ -194,6 +199,7 @@ export function App() {
 
       <div
         id="studio-view"
+        data-sandbox={serverState?.memory_sandbox || undefined}
         inert={showGate}
         data-focus-zone={focusZone || undefined}
         style={door === 'opening' ? doorTiming : undefined}

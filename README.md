@@ -1,12 +1,12 @@
-# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.3.4)
+# Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.4.0)
 
-[English](README_EN.md) | **中文**
+**v0.4.0 工作区记忆**　打开右栏「记忆」即可启用四层记忆、审核 Agent 建议、保存续接点与分支。桌面版和独立沙盒共用 React 界面，数据各自保存。详见[使用说明与 MCP 接入](neko_sandbox/README.md)。
 
 [English](README_EN.md) | **中文**
 
 > **基于开源项目 [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko) 的增强发行版**  
 > **原作者 / Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel)（[官网 helloneko.cn](https://helloneko.cn) ｜ 许可署名见 [`NOTICE`](NOTICE)）  
-> **本仓库维护（v0.3.4 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[下载 Windows 桌面版 v0.3.4 (.exe)](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
+> **本仓库维护（v0.4.0 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[Windows 桌面版发布页](https://github.com/Lynays/hello-3dneko/releases)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
 
 **面向创作者与多模态 AI Agent 的全离线、可审计 3D 角色与硬表面生产工具链**。在完整保留上游 **逐件全息体检、闭环四边面重拓扑、自主 UV/PBR 烘焙、高清贴图反投、二次元头发重建、服装拟合绑骨、视觉外科修模、硬表面 GRE 精修与双科练手场** 的基础上，**`v0.3.4` 同步并移植了上游对工作台的界面与流程更新（黑曜石四栏布局、原生 WebGL2 视口与老式小面包 3DGS / Agent 平地起模预设、底部模型思考流与星空思考强度滑杆），同时完整保留本分支的紫罗兰双开门引导与 Tauri 桌面端能力。** 项目包含以下三项核心能力。
 
@@ -22,7 +22,7 @@
 
 彻底摆脱手动配 Python 环境与终端启停，直接下载单文件安装器开箱即用：
 
-- **一键下载安装**：前往 **[Releases · v0.3.4](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** 下载 `Hello.3DNeko.Studio_0.3.4_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
+- **一键下载安装**：前往 **[Releases](https://github.com/Lynays/hello-3dneko/releases)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
 - **零 CDN 离线运行 + 内置独立运行时**：
   - 前端基于 **React 19 + Vite 6 + Zustand** 重构为离线静态包（`studio-web/` → `frontend_dist/`），内置五幕电影级 `Hello Neko` 开屏动画、离线 SIL OFL 字体与自定义猫铃铛音效，零外部 CDN 依赖；
   - 内置独立的 **Embeddable Python 3.12** 运行时（预装 `pillow`、`requests`、`numpy`、`scipy`、`opencv-python-headless`），完整覆盖 Studio、GRE 与面部表情系统；
@@ -175,7 +175,7 @@
 ### 方式一：直接使用 Windows 桌面安装包（推荐）
 
 1. 确保本机已安装 **Blender 4.x 或 5.x**；
-2. 前往 **[v0.3.4 Release 页面](https://github.com/Lynays/hello-3dneko/releases/tag/v0.3.4)** 下载 `Hello.3DNeko.Studio_0.3.4_x64-setup.exe` 并安装；
+2. 前往 **[Release 页面](https://github.com/Lynays/hello-3dneko/releases)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` 并安装；
 3. 启动 **Hello 3DNeko Studio**，在设置页选择本机 `blender.exe` 路径即可开始使用全部节点工作流、MCP 接入与表情系统。
 
 ### 方式二：Python CLI / Web 工作台（源码运行）
