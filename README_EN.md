@@ -1,20 +1,34 @@
 # Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.4.0)
 
-**v0.4.0 workspace memory** — Select **Memory** in the right sidebar to enable scoped records, review agent proposals and resume checkpoints. The desktop app and standalone sandbox have separate stores. See the [memory and MCP guide](neko_sandbox/README.md).
-
 **English** | [中文](README.md)
 
-> **Enhanced Distribution of [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko)**  
-> **Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel) ([helloneko.cn](https://helloneko.cn) · Attribution in [`NOTICE`](NOTICE))  
-> **Maintainer (v0.4.0 Enhanced Fork)**: [`@Lynays`](https://github.com/Lynays) · **[Windows desktop releases](https://github.com/Lynays/hello-3dneko/releases)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[125-Term 3D & AI Graphics Glossary](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
+Hello 3DNeko Studio brings a WebGL2 viewport, visual repair tickets and agent task packs into one workspace. The Windows app bundles Python 3.12. You can try memory and compare sample meshes without Blender or an API key.
 
-**A 100% offline, auditable 3D character & hard-surface production pipeline built for indie creators and multimodal AI Agents.**  
-While preserving the entire upstream engine—**per-part holographic triage, closed-loop quad retopology, autonomous UV/PBR baking, multi-view HD texture reprojection, anime hair reconstruction, garment fitting & rigging, visual surgical culling, deterministic hard-surface GRE refinement, and the dual-exam Agent Dojo**—**`v0.3.3`** syncs the latest upstream workbench UI & workflow upgrades (Obsidian 4-column layout, native WebGL2 viewport, 3DGS / Agent scratch-modeling presets, bottom model reasoning stream, and starry thinking-intensity slider) alongside this fork's Violet Double-Door onboarding and native Tauri desktop app.
+**[Windows x64 installer · v0.4.0](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)** · [Memory and MCP guide](neko_sandbox/README.md) · [CLI reference](docs/CLI_REFERENCE.md)
 
-### Three Core Capabilities
+Based on [Hello 3DNeko](https://github.com/caishi490-pixel/hello-3dneko) by [GuanXuanCS](https://github.com/caishi490-pixel). [Lynays](https://github.com/Lynays) maintains this React and Tauri distribution. See [NOTICE](NOTICE) for attribution.
+
+## Workspace memory in v0.4.0
+
+Select **Memory → Enable workspace memory** in the right sidebar. Each workspace starts with memory off. Keep techniques in **Craft**, link tickets to **Rework**, record visual preferences in **Taste**, and save review habits in **Desk**.
+
+1. Choose a part and style under **Scope**. Save a note, or review an agent suggestion in **Inbox**. Suggestions only take effect after you save them.
+2. Check **Pack** before dispatching. Approved records for the current context travel with the task pack, including when you use a cloud agent. Revoking a record preserves its history and cannot recall copies already sent.
+3. Save a goal, progress and next step under **Resume**. A branch shares the latest approved memory. Resuming leaves meshes untouched and never reruns tools.
+
+| Entry point | Local data | MCP tools |
+| --- | --- | --- |
+| Desktop or Web Studio | `.neko-memory/` inside the workspace | 23, including four memory tools |
+| Standalone sandbox from source | `sandbox-data/` by default | 7, with Blender and external generation disabled |
+
+To try the sandbox after installing the Python dependencies, run `python -m neko_sandbox.server --open` or double-click `Start.cmd` on Windows. Under **Craft**, choose **Sample values → Save memory → Try tuft**. Compare the new stage with S1. This example generates a procedural tuft and leaves imported GLBs unchanged. The Knowledge strategy ledger remains separate.
+
+![Standalone sandbox showing the sample tuft and its 78% split setting in the right sidebar](assets/showcase/v04/studio-memory.png)
+
+### Studio features
 
 1. **🖥️ Native Desktop App (React 19 + Tauri v2)** — One-click Windows x64 installer with an embedded Python 3.12 runtime for zero-config offline execution.
-2. **🔌 Bidirectional Studio MCP Server (19 JSON-RPC 2.0 Tools)** — Zero-dependency Stdio bridge & HTTP endpoint for **Antigravity, Claude Code, OpenAI Codex, and Cursor**.
+2. **🔌 Bidirectional Studio MCP Server (23 JSON-RPC 2.0 Tools)** — Zero-dependency Stdio bridge & HTTP endpoint for **Antigravity, Claude Code, OpenAI Codex, and Cursor**.
 3. **😊 Data-Driven Facial Expression System (`face-expressions`)** — 8×8 expression sprite atlases, 19-model $C^2$ eyelid dome prior, virtual UV-seam welding, and adaptive 3D eyelash flattening—even on raw 900k+ vertex AI meshes.
 
 ---
@@ -41,13 +55,13 @@ Starting from a clean blank canvas with drag-and-drop `.glb` inspection (includi
 
 ---
 
-## What's New in v0.3.3
+## Desktop, MCP and facial expressions
 
 ### 1. Native Desktop App: Hello 3DNeko Studio Desktop (React 19 + Tauri v2)
 
 Skip manual Python environments and terminal scripts—download a single installer and start creating:
 
-- **One-Click Install**: Grab `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from **[Releases](https://github.com/Lynays/hello-3dneko/releases)**, install, and point Settings to your local **Blender 4.x / 5.x** executable.
+- **One-Click Install**: Grab `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from **[Releases](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)**, install, and point Settings to your local **Blender 4.x / 5.x** executable.
 - **Zero-CDN Offline Bundle + Embedded Runtime**:
   - Rebuilt on **React 19 + Vite 6 + Zustand** into a fully offline static bundle (`studio-web/` → `frontend_dist/`), featuring a 5-act cinematic `Hello Neko` intro, local SIL OFL fonts, and custom cat-bell audio with zero external CDN requests.
   - Ships with an isolated **Embeddable Python 3.12** runtime (`pillow`, `requests`, `numpy`, `scipy`, `opencv-python-headless` pre-installed), covering Studio, GRE, and `face-expressions` out of the box.
@@ -56,7 +70,7 @@ Skip manual Python environments and terminal scripts—download a single install
 
 ---
 
-### 2. MCP Integration & Multi-Agent Collaboration (Studio MCP Server · 19 Tools)
+### 2. MCP Integration & Multi-Agent Collaboration (Studio MCP Server · 23 Tools)
 
 Connect any MCP-compatible AI Agent (**Antigravity, Claude Code, OpenAI Codex, Cursor**, etc.) directly to a running Hello 3DNeko Studio instance for a **human-in-the-loop visual repair cycle**: *pin a defect in the 3D viewport → Agent reads the matching Skill SOP & fixes the mesh → automated multi-view render QA reports back*.
 
@@ -78,14 +92,15 @@ Connect any MCP-compatible AI Agent (**Antigravity, Claude Code, OpenAI Codex, C
     }
   }
   ```
-- **All 19 Built-in MCP JSON-RPC 2.0 Tools**:
+- **All 23 Built-in MCP JSON-RPC 2.0 Tools**:
 
 | Category | Tools | Purpose |
 | :--- | :--- | :--- |
+| **Workspace memory** | `neko_context`, `neko_recall`, `neko_propose`, `neko_task_pack` | Read the current context, search one layer, submit a suggestion for review and build a fresh pack |
 | **Workbench State & Assets** | `studio_get_state`, `studio_switch_asset`, `studio_submit_candidate`, `studio_add_log` | Query pipeline stage/metrics, switch active meshes, submit candidate results, and stream live logs to the UI |
 | **Visual Tickets & Dispatch** | `studio_list_tickets`, `studio_create_ticket`, `studio_update_ticket`, `studio_pull_dispatch` | Pin defect coordinates in the 3D viewport, pull pending tickets, and advance ticket states automatically |
 | **Headless Blender Automation** | `studio_trigger_blender_preview`, `studio_run_triage`, `studio_start_retopo`, `studio_get_job_status`, `studio_cancel_job` | Asynchronously run headless Blender multi-view renders, per-part triage, and closed-loop retopology with polling and instant cancel |
-| **Generation, Skills & Knowledge** | `studio_register_turnaround`, `studio_start_3d_generation`, `studio_list_skill_nodes`, `studio_read_skill_node`, `studio_search_glossary`, `studio_list_mcp_activity` | Register 2D turnarounds, invoke local BYOK 3D generation, read all 9 Skill repair SOPs, search the 125-term glossary, and monitor live MCP activity (with Dispatch Hold & circuit breaker) |
+| **Generation, Skills & Knowledge** | `studio_register_turnaround`, `studio_start_3d_generation`, `studio_list_skill_nodes`, `studio_read_skill_node`, `studio_search_glossary`, `studio_list_mcp_activity` | Register 2D turnarounds, invoke local BYOK 3D generation, read the repair guides, search the 125-term glossary, and monitor live MCP activity (with Dispatch Hold & circuit breaker) |
 
 ---
 
@@ -147,8 +162,8 @@ Purpose-built for stylized and AI-generated 3D character heads—**works directl
 
 | Module / Capability | Entrypoint / Command | Description & Verification Status |
 | :--- | :--- | :--- |
-| **🖥️ React 19 + Tauri v2 Desktop & Web Studio** | `.exe` installer / `python run_pipeline.py studio --open` | **Windows x64 Desktop** · Node-graph canvas (`N1`–`N6`), 9 Skill-driven repair nodes, 5 BYOK AI 3D provider vaults, 2D turnaround workshop, custom stage manager, 125-term glossary (`K`), EN/ZH UI & Light/Dark themes |
-| **🔌 Studio MCP Server** | `python run_pipeline.py studio-mcp` / `/mcp` | **Hardware-Verified** · 19 JSON-RPC 2.0 tools, pure-stdlib Stdio bridge, visual tickets, async job scheduling, Skill reading & live telemetry |
+| **🖥️ React 19 + Tauri v2 Desktop & Web Studio** | `.exe` installer / `python run_pipeline.py studio --open` | **Windows x64 Desktop** · Node-graph canvas (`N1`–`N6`), Skill-driven repair nodes, 5 BYOK AI 3D provider vaults, 2D turnaround workshop, custom stage manager, 125-term glossary (`K`), EN/ZH UI & Light/Dark themes |
+| **🔌 Studio MCP Server** | `python run_pipeline.py studio-mcp` / `/mcp` | **Hardware-Verified** · 23 JSON-RPC 2.0 tools, pure-stdlib Stdio bridge, visual tickets, async job scheduling, Skill reading & live telemetry |
 | **😊 Data-Driven Facial Expressions** | `python run_pipeline.py face-expressions` | **Hardware-Verified** · `prepare -> study -> build -> patch-eyes`; 64-tile RGBA atlases & grayscale masks, 19-model $C^2$ eyelid prior, virtual seam welding & external texture cache validation |
 | **🔍 Per-Part Holographic Triage & Guards** | `init` / `status` / `triage` / `inspect-uv` | **Hardware-Verified** · Per-part topology/UV diagnostics, live `available_backends` probing, and `guards.py` paid-API circuit breaker |
 | **🧱 Closed-Loop Quad Retopology** | `python run_pipeline.py retopo` | **Hardware-Verified** · Multi-part polycount budgeting, short-path sandbox, pre-weld exchange contract, per-shell coverage & gap raycast gates; optional MIT `AutoRemesher` & GPL-isolated `PyMeshLab` worker |
@@ -199,13 +214,13 @@ Purpose-built for stylized and AI-generated 3D character heads—**works directl
 
 ### Option 1: Windows Desktop Installer (Recommended)
 
-1. Install **Blender 4.x or 5.x** on your machine.
-2. Download `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from the **[Release Page](https://github.com/Lynays/hello-3dneko/releases)** and run the installer.
-3. Launch **Hello 3DNeko Studio**, select your local `blender.exe` in Settings, and you're ready to use all node workflows, MCP tools, and the facial expression system.
+1. Download `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` from the **[Release Page](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)** and run the installer.
+2. Launch Studio and select **Memory** in the right sidebar.
+3. For Blender workflows, install Blender 4.x or 5.x and select `blender.exe` in Settings.
 
 ### Option 2: Python CLI / Web Workbench (From Source)
 
-Requires **Python 3.10+** and local **Blender 4.x / 5.x**. From the repository root:
+Use Python 3.10+ with SQLite 3.37+ for memory. Install Blender 4.x or 5.x for workflows that invoke it. Run these commands from the repository root.
 
 ```shell
 # Core pipeline (Studio / Retopo / UV Bake / Cloth / Hair / GRE)

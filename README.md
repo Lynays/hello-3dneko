@@ -1,28 +1,45 @@
 # Hello 3DNeko Studio (`Lynays/hello-3dneko` · v0.4.0)
 
-**v0.4.0 工作区记忆**　打开右栏「记忆」即可启用四层记忆、审核 Agent 建议、保存续接点与分支。桌面版和独立沙盒共用 React 界面，数据各自保存。详见[使用说明与 MCP 接入](neko_sandbox/README.md)。
-
 [English](README_EN.md) | **中文**
 
-> **基于开源项目 [Hello 3DNeko (`caishi490-pixel/hello-3dneko`)](https://github.com/caishi490-pixel/hello-3dneko) 的增强发行版**  
-> **原作者 / Upstream Creator**: [GuanXuanCS (`@caishi490-pixel`)](https://github.com/caishi490-pixel)（[官网 helloneko.cn](https://helloneko.cn) ｜ 许可署名见 [`NOTICE`](NOTICE)）  
-> **本仓库维护（v0.4.0 增强分支）**: [`@Lynays`](https://github.com/Lynays) ｜ **[Windows 桌面版发布页](https://github.com/Lynays/hello-3dneko/releases)** ｜ **[CLI 命令参考](docs/CLI_REFERENCE.md)** ｜ **[125 项图形学与 AI 3D 术语表](docs/GRAPHICS_AND_3D_GLOSSARY.md)**
+Hello 3DNeko Studio 把 WebGL2 模型检查、图钉返工和 Agent 任务交接放在同一个工作台里。Windows 版内置 Python 3.12，体验记忆功能和对比示例模型无需安装 Blender 或配置 API 密钥。
 
-**面向创作者与多模态 AI Agent 的全离线、可审计 3D 角色与硬表面生产工具链**。在完整保留上游 **逐件全息体检、闭环四边面重拓扑、自主 UV/PBR 烘焙、高清贴图反投、二次元头发重建、服装拟合绑骨、视觉外科修模、硬表面 GRE 精修与双科练手场** 的基础上，**`v0.3.4` 同步并移植了上游对工作台的界面与流程更新（黑曜石四栏布局、原生 WebGL2 视口与老式小面包 3DGS / Agent 平地起模预设、底部模型思考流与星空思考强度滑杆），同时完整保留本分支的紫罗兰双开门引导与 Tauri 桌面端能力。** 项目包含以下三项核心能力。
+**[Windows x64 安装包 · v0.4.0](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)** · [记忆与 MCP 使用说明](neko_sandbox/README.md) · [CLI 命令参考](docs/CLI_REFERENCE.md)
+
+本发行版基于 [GuanXuanCS](https://github.com/caishi490-pixel) 的开源项目 [Hello 3DNeko](https://github.com/caishi490-pixel/hello-3dneko)，由 [Lynays](https://github.com/Lynays) 维护 React 工作台和 Tauri 桌面端。署名详见 [NOTICE](NOTICE)。
+
+## v0.4.0 工作区记忆
+
+在右栏选择 **记忆 → 启用工作区记忆**。每个工作区默认关闭记忆。你可以在「工艺」保存制作参数，从工单整理「返工」记录，在「审美」保存造型偏好，在「工作台」记录审稿习惯。
+
+1. 展开「范围」选择部件和风格。可以直接保存记录，也可以在「待采纳」审阅 Agent 建议。建议需经你确认保存才生效。
+2. 派单前查看「任务包」。当前范围内生效的记录会随任务包交给所选 Agent，包括云端 Agent。撤回会保留历史，已经发出的副本无法收回。
+3. 在「续接」保存目标、当前进度和下一步。分支共享最新记忆，恢复进度时模型保持原样，工具不会自动重跑。
+
+| 入口 | 本地数据 | MCP 工具 |
+| --- | --- | --- |
+| 桌面版或 Web Studio | 工作区内的 `.neko-memory/` | 23 个，含 4 个记忆工具 |
+| 从源码启动的独立沙盒 | 默认使用 `sandbox-data/` | 7 个，关闭 Blender 和外部生成 |
+
+想先试用沙盒，可以在安装 Python 依赖后运行 `python -m neko_sandbox.server --open`，Windows 也可双击 `Start.cmd`。依次点击 **工艺 → 填入试做参数 → 保存记忆 → 试做发束**，切换新节点与 S1 对照分叉位置。试做只生成示例发束，导入的 GLB 保持原样。两种入口的记忆都与 Knowledge 自动策略账本独立。
+
+![独立沙盒中的示例刘海，右侧工艺记录将分叉起点设为 78%](assets/showcase/v04/studio-memory.png)
+
+### 工作台功能
 
 1. **🖥️ React 19 + Tauri v2 原生桌面端（Windows x64 一键安装，内置 Python 3.12 零配置运行）**
-2. **🔌 Studio MCP Server 双向接入（19 个 JSON-RPC 2.0 工具 + Stdio 桥接，直连 Antigravity / Claude Code / Codex / Cursor）**
+2. **🔌 Studio MCP Server 双向接入（23 个 JSON-RPC 2.0 工具 + Stdio 桥接，直连 Antigravity / Claude Code / Codex / Cursor）**
 3. **😊 数据驱动面部表情系统（`face-expressions`：8×8 表情图集 + 19 模型 $C^2$ 眼睑先验 + UV 缝虚拟焊合 + 立体睫毛自适应压平）**
 
 ---
 
-## v0.3.4 主要功能
+## 桌面端、MCP 与面部表情
 
 ### 1. 原生桌面端：Hello 3DNeko Studio Desktop（React 19 + Tauri v2）
 
 彻底摆脱手动配 Python 环境与终端启停，直接下载单文件安装器开箱即用：
 
-- **一键下载安装**：前往 **[Releases](https://github.com/Lynays/hello-3dneko/releases)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
+- **一键下载安装**：前往 **[Releases](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe`，双击安装，打开后在设置中指向本机已安装的 **Blender 4.x / 5.x** 即可。
 - **零 CDN 离线运行 + 内置独立运行时**：
   - 前端基于 **React 19 + Vite 6 + Zustand** 重构为离线静态包（`studio-web/` → `frontend_dist/`），内置五幕电影级 `Hello Neko` 开屏动画、离线 SIL OFL 字体与自定义猫铃铛音效，零外部 CDN 依赖；
   - 内置独立的 **Embeddable Python 3.12** 运行时（预装 `pillow`、`requests`、`numpy`、`scipy`、`opencv-python-headless`），完整覆盖 Studio、GRE 与面部表情系统；
@@ -31,7 +48,7 @@
 
 ---
 
-### 2. MCP 连接与多 Agent 协同（Studio MCP Server · 19 个工具）
+### 2. MCP 连接与多 Agent 协同（Studio MCP Server · 23 个工具）
 
 让任意支持 MCP（Model Context Protocol）的 AI Agent（**Antigravity、Claude Code、OpenAI Codex、Cursor** 等）直接接入运行中的 Hello 3DNeko Studio，实现 **“人在画布点选标问题 → Agent 自动读 Skill 修模 → 自动实拍验收回传”** 的双向闭环：
 
@@ -53,14 +70,15 @@
     }
   }
   ```
-- **内置 19 个 MCP JSON-RPC 2.0 工具一览**：
+- **内置 23 个 MCP JSON-RPC 2.0 工具一览**：
 
 | 分类 | 工具列表 | 核心用途 |
 | :--- | :--- | :--- |
+| **工作区记忆** | `neko_context`、`neko_recall`、`neko_propose`、`neko_task_pack` | 查看上下文、按层查询、提交建议供人工审核、生成最新任务包 |
 | **工作台状态与资产** | `studio_get_state`、`studio_switch_asset`、`studio_submit_candidate`、`studio_add_log` | 读取管线阶段/指标、切换模型资产、提交候选结果并向界面推送实时日志 |
 | **视觉工单与派发闭环** | `studio_list_tickets`、`studio_create_ticket`、`studio_update_ticket`、`studio_pull_dispatch` | 在 3D 视口钉选缺陷坐标，拉取待修工单并自动流转状态 |
 | **无头 Blender 自动化** | `studio_trigger_blender_preview`、`studio_run_triage`、`studio_start_retopo`、`studio_get_job_status`、`studio_cancel_job` | 异步触发无头 Blender 多视角实拍、逐件体检与闭环重拓扑，支持进度轮询与即时取消 |
-| **生成、Skill 与知识库** | `studio_register_turnaround`、`studio_start_3d_generation`、`studio_list_skill_nodes`、`studio_read_skill_node`、`studio_search_glossary`、`studio_list_mcp_activity` | 注册 2D 三视图、调用本机 BYOK 3D 建模、读取 9 大 Skill 修复 SOP 原文、检索 125 项术语与实时观测 MCP 活动（支持 Dispatch Hold 暂停与熔断） |
+| **生成、Skill 与知识库** | `studio_register_turnaround`、`studio_start_3d_generation`、`studio_list_skill_nodes`、`studio_read_skill_node`、`studio_search_glossary`、`studio_list_mcp_activity` | 注册 2D 三视图、调用本机 BYOK 3D 建模、读取 Skill 修复指南、检索 125 项术语与实时观测 MCP 活动（支持 Dispatch Hold 暂停与熔断） |
 
 ---
 
@@ -122,8 +140,8 @@
 
 | 模块 / 能力 | 入口命令 / 方式 | 能力说明与验证状态 |
 | :--- | :--- | :--- |
-| **🖥️ React 19 + Tauri v2 桌面端与 Web Studio** | 安装包 `.exe` / `python run_pipeline.py studio --open` | **Windows x64 桌面版** · 节点流画布（`N1`–`N6`）、9 大 Skill 驱动修复节点、5 大 BYOK AI 3D 厂商密钥库、2D 三视图工坊、自定义阶段管理、125 项术语知识库（快捷键 `K`）、中英双语与深浅双主题 |
-| **🔌 Studio MCP Server** | `python run_pipeline.py studio-mcp` / `/mcp` | **已实机验证** · 19 个 JSON-RPC 2.0 工具，纯标准库 Stdio 桥接，打通视觉工单、异步任务调度、Skill 阅读与实时监控 |
+| **🖥️ React 19 + Tauri v2 桌面端与 Web Studio** | 安装包 `.exe` / `python run_pipeline.py studio --open` | **Windows x64 桌面版** · 节点流画布（`N1`–`N6`）、Skill 驱动修复节点、5 大 BYOK AI 3D 厂商密钥库、2D 三视图工坊、自定义阶段管理、125 项术语知识库（快捷键 `K`）、中英双语与深浅双主题 |
+| **🔌 Studio MCP Server** | `python run_pipeline.py studio-mcp` / `/mcp` | **已实机验证** · 23 个 JSON-RPC 2.0 工具，纯标准库 Stdio 桥接，打通视觉工单、异步任务调度、Skill 阅读与实时监控 |
 | **😊 数据驱动面部表情系统** | `python run_pipeline.py face-expressions` | **已实机验证** · `prepare -> study -> build -> patch-eyes`；64 格 RGBA 图集与灰度遮挡、19 模型 $C^2$ 眼睑先验、虚拟焊合与外链依赖缓存校验 |
 | **🔍 逐件全息体检与熔断守护** | `init` / `status` / `triage` / `inspect-uv` | **已实机验证** · 逐件拓扑/UV 体征体检、`available_backends` 实时探测与 `guards.py` 付费 API 熔断保护 |
 | **🧱 闭环四边面重拓扑** | `python run_pipeline.py retopo` | **已实机验证** · 多件配额分摊、短路径沙盒、预焊接交换契约、逐壳覆盖/分离间隙射线门禁；可选对接 MIT `AutoRemesher` 与 GPL 隔离 `PyMeshLab` Worker |
@@ -174,13 +192,13 @@
 
 ### 方式一：直接使用 Windows 桌面安装包（推荐）
 
-1. 确保本机已安装 **Blender 4.x 或 5.x**；
-2. 前往 **[Release 页面](https://github.com/Lynays/hello-3dneko/releases)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` 并安装；
-3. 启动 **Hello 3DNeko Studio**，在设置页选择本机 `blender.exe` 路径即可开始使用全部节点工作流、MCP 接入与表情系统。
+1. 前往 **[Release 页面](https://github.com/Lynays/hello-3dneko/releases/tag/v0.4.0)** 按已发布版本下载安装包，v0.4.0 对应 `Hello.3DNeko.Studio_0.4.0_x64-setup.exe` 并安装；
+2. 启动 Studio，在右栏选择「记忆」即可开始。
+3. 需要运行 Blender 工作流时，安装 Blender 4.x 或 5.x 并在设置页选择 `blender.exe`。
 
 ### 方式二：Python CLI / Web 工作台（源码运行）
 
-准备 **Python 3.10+** 与本地 **Blender 4.x / 5.x**，在仓库根目录执行：
+记忆功能需要 Python 3.10+ 和 SQLite 3.37+。使用依赖 Blender 的工作流时另装 Blender 4.x 或 5.x。在仓库根目录执行以下命令。
 
 ```shell
 # 基础底座（Studio / 重拓扑 / UV 烘焙 / 服装 / 头发 / GRE）
